@@ -117,7 +117,10 @@ class Lab:
               "daolab_members": MEMBERS, "daolab_output_file": str(self.out_path),
               "daolab_xo": "daolab-xo", "daolab_dom0_ssh": "dom0-ssh",
               # never the test machine's own /sys or /dev/hugepages (release_hugepages writes)
-              "daolab_sysfs": str(self.dir / "sys"), "daolab_hugetlbfs": str(self.dir / "hugepages")}
+              "daolab_sysfs": str(self.dir / "sys"), "daolab_hugetlbfs": str(self.dir / "hugepages"),
+              # tests must never act on the test machine's real paths (/etc/daolab, /tmp: cleanup)
+              "daolab_dpu_root": str(self.dir / "dpu-root"),
+              "otel_agent_config": str(self.dir / "etc" / "otelcol.yaml")}
         if not CAN_BECOME:
             ev["ansible_become"] = False
         ev.update(extravars)

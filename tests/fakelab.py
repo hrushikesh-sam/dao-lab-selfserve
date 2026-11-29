@@ -232,9 +232,18 @@ def _match(pattern, unit):
     return fnmatch.fnmatch(unit, pattern) or fnmatch.fnmatch(unit, pattern + ".service")
 
 
+def _wants_link(sysdir, unit):
+    return os.path.join(sysdir, "multi-user.target.wants", unit)
+
+
 def systemctl(args):
+    """B-112b-1, opt-in: with $FAKELAB_SYSTEMD_DIR (a fake board's etc/systemd/system) unit files
+    are looked up there, `enable` / `disable` make and remove the multi-user.target.wants link
+    of a unit whose file is there (as systemd reads [Install]), and `daemon-reload` forgets a
+    unit loaded from a file that is gone, unless it is active. Unset: exactly as before."""
     state = load()
     units = state["units"]
+    sysdir = os.environ.get("FAKELAB_SYSTEMD_DIR")
     if args[:1] == ["list-units"]:
         pattern = args[1]
         active = "--state=active" in args
@@ -252,17 +261,28 @@ def systemctl(args):
                 # a unit the playbook just installed: like systemd, only one whose file exists
                 # (in $FAKELAB_UNIT_DIR, when the test says where the playbooks put them)
                 unit = n if n.endswith(".service") else n + ".service"
-                unit_dir = os.environ.get("FAKELAB_UNIT_DIR")
+                unit_dir = sysdir or os.environ.get("FAKELAB_UNIT_DIR")
                 if any(c in n for c in "*?[") or (
                         unit_dir and not os.path.exists(os.path.join(unit_dir, unit))):
                     fail(f"Failed to {verb} {unit}: Unit {unit} not found.", 5)
                 hits = [unit]
                 units[unit] = "inactive"
+                if sysdir:
+                    state.setdefault("unit_files", []).append(unit)
             for u in hits:
                 if verb == "stop" or (verb == "disable" and now):
                     units[u] = "inactive"
                 elif verb in ("start", "restart") or (verb == "enable" and now):
                     units[u] = "active"
+            unit = n if n.endswith(".service") else n + ".service"
+            if sysdir and verb in ("enable", "disable") and \
+                    os.path.exists(os.path.join(sysdir, unit)):
+                link = _wants_link(sysdir, unit)
+                if verb == "enable" and not os.path.lexists(link):
+                    os.makedirs(os.path.dirname(link), exist_ok=True)
+                    os.symlink(os.path.join(sysdir, unit), link)
+                elif verb == "disable" and os.path.lexists(link):
+                    os.unlink(link)
         save(state)
         return
     if args[:1] == ["is-active"]:
@@ -270,6 +290,14 @@ def systemctl(args):
         print(st)
         sys.exit(0 if st == "active" else 3)
     if args[:1] in (["daemon-reload"], ["reload"]):
+        if sysdir and args[:1] == ["daemon-reload"]:
+            for u in list(state.get("unit_files", [])):
+                if not os.path.exists(os.path.join(sysdir, u)) and units.get(u) != "active":
+                    units.pop(u, None)
+                    state["unit_files"].remove(u)
+            save(state)
+        return
+    if args[:1] == ["reset-failed"]:                  # B-112b-1: nothing here is ever failed
         return
     if args[:1] == ["cat"]:
         name = args[1] if args[1].endswith(".service") else args[1] + ".service"

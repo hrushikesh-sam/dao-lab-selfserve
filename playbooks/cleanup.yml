@@ -3,7 +3,8 @@
 #   play 0   localhost  resolve the setup
 #   play 1   the DPU    revoke the owner's access FIRST (sessions killed, key emptied, password
 #                       scrambled, account locked + expired: access ends at end_at whatever
-#                       else happens - plan/09 §7), stop the reservation's telemetry agent
+#                       else happens - plan/09 §7), stop the reservation's telemetry agent and
+#                       remove its config (it names the reservation and its user; B-112b-1)
 #   apps/    the DPU    the app's cleanup by its runbook (apps/<app>/cleanup.yml: VPP stopped
 #                       and its port given back to the kernel, SmartNIC stopped and its devices
 #                       rebound, nginx-tls left running as the board's resting state)
@@ -31,6 +32,11 @@
       become: true
       ansible.builtin.shell: systemctl disable --now daolab-otel 2>/dev/null || true
       changed_when: false
+
+    - name: the agent's config, which names the reservation and its user (B-112b-1)
+      ansible.builtin.include_role:
+        name: otel_agent
+        tasks_from: remove
 
 - name: the DAO app's cleanup
   ansible.builtin.import_playbook: "apps/{{ daolab_app | default('none') }}/cleanup.yml"

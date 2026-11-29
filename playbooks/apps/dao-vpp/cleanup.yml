@@ -29,6 +29,9 @@
       ansible.builtin.shell: systemctl disable --now daolab-app-exporter 2>/dev/null || true
       changed_when: false
 
+    - name: and remove its unit (B-112b-1)
+      ansible.builtin.include_tasks: ../../tasks/app_exporter_remove.yml
+
 - name: VPP cleanup - runbook step 15
   ansible.builtin.import_playbook: "{{ daolab_vpp_books | default('../../../VPP_ansible/playbooks') }}/11_cleanup_04.yml"
   when: daolab_vpp_give_back | bool

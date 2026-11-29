@@ -1,7 +1,7 @@
 # playbooks/apps/ml-tvm/cleanup.yml — give the board back after ml-tvm: exactly the state
 # deploy.yml saved in ml_state_dir/state.json, nothing more.
 #
-#   1. stop the health exporter
+#   1. stop the health exporter and remove its unit (B-112b-1)
 #   2. stop every process still holding the ML device. The owner had sudo, so a run they
 #      started as root outlives the `lab` session kill. Only holders of the ML device's
 #      /dev/vfio group are touched: nginx-tls holds a CPT VF's group, never this one.
@@ -10,6 +10,8 @@
 #   4. hugepages back to the saved count. Pages in use (nginx-tls's) are never freed by this.
 #   5. the ML device back to its saved driver: unbound + override cleared when it had none
 #   6. remove the saved state
+#   7. remove the smoke test deploy.yml installed (B-112b-1: a board before its first ml-tvm
+#      booking has none)
 # Safe on a clean board (no state file: steps 4-6 do nothing). Not gated on
 # DAOLAB_ALLOW_DESTRUCTIVE: it only undoes what deploy.yml did under that sign-off.
 # Every host path it reads, kills by or deletes under is a variable defaulting to the board's
@@ -30,6 +32,9 @@
       become: true
       ansible.builtin.shell: systemctl disable --now daolab-app-exporter 2>/dev/null || true
       changed_when: false
+
+    - name: and remove its unit (B-112b-1)
+      ansible.builtin.include_tasks: ../../tasks/app_exporter_remove.yml
 
     - name: "step: stop_app"
       become: true
@@ -85,4 +90,10 @@
       become: true
       ansible.builtin.file:
         path: "{{ ml_state_dir }}/state.json"
+        state: absent
+
+    - name: the smoke test deploy.yml installed (B-112b-1)
+      become: true
+      ansible.builtin.file:
+        path: "{{ ml_smoke_bin | default('/usr/local/bin/daolab-ml-smoke') }}"
         state: absent

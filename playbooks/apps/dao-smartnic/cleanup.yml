@@ -14,6 +14,9 @@
       ansible.builtin.shell: systemctl disable --now daolab-app-exporter 2>/dev/null || true
       changed_when: false
 
+    - name: and remove its unit (B-112b-1)
+      ansible.builtin.include_tasks: ../../tasks/app_exporter_remove.yml
+
 - name: SmartNIC cleanup - runbook steps 13-14
   ansible.builtin.import_playbook: "{{ daolab_smartnic_books | default('../../../dao-smartnic/dao_smart_nic_ansible_direct/playbooks') }}/03_cleanup.yml"
 
@@ -27,3 +30,14 @@
 
     - name: give back the hugepages the launch reserved (the runbook cleanup leaves them)
       ansible.builtin.include_tasks: ../../tasks/release_hugepages.yml
+
+    # B-112b-1: the runbook roles write these to /tmp (smartnic_launch: the launch log;
+    # smartnic_cleanup: the PCI read-back its diff above compared). Only after the runbook
+    # cleanup and the stop check passed, so a failed cleanup keeps the log for diagnosis.
+    # daolab_dpu_root is a prefix for tests ('' on the board).
+    - name: the launch log and the PCI read-back the runbook left in /tmp
+      become: true
+      ansible.builtin.file:
+        path: "{{ daolab_dpu_root | default('') }}/tmp/{{ item }}"
+        state: absent
+      loop: [dao-smart-nic-ansible.log, pci-after.txt]
