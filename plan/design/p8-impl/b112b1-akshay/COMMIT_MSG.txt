@@ -1,0 +1,105 @@
+Clean up what a booking leaves outside /home/lab (B-112b-1)
+
+What
+- Cleanup and reconcile delete the otel agent's config, /etc/daolab/otelcol.yaml
+  (new otel_agent tasks_from: remove). That config names the reservation and its user.
+  Deploy is unchanged and writes the config again.
+- Every app cleanup (dao-vpp, nginx-tls, dao-smartnic, ml-tvm) removes the
+  daolab-app-exporter unit file and its multi-user.target.wants link after its existing
+  disable --now (new playbooks/tasks/app_exporter_remove.yml). When either went, it runs
+  daemon-reload and reset-failed. Reconcile imports the app cleanups, so it does this too.
+- The SmartNIC cleanup removes /tmp/dao-smart-nic-ansible.log and /tmp/pci-after.txt,
+  after the runbook cleanup, its diff and the stop check have passed. daolab_dpu_root
+  is the existing test prefix; it is '' on the board.
+- The ml-tvm cleanup removes the smoke test binary (ml_smoke_bin).
+- deploy/tripwire/README.md, the noise-rules paragraph only: describes the new cleanup.
+- The test harness now defaults these paths under the lab dir: Lab.run sets
+  daolab_dpu_root and otel_agent_config. Before, a cleanup test without overrides would
+  have acted on the real /etc/daolab and /tmp.
+- tests/fakelab.py: an opt-in FAKELAB_SYSTEMD_DIR. With it, unit files and their
+  enable links live on a fake board, and daemon-reload forgets a removed unit.
+  reset-failed is accepted. Unset, the fake behaves exactly as before.
+
+Why
+Before this change, a board after cleanup differed from the board before the booking in
+the tripwire classes daolab, boot, tmp and bin:
+- the last reservation's id and user name stayed in otelcol.yaml;
+- the exporter unit stayed, with the last app's arguments;
+- the SmartNIC files stayed in /tmp;
+- the smoke binary stayed.
+Production baselines would have needed ignore rules for all four. Now each item is gone
+after cleanup, as on a board that was never booked: bringup installs none of them. So
+baselines can stay strict. Every removal is harmless when the item is not there.
+Nothing starts or enables otel between bookings, so deleting its config is safe: the
+agent is enabled only by deploy, and cleanup disables it.
+
+Files
+- playbooks/roles/otel_agent/tasks/remove.yml (new)
+- playbooks/tasks/app_exporter_remove.yml (new)
+- playbooks/cleanup.yml
+- playbooks/reconcile.yml
+- playbooks/apps/dao-vpp/cleanup.yml
+- playbooks/apps/nginx-tls/cleanup.yml
+- playbooks/apps/dao-smartnic/cleanup.yml
+- playbooks/apps/ml-tvm/cleanup.yml
+- deploy/tripwire/README.md
+- tests/test_playbooks_cleanup_residue.py (new)
+- tests/test_playbooks.py (Lab.run default extra vars only)
+- tests/fakelab.py
+
+Verified
+Python 3.12.13. Every run had ansible pinned (DAOLAB_TEST_ANSIBLE_PLAYBOOK).
+- Baseline at the base commit, full suite, ansible-core 2.21.6:
+  2343 passed, 4 skipped, 0 failed.
+- Lab.run defaults alone, before any cleanup change: test_playbooks.py,
+  test_vm_names_review.py and test_cleanup_flow.py gave 130 passed, 1 skipped (sshd not
+  installed, a static marker). The base collects the same 131 tests, so no result
+  changed.
+- Red, the new test file before the playbook changes: 8 failed, 4 passed. The 4 passes
+  are the cases where the booking made nothing.
+- Green: the new and touched test files pass. The new file is 12 passed; it was re-run
+  alone after its fake board's directory modes were set to the board's own (0755).
+- Final, full suite, ansible-core 2.21.6: 2355 passed, 4 skipped, 0 failed.
+- Final, the 26 test files that use ansible, ansible-core 2.20.11: 1384 passed,
+  1 skipped, 0 failed.
+- The new tests run playbooks/files/daolab-tripwire.py collect --root over the fake
+  board. With nothing ignored, the boot, bin, tmp and daolab fingerprints are the same
+  before the booking and after each cleanup, for two reservations with different users.
+  Against a never-booked board the boot class leaves out only the steady
+  daolab-otel.service.
+- The patch applies to the base commit with git apply --index and gives the same tree.
+  git diff --cached --check is clean.
+
+For Rama
+- Strict production baselines must be taken after one booking and cleanup of each use
+  case on this code, not on a never-booked board. The first booking installs things
+  that then stay, with the same bytes every time: daolab-otel.service, the exporter and
+  otelcol-contrib binaries, lab's sudoers drop-in, and so on. The live board also still
+  carries the leftovers from before this change; the first cleanup on this code removes
+  them.
+- The otel role sets /etc/daolab to 0755 on every deploy. A board whose /etc/daolab has
+  another mode is changed once by its first deploy. Bringup makes the directory as
+  root, which gives 0755.
+- The synthetic baseline's ignore globs for these items (deploy/tripwire/
+  synthetic-test.json, and the tests' SYNTHETIC_IGNORE) are left as they are. They still
+  pass, but are no longer needed.
+
+Follow-ups
+- cleanup.yml: `systemctl disable --now daolab-otel ... || true` hides a failed disable.
+  A unit left enabled shows up as tripwire:boot, which quarantines the setup.
+- reconcile.yml never stops or disables the otel agent. It now deletes the config, but
+  a running agent keeps the reservation's attributes in memory, and its enable link
+  stays. The tests do not compare the boot class on the reconcile path because of this.
+- Not seen by the tripwire, and not cleaned: /etc/default/daolab-ml and the ml-tvm
+  last-smoke.log.
+- The SmartNIC runbook roles write the two /tmp files as root through fixed names (a
+  planted link would be followed). Whether fs.protected_symlinks blocks this on the
+  board is unchecked.
+- B-112b-2 (after B-110): run the tripwire from the engine/runner.
+
+Patch
+B112B1-cleanup-residue.patch (git diff --cached --binary against the base commit)
+sha256 5861250d4115bd50b97ea65894ff16c74f2b3394469e472f34da98304ced7c20
+tree 6b5e22c6089f9410957403e4488dbc43f031cc78
+
+Evidence: branch akshay-p8-gate, plan/design/p8-impl/b112b1-akshay/

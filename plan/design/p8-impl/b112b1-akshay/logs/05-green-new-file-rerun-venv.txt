@@ -1,0 +1,25 @@
+date: 2026-11-29T16:56:34Z
+workdir: /home/akshay/b112b1
+HEAD: fc8b5baf6066287a6ba4e23610bb4b61d3fb82fc
+venv: /home/akshay/b112b1/.venv
+python: Python 3.12.13
+ansible-core: ansible-playbook [core 2.21.6]
+command: python -m pytest tests/test_playbooks_cleanup_residue.py -q -rA -p no:cacheprovider
+----
+............                                                             [100%]
+==================================== PASSES ====================================
+=========================== short test summary info ============================
+PASSED tests/test_playbooks_cleanup_residue.py::test_smartnic_cleanup_puts_back_what_the_booking_left
+PASSED tests/test_playbooks_cleanup_residue.py::test_ml_tvm_cleanup_removes_the_smoke_binary_and_the_exporter_unit
+PASSED tests/test_playbooks_cleanup_residue.py::test_vpp_and_tls_cleanup_remove_the_exporter_unit[dao-vpp---app vpp]
+PASSED tests/test_playbooks_cleanup_residue.py::test_vpp_and_tls_cleanup_remove_the_exporter_unit[nginx-tls---app nginx]
+PASSED tests/test_playbooks_cleanup_residue.py::test_reconcile_removes_the_otel_config_and_what_the_app_left
+PASSED tests/test_playbooks_cleanup_residue.py::test_a_cleanup_where_the_booking_made_nothing_passes_and_adds_nothing[none]
+PASSED tests/test_playbooks_cleanup_residue.py::test_a_cleanup_where_the_booking_made_nothing_passes_and_adds_nothing[dao-smartnic]
+PASSED tests/test_playbooks_cleanup_residue.py::test_a_cleanup_where_the_booking_made_nothing_passes_and_adds_nothing[dao-vpp]
+PASSED tests/test_playbooks_cleanup_residue.py::test_a_cleanup_where_the_booking_made_nothing_passes_and_adds_nothing[nginx-tls]
+PASSED tests/test_playbooks_cleanup_residue.py::test_a_cleanup_where_the_booking_made_nothing_passes_and_adds_nothing[ml-tvm]
+PASSED tests/test_playbooks_cleanup_residue.py::test_a_link_planted_at_the_otel_config_path_goes_and_its_target_stays
+PASSED tests/test_playbooks_cleanup_residue.py::test_an_enable_link_left_without_its_unit_file_goes_too
+12 passed in 145.18s (0:02:25)
+---- exit: 0  end: 2026-11-29T16:58:59Z

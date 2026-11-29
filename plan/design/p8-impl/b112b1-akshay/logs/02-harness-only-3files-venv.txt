@@ -1,0 +1,151 @@
+date: 2026-11-29T16:24:15Z
+workdir: /home/akshay/b112b1
+HEAD: fc8b5baf6066287a6ba4e23610bb4b61d3fb82fc
+venv: /home/akshay/b112b1/.venv
+python: Python 3.12.13
+ansible-core: ansible-playbook [core 2.21.6]
+command: python -m pytest tests/test_playbooks.py tests/test_vm_names_review.py tests/test_cleanup_flow.py -q -rA -p no:cacheprovider
+----
+.......................................................................s [ 54%]
+...........................................................              [100%]
+==================================== PASSES ====================================
+______________ test_a_long_id_never_breaks_the_sweep[19-digit-id] ______________
+------------------------------ Captured log call -------------------------------
+WARNING  daolab.engine:engine.py:629 orphan sweep: skipped 1 VM name(s) of an unexpected shape
+_____________ test_a_long_id_never_breaks_the_sweep[5000-digit-id] _____________
+------------------------------ Captured log call -------------------------------
+WARNING  daolab.engine:engine.py:629 orphan sweep: skipped 1 VM name(s) of an unexpected shape
+=========================== short test summary info ============================
+PASSED tests/test_playbooks.py::test_verify_clean_on_a_clean_testbed_reports_nothing
+PASSED tests/test_playbooks.py::test_verify_clean_reports_every_kind_of_residue
+PASSED tests/test_playbooks.py::test_verify_clean_ignores_other_reservations
+PASSED tests/test_playbooks.py::test_verify_clean_is_read_only
+PASSED tests/test_playbooks.py::test_verify_clean_reports_hugepages_left_reserved
+PASSED tests/test_playbooks.py::test_verify_clean_accepts_hugepages_at_the_baseline
+PASSED tests/test_playbooks.py::test_reconcile_destroys_every_kind_of_residue_and_verify_then_agrees
+PASSED tests/test_playbooks.py::test_reconcile_gives_the_hugepages_back
+PASSED tests/test_playbooks.py::test_reconcile_destroys_through_xen_orchestra_and_never_logs_in_to_a_dom0
+PASSED tests/test_playbooks.py::test_reconcile_is_safe_on_a_clean_testbed_and_changes_nothing
+PASSED tests/test_playbooks.py::test_reconcile_leaves_other_reservations_and_foreign_vms_alone
+PASSED tests/test_playbooks.py::test_reconcile_ignores_a_caller_supplied_list_and_destroys_only_its_own_reservation
+PASSED tests/test_playbooks.py::test_reconcile_skips_a_listed_vm_whose_id_is_not_a_uuid
+PASSED tests/test_playbooks.py::test_reconcile_twice_in_a_row
+PASSED tests/test_playbooks.py::test_orphans_lists_every_daolab_tagged_vm
+PASSED tests/test_playbooks.py::test_orphans_destroys_exactly_the_given_ids
+PASSED tests/test_playbooks.py::test_orphans_never_destroys_a_vm_that_only_shares_a_name
+PASSED tests/test_playbooks.py::test_otel_agent_retries_a_failed_download_before_failing
+PASSED tests/test_playbooks.py::test_otel_agent_renders_the_daolab_attributes_and_starts_the_unit
+PASSED tests/test_playbooks.py::test_otel_agent_second_run_restarts_nothing
+PASSED tests/test_playbooks.py::test_otel_agent_without_a_collector_does_nothing
+PASSED tests/test_playbooks.py::test_otel_agent_render_only_for_cloud_init
+PASSED tests/test_playbooks.py::test_otel_agent_on_a_vm_writes_its_config_and_starts_the_agent
+PASSED tests/test_playbooks.py::test_otel_agent_on_a_vm_without_a_rendered_config_says_so
+PASSED tests/test_playbooks.py::test_otel_agent_on_a_vm_without_a_collector_does_nothing
+PASSED tests/test_playbooks.py::test_otel_agent_accepts_a_single_url_for_httpcheck
+PASSED tests/test_playbooks.py::test_deploy_vpp_end_to_end
+PASSED tests/test_playbooks.py::test_deploy_with_a_collector_starts_the_agent_on_every_vm
+PASSED tests/test_playbooks.py::test_every_seed_value_fits_the_xenstore_quota
+PASSED tests/test_playbooks.py::test_a_paused_vm_stops_the_deploy_instead_of_another_start
+PASSED tests/test_playbooks.py::test_deploy_without_a_collector_reaches_no_vm
+PASSED tests/test_playbooks.py::test_deploy_twice_changes_nothing
+PASSED tests/test_playbooks.py::test_a_conflicting_address_is_swapped_before_use
+PASSED tests/test_playbooks.py::test_an_unreachable_dom0_fails_the_lease_instead_of_passing_as_free
+PASSED tests/test_playbooks.py::test_a_failed_verify_fails_the_deploy_and_says_why
+PASSED tests/test_playbooks.py::test_a_board_on_another_personality_stops_with_the_manual_flash_message
+PASSED tests/test_playbooks.py::test_a_missing_template_is_named
+PASSED tests/test_playbooks.py::test_running_out_of_vfs_is_named
+PASSED tests/test_playbooks.py::test_an_unknown_install_id_is_refused
+PASSED tests/test_playbooks.py::test_deploy_diy_makes_bare_vms_only
+PASSED tests/test_playbooks.py::test_a_manual_run_takes_its_addresses_and_calls_no_api
+PASSED tests/test_playbooks.py::test_probe_runs_verify_against_the_recorded_addresses
+PASSED tests/test_playbooks.py::test_a_failing_probe_fails
+PASSED tests/test_playbooks.py::test_vpp_deploy_runs_only_the_runbook_steps_the_board_needs[False-False-rvu_nicpf-steps0]
+PASSED tests/test_playbooks.py::test_vpp_deploy_runs_only_the_runbook_steps_the_board_needs[True-False-rvu_nicpf-steps1]
+PASSED tests/test_playbooks.py::test_vpp_deploy_runs_only_the_runbook_steps_the_board_needs[True-False-vfio-pci-steps2]
+PASSED tests/test_playbooks.py::test_vpp_deploy_runs_only_the_runbook_steps_the_board_needs[True-True-vfio-pci-steps3]
+PASSED tests/test_playbooks.py::test_vpp_deploy_without_sign_off_touches_nothing
+PASSED tests/test_playbooks.py::test_a_running_vpp_needs_no_sign_off_to_redeploy
+PASSED tests/test_playbooks.py::test_vpp_cleanup_gives_the_board_back
+PASSED tests/test_playbooks.py::test_vpp_cleanup_of_a_board_at_rest_only_makes_sure_nginx_runs
+PASSED tests/test_playbooks.py::test_smartnic_deploy_builds_and_launches_only_when_needed[False-False-steps0]
+PASSED tests/test_playbooks.py::test_smartnic_deploy_builds_and_launches_only_when_needed[True-False-steps1]
+PASSED tests/test_playbooks.py::test_smartnic_deploy_builds_and_launches_only_when_needed[True-True-steps2]
+PASSED tests/test_playbooks.py::test_smartnic_cleanup_runs_the_runbook_cleanup
+PASSED tests/test_playbooks.py::test_smartnic_cleanup_gives_back_the_six_512mb_hugepages
+PASSED tests/test_playbooks.py::test_cleanup_removes_a_hugepage_file_nothing_maps_and_keeps_one_in_use
+PASSED tests/test_playbooks.py::test_smartnic_cleanup_leaves_hugepages_at_the_baseline_alone
+PASSED tests/test_playbooks.py::test_cleanup_gives_nginx_tls_its_pages_back_when_none_are_left
+PASSED tests/test_playbooks.py::test_cleanup_clears_engine_files_on_every_hugetlbfs_mount
+PASSED tests/test_playbooks.py::test_vpp_cleanup_removes_the_hugepage_file_vpp_left
+PASSED tests/test_playbooks.py::test_tls_proxy_deploy_keeps_nginx_tls_running
+PASSED tests/test_playbooks.py::test_tls_proxy_points_nginx_at_the_reservations_backend_and_cleanup_restores_it
+PASSED tests/test_playbooks.py::test_tls_proxy_cleanup_keeps_a_hand_edit_of_the_resting_config
+PASSED tests/test_playbooks.py::test_tls_proxy_deploy_gives_the_engine_its_hugepages
+PASSED tests/test_playbooks.py::test_a_board_without_a_personality_marker_is_assumed_to_match
+PASSED tests/test_playbooks.py::test_deploy_access_with_a_key
+PASSED tests/test_playbooks.py::test_deploy_access_with_a_generated_password
+PASSED tests/test_playbooks.py::test_deploy_access_twice_reports_no_change
+PASSED tests/test_playbooks.py::test_revoke_kills_sessions_and_shuts_every_door
+PASSED tests/test_playbooks.py::test_revoke_without_the_login_is_harmless
+PASSED tests/test_playbooks.py::test_cleanup_revokes_access_first_and_destroys_the_vms
+PASSED tests/test_playbooks.py::test_cleanup_runs_the_apps_runbook_cleanup
+PASSED tests/test_playbooks.py::test_cleanup_is_safe_on_a_clean_testbed
+PASSED tests/test_playbooks.py::test_verify_clean_sees_an_app_process_left_running
+PASSED tests/test_playbooks.py::test_deploy_gives_the_owner_the_lab_login
+PASSED tests/test_playbooks.py::test_a_password_deploy_reaches_the_vms_too
+PASSED tests/test_playbooks.py::test_without_vms_verify_cleanup_and_reconcile_never_touch_the_dom0
+PASSED tests/test_playbooks.py::test_bringup_lists_everything_missing
+PASSED tests/test_playbooks.py::test_bringup_of_a_ready_board_passes_and_keeps_an_existing_marker
+PASSED tests/test_playbooks.py::test_deployed_keys_stop_working_at_the_end_of_the_slot
+PASSED tests/test_playbooks.py::test_probe_without_vms_asks_the_dpu_app[1-True]
+PASSED tests/test_playbooks.py::test_probe_without_vms_asks_the_dpu_app[0-False]
+PASSED tests/test_playbooks.py::test_taking_the_port_first_pins_its_override_so_the_runbook_cleanup_can_restore_it
+PASSED tests/test_playbooks.py::test_a_running_vpp_leaves_the_override_alone
+PASSED tests/test_playbooks.py::test_a_drop_in_sshd_rejects_is_removed_again
+PASSED tests/test_playbooks.py::test_a_running_vpp_is_seen_by_its_real_process_name_vpp_main
+PASSED tests/test_playbooks.py::test_verify_clean_reports_a_vpp_main_left_running
+PASSED tests/test_playbooks.py::test_ansible_cfg_keeps_pipelining_off
+PASSED tests/test_playbooks.py::test_a_dpu_only_vpp_deploy_checks_eth0_is_up_with_its_address
+PASSED tests/test_playbooks.py::test_a_dpu_only_vpp_deploy_fails_when_eth0_is_down
+PASSED tests/test_playbooks.py::test_a_dpu_only_vpp_deploy_fails_when_eth0_has_no_address
+PASSED tests/test_playbooks.py::test_parsed_verify_passes_on_the_right_numbers
+PASSED tests/test_playbooks.py::test_parsed_verify_names_the_number_that_is_wrong
+PASSED tests/test_playbooks.py::test_verify_fails_on_a_nonzero_exit_even_with_the_right_text
+PASSED tests/test_playbooks.py::test_verify_says_when_the_output_does_not_match
+PASSED tests/test_playbooks.py::test_httpcheck_urls_reach_the_vm_agent_with_data_plane_addresses
+PASSED tests/test_vm_names_review.py::test_an_18_digit_id_fits_sqlite_and_is_valid
+PASSED tests/test_vm_names_review.py::test_a_long_id_is_refused[19-digit-id]
+PASSED tests/test_vm_names_review.py::test_a_long_id_is_refused[20-digit-id]
+PASSED tests/test_vm_names_review.py::test_a_long_id_is_refused[5000-digit-id]
+PASSED tests/test_vm_names_review.py::test_a_long_id_never_breaks_the_sweep[18-digit-id]
+PASSED tests/test_vm_names_review.py::test_a_long_id_never_breaks_the_sweep[19-digit-id]
+PASSED tests/test_vm_names_review.py::test_a_long_id_never_breaks_the_sweep[5000-digit-id]
+PASSED tests/test_vm_names_review.py::test_a_128_char_role_passes_and_its_vm_is_swept
+PASSED tests/test_vm_names_review.py::test_a_129_char_role_is_refused
+PASSED tests/test_vm_names_review.py::test_the_service_never_produces_daolab_vm_names
+PASSED tests/test_vm_names_review.py::test_the_service_has_one_producer_of_the_ids_file_and_it_filters
+PASSED tests/test_vm_names_review.py::test_no_playbook_reads_daolab_vm_names
+PASSED tests/test_vm_names_review.py::test_only_orphans_yml_reads_the_ids_file
+PASSED tests/test_vm_names_review.py::test_a_playbook_never_evaluates_a_name_passed_straight_in[orphans.yml]
+PASSED tests/test_vm_names_review.py::test_a_playbook_never_evaluates_a_name_passed_straight_in[reconcile.yml]
+PASSED tests/test_vm_names_review.py::test_a_playbook_never_evaluates_an_id_passed_straight_in[orphans.yml]
+PASSED tests/test_vm_names_review.py::test_a_playbook_never_evaluates_an_id_passed_straight_in[reconcile.yml]
+PASSED tests/test_cleanup_flow.py::test_a_clean_cleanup_releases_the_leases_and_the_addresses_are_reused
+PASSED tests/test_cleanup_flow.py::test_mock_fail_cleanup_ends_quarantined_after_n_reconciles
+PASSED tests/test_cleanup_flow.py::test_residue_that_reconcile_clears_ends_released
+PASSED tests/test_cleanup_flow.py::test_the_number_of_reconcile_attempts_is_a_setting[0]
+PASSED tests/test_cleanup_flow.py::test_the_number_of_reconcile_attempts_is_a_setting[1]
+PASSED tests/test_cleanup_flow.py::test_the_number_of_reconcile_attempts_is_a_setting[3]
+PASSED tests/test_cleanup_flow.py::test_a_runner_without_reconcile_goes_straight_to_quarantine
+PASSED tests/test_cleanup_flow.py::test_quarantine_never_overrides_maintenance
+PASSED tests/test_cleanup_flow.py::test_residue_after_a_failed_deploy_flags_the_setup_and_blocks_the_next_start
+PASSED tests/test_cleanup_flow.py::test_a_due_booking_waits_while_a_failed_deploys_cleanup_is_pending
+PASSED tests/test_cleanup_flow.py::test_a_clean_reconcile_releases_the_reservation_frees_the_ips_and_the_setup
+PASSED tests/test_cleanup_flow.py::test_the_next_booking_starts_once_reconcile_frees_the_setup
+PASSED tests/test_cleanup_flow.py::test_a_dirty_reconcile_fails_the_job_and_keeps_everything_blocked
+PASSED tests/test_cleanup_flow.py::test_the_setup_stays_quarantined_while_another_reservation_is_dirty
+PASSED tests/test_cleanup_flow.py::test_reconcile_on_a_reservation_that_is_not_dirty_is_refused
+PASSED tests/test_cleanup_flow.py::test_end_to_end_slot_end_to_quarantine_to_reconcile
+SKIPPED [1] tests/test_playbooks.py:1157: sshd not installed
+130 passed, 1 skipped in 758.29s (0:12:38)
+---- exit: 0  end: 2026-11-29T16:36:54Z

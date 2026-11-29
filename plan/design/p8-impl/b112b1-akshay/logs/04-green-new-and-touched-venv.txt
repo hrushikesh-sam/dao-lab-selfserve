@@ -1,0 +1,249 @@
+date: 2026-11-29T16:41:18Z
+workdir: /home/akshay/b112b1
+HEAD: fc8b5baf6066287a6ba4e23610bb4b61d3fb82fc
+venv: /home/akshay/b112b1/.venv
+python: Python 3.12.13
+ansible-core: ansible-playbook [core 2.21.6]
+command: python -m pytest tests/test_playbooks_cleanup_residue.py tests/test_playbooks.py -q -rA -p no:cacheprovider
+----
+FFFFF................................................................... [ 65%]
+...........s..........................                                   [100%]
+=================================== FAILURES ===================================
+____________ test_smartnic_cleanup_puts_back_what_the_booking_left _____________
+
+lab = <tests.test_playbooks.Lab object at 0x75723a87a990>
+api = {'calls': [('/internal/vm-ip', 's3', {'reservation_id': 12, 'role': 'snapp', 'ip': '10.68.0.190'})], 'leases': {}, 'blocked': set(), 'next': 100, ...}
+dpu = <tests.test_playbooks_cleanup_residue.Board object at 0x75723a86ae70>
+
+    def test_smartnic_cleanup_puts_back_what_the_booking_left(lab, api, dpu):
+        pristine, before = dpu.items(), dpu.collect(FIRST_BOOKING)
+        assert dpu.present() == []
+        steady = []
+        for rid, user in zip((12, 13), USERS):
+            assert deploy(lab, api, dpu, rid, user, "dao-smartnic") == 0, lab.stdout[-3000:]
+            # the booking made every item, and the checker sees them
+            assert dpu.present() == ["link", "otel", "snic_log", "unit"]
+            assert user.encode() in dpu.otel.read_bytes()
+            assert lab.state()["units"][UNIT] == "active"
+            assert set(differ(before, dpu.collect(FIRST_BOOKING))) == {"boot", "tmp", "daolab"}
+            assert cleanup(lab, dpu, rid, user, "dao-smartnic") == 0, lab.stdout[-3000:]
+            # (a) every item back to its state before the booking: absent, as bringup leaves it
+            assert dpu.changed(pristine) == []
+            assert UNIT not in lab.state()["units"]           # stopped, disabled and forgotten
+            assert dpu.names_left(USERS) == 0                 # no user name left on the board
+            # (c) the checker sees the board exactly as before the booking
+>           assert differ(before, dpu.collect(FIRST_BOOKING)) == {}
+E           AssertionError: assert {'daolab': 2} == {}
+E             
+E             Left contains 1 more item:
+E             {'daolab': 2}
+E             Use -v to get more diff
+
+tests/test_playbooks_cleanup_residue.py:217: AssertionError
+______ test_ml_tvm_cleanup_removes_the_smoke_binary_and_the_exporter_unit ______
+
+lab = <tests.test_playbooks.Lab object at 0x75723a851010>
+api = {'calls': [('/internal/vm-ip', 's3', {'reservation_id': 14, 'role': 'infer', 'ip': '10.68.0.190'})], 'leases': {}, 'blocked': set(), 'next': 100, ...}
+dpu = <tests.test_playbooks_cleanup_residue.Board object at 0x75723a87b9b0>
+ml = <tests.test_ml_tvm.MlBoard object at 0x75723a878230>
+
+    def test_ml_tvm_cleanup_removes_the_smoke_binary_and_the_exporter_unit(lab, api, dpu, ml):
+        ml.on("vfio-pci")
+        pristine, before = dpu.items(), dpu.collect(FIRST_BOOKING)
+        assert deploy(lab, api, dpu, 14, "alice", "ml-tvm", **ml_vars(dpu, ml)) == 0, \
+            lab.stdout[-3000:]
+        assert dpu.present() == ["link", "otel", "smoke", "unit"]
+        assert "--app ml" in dpu.unit.read_text()
+        assert cleanup(lab, dpu, 14, "alice", "ml-tvm", **ml_vars(dpu, ml)) == 0, lab.stdout[-3000:]
+        assert dpu.changed(pristine) == [] and UNIT not in lab.state()["units"]
+>       assert differ(before, dpu.collect(FIRST_BOOKING)) == {}
+E       AssertionError: assert {'daolab': 2} == {}
+E         
+E         Left contains 1 more item:
+E         {'daolab': 2}
+E         Use -v to get more diff
+
+tests/test_playbooks_cleanup_residue.py:237: AssertionError
+_____ test_vpp_and_tls_cleanup_remove_the_exporter_unit[dao-vpp---app vpp] _____
+
+lab = <tests.test_playbooks.Lab object at 0x75723a879d00>
+api = {'calls': [('/internal/vm-ip', 's3', {'reservation_id': 12, 'role': 'vpp', 'ip': '10.68.0.190'})], 'leases': {}, 'blocked': set(), 'next': 100, ...}
+dpu = <tests.test_playbooks_cleanup_residue.Board object at 0x75723ac4e6c0>
+app = 'dao-vpp', arg = '--app vpp'
+
+    @pytest.mark.parametrize("app,arg", [("dao-vpp", "--app vpp"), ("nginx-tls", "--app nginx")])
+    def test_vpp_and_tls_cleanup_remove_the_exporter_unit(lab, api, dpu, app, arg):
+        pristine, before = dpu.items(), dpu.collect(FIRST_BOOKING)
+        assert deploy(lab, api, dpu, 12, "alice", app) == 0, lab.stdout[-3000:]
+        assert arg in dpu.unit.read_text() and dpu.link.is_symlink()
+        assert cleanup(lab, dpu, 12, "alice", app) == 0, lab.stdout[-3000:]
+        assert dpu.changed(pristine) == [] and UNIT not in lab.state()["units"]
+>       assert differ(before, dpu.collect(FIRST_BOOKING)) == {}
+E       AssertionError: assert {'daolab': 2} == {}
+E         
+E         Left contains 1 more item:
+E         {'daolab': 2}
+E         Use -v to get more diff
+
+tests/test_playbooks_cleanup_residue.py:252: AssertionError
+___ test_vpp_and_tls_cleanup_remove_the_exporter_unit[nginx-tls---app nginx] ___
+
+lab = <tests.test_playbooks.Lab object at 0x75723ac4e870>
+api = {'calls': [('/internal/vm-ip', 's3', {'reservation_id': 12, 'role': 'proxy', 'ip': '10.68.0.190'})], 'leases': {}, 'blocked': set(), 'next': 100, ...}
+dpu = <tests.test_playbooks_cleanup_residue.Board object at 0x75723ac8e2a0>
+app = 'nginx-tls', arg = '--app nginx'
+
+    @pytest.mark.parametrize("app,arg", [("dao-vpp", "--app vpp"), ("nginx-tls", "--app nginx")])
+    def test_vpp_and_tls_cleanup_remove_the_exporter_unit(lab, api, dpu, app, arg):
+        pristine, before = dpu.items(), dpu.collect(FIRST_BOOKING)
+        assert deploy(lab, api, dpu, 12, "alice", app) == 0, lab.stdout[-3000:]
+        assert arg in dpu.unit.read_text() and dpu.link.is_symlink()
+        assert cleanup(lab, dpu, 12, "alice", app) == 0, lab.stdout[-3000:]
+        assert dpu.changed(pristine) == [] and UNIT not in lab.state()["units"]
+>       assert differ(before, dpu.collect(FIRST_BOOKING)) == {}
+E       AssertionError: assert {'daolab': 2} == {}
+E         
+E         Left contains 1 more item:
+E         {'daolab': 2}
+E         Use -v to get more diff
+
+tests/test_playbooks_cleanup_residue.py:252: AssertionError
+_________ test_reconcile_removes_the_otel_config_and_what_the_app_left _________
+
+lab = <tests.test_playbooks.Lab object at 0x75723ac4d910>
+api = {'calls': [('/internal/vm-ip', 's3', {'reservation_id': 12, 'role': 'snapp', 'ip': '10.68.0.190'})], 'leases': {}, 'blocked': set(), 'next': 100, ...}
+dpu = <tests.test_playbooks_cleanup_residue.Board object at 0x75723ac8fb90>
+
+    def test_reconcile_removes_the_otel_config_and_what_the_app_left(lab, api, dpu):
+        """A booking whose cleanup never ran, reconciled twice. Reconcile does not stop the otel
+        agent (it never did: a follow-up), so its unit's enable link stays and boot is not compared
+        on this path; every other class is."""
+        pristine, before = dpu.items(), dpu.collect()
+        assert deploy(lab, api, dpu, 12, "alice", "dao-smartnic") == 0, lab.stdout[-3000:]
+        assert dpu.names_left(USERS) == 1                    # the otel config names alice
+        for _ in range(2):                                   # twice: harmless
+            assert cleanup(lab, dpu, 12, "alice", "dao-smartnic", playbook="reconcile.yml") == 0, \
+                lab.stdout[-3000:]
+            assert dpu.changed(pristine) == [] and dpu.names_left(USERS) == 0
+>           assert {c: n for c, n in differ(before, dpu.collect()).items() if c != "boot"} == {}
+E           AssertionError: assert {'daolab': 2} == {}
+E             
+E             Left contains 1 more item:
+E             {'daolab': 2}
+E             Use -v to get more diff
+
+tests/test_playbooks_cleanup_residue.py:268: AssertionError
+==================================== PASSES ====================================
+=========================== short test summary info ============================
+PASSED tests/test_playbooks_cleanup_residue.py::test_a_cleanup_where_the_booking_made_nothing_passes_and_adds_nothing[none]
+PASSED tests/test_playbooks_cleanup_residue.py::test_a_cleanup_where_the_booking_made_nothing_passes_and_adds_nothing[dao-smartnic]
+PASSED tests/test_playbooks_cleanup_residue.py::test_a_cleanup_where_the_booking_made_nothing_passes_and_adds_nothing[dao-vpp]
+PASSED tests/test_playbooks_cleanup_residue.py::test_a_cleanup_where_the_booking_made_nothing_passes_and_adds_nothing[nginx-tls]
+PASSED tests/test_playbooks_cleanup_residue.py::test_a_cleanup_where_the_booking_made_nothing_passes_and_adds_nothing[ml-tvm]
+PASSED tests/test_playbooks_cleanup_residue.py::test_a_link_planted_at_the_otel_config_path_goes_and_its_target_stays
+PASSED tests/test_playbooks_cleanup_residue.py::test_an_enable_link_left_without_its_unit_file_goes_too
+PASSED tests/test_playbooks.py::test_verify_clean_on_a_clean_testbed_reports_nothing
+PASSED tests/test_playbooks.py::test_verify_clean_reports_every_kind_of_residue
+PASSED tests/test_playbooks.py::test_verify_clean_ignores_other_reservations
+PASSED tests/test_playbooks.py::test_verify_clean_is_read_only
+PASSED tests/test_playbooks.py::test_verify_clean_reports_hugepages_left_reserved
+PASSED tests/test_playbooks.py::test_verify_clean_accepts_hugepages_at_the_baseline
+PASSED tests/test_playbooks.py::test_reconcile_destroys_every_kind_of_residue_and_verify_then_agrees
+PASSED tests/test_playbooks.py::test_reconcile_gives_the_hugepages_back
+PASSED tests/test_playbooks.py::test_reconcile_destroys_through_xen_orchestra_and_never_logs_in_to_a_dom0
+PASSED tests/test_playbooks.py::test_reconcile_is_safe_on_a_clean_testbed_and_changes_nothing
+PASSED tests/test_playbooks.py::test_reconcile_leaves_other_reservations_and_foreign_vms_alone
+PASSED tests/test_playbooks.py::test_reconcile_ignores_a_caller_supplied_list_and_destroys_only_its_own_reservation
+PASSED tests/test_playbooks.py::test_reconcile_skips_a_listed_vm_whose_id_is_not_a_uuid
+PASSED tests/test_playbooks.py::test_reconcile_twice_in_a_row
+PASSED tests/test_playbooks.py::test_orphans_lists_every_daolab_tagged_vm
+PASSED tests/test_playbooks.py::test_orphans_destroys_exactly_the_given_ids
+PASSED tests/test_playbooks.py::test_orphans_never_destroys_a_vm_that_only_shares_a_name
+PASSED tests/test_playbooks.py::test_otel_agent_retries_a_failed_download_before_failing
+PASSED tests/test_playbooks.py::test_otel_agent_renders_the_daolab_attributes_and_starts_the_unit
+PASSED tests/test_playbooks.py::test_otel_agent_second_run_restarts_nothing
+PASSED tests/test_playbooks.py::test_otel_agent_without_a_collector_does_nothing
+PASSED tests/test_playbooks.py::test_otel_agent_render_only_for_cloud_init
+PASSED tests/test_playbooks.py::test_otel_agent_on_a_vm_writes_its_config_and_starts_the_agent
+PASSED tests/test_playbooks.py::test_otel_agent_on_a_vm_without_a_rendered_config_says_so
+PASSED tests/test_playbooks.py::test_otel_agent_on_a_vm_without_a_collector_does_nothing
+PASSED tests/test_playbooks.py::test_otel_agent_accepts_a_single_url_for_httpcheck
+PASSED tests/test_playbooks.py::test_deploy_vpp_end_to_end
+PASSED tests/test_playbooks.py::test_deploy_with_a_collector_starts_the_agent_on_every_vm
+PASSED tests/test_playbooks.py::test_every_seed_value_fits_the_xenstore_quota
+PASSED tests/test_playbooks.py::test_a_paused_vm_stops_the_deploy_instead_of_another_start
+PASSED tests/test_playbooks.py::test_deploy_without_a_collector_reaches_no_vm
+PASSED tests/test_playbooks.py::test_deploy_twice_changes_nothing
+PASSED tests/test_playbooks.py::test_a_conflicting_address_is_swapped_before_use
+PASSED tests/test_playbooks.py::test_an_unreachable_dom0_fails_the_lease_instead_of_passing_as_free
+PASSED tests/test_playbooks.py::test_a_failed_verify_fails_the_deploy_and_says_why
+PASSED tests/test_playbooks.py::test_a_board_on_another_personality_stops_with_the_manual_flash_message
+PASSED tests/test_playbooks.py::test_a_missing_template_is_named
+PASSED tests/test_playbooks.py::test_running_out_of_vfs_is_named
+PASSED tests/test_playbooks.py::test_an_unknown_install_id_is_refused
+PASSED tests/test_playbooks.py::test_deploy_diy_makes_bare_vms_only
+PASSED tests/test_playbooks.py::test_a_manual_run_takes_its_addresses_and_calls_no_api
+PASSED tests/test_playbooks.py::test_probe_runs_verify_against_the_recorded_addresses
+PASSED tests/test_playbooks.py::test_a_failing_probe_fails
+PASSED tests/test_playbooks.py::test_vpp_deploy_runs_only_the_runbook_steps_the_board_needs[False-False-rvu_nicpf-steps0]
+PASSED tests/test_playbooks.py::test_vpp_deploy_runs_only_the_runbook_steps_the_board_needs[True-False-rvu_nicpf-steps1]
+PASSED tests/test_playbooks.py::test_vpp_deploy_runs_only_the_runbook_steps_the_board_needs[True-False-vfio-pci-steps2]
+PASSED tests/test_playbooks.py::test_vpp_deploy_runs_only_the_runbook_steps_the_board_needs[True-True-vfio-pci-steps3]
+PASSED tests/test_playbooks.py::test_vpp_deploy_without_sign_off_touches_nothing
+PASSED tests/test_playbooks.py::test_a_running_vpp_needs_no_sign_off_to_redeploy
+PASSED tests/test_playbooks.py::test_vpp_cleanup_gives_the_board_back
+PASSED tests/test_playbooks.py::test_vpp_cleanup_of_a_board_at_rest_only_makes_sure_nginx_runs
+PASSED tests/test_playbooks.py::test_smartnic_deploy_builds_and_launches_only_when_needed[False-False-steps0]
+PASSED tests/test_playbooks.py::test_smartnic_deploy_builds_and_launches_only_when_needed[True-False-steps1]
+PASSED tests/test_playbooks.py::test_smartnic_deploy_builds_and_launches_only_when_needed[True-True-steps2]
+PASSED tests/test_playbooks.py::test_smartnic_cleanup_runs_the_runbook_cleanup
+PASSED tests/test_playbooks.py::test_smartnic_cleanup_gives_back_the_six_512mb_hugepages
+PASSED tests/test_playbooks.py::test_cleanup_removes_a_hugepage_file_nothing_maps_and_keeps_one_in_use
+PASSED tests/test_playbooks.py::test_smartnic_cleanup_leaves_hugepages_at_the_baseline_alone
+PASSED tests/test_playbooks.py::test_cleanup_gives_nginx_tls_its_pages_back_when_none_are_left
+PASSED tests/test_playbooks.py::test_cleanup_clears_engine_files_on_every_hugetlbfs_mount
+PASSED tests/test_playbooks.py::test_vpp_cleanup_removes_the_hugepage_file_vpp_left
+PASSED tests/test_playbooks.py::test_tls_proxy_deploy_keeps_nginx_tls_running
+PASSED tests/test_playbooks.py::test_tls_proxy_points_nginx_at_the_reservations_backend_and_cleanup_restores_it
+PASSED tests/test_playbooks.py::test_tls_proxy_cleanup_keeps_a_hand_edit_of_the_resting_config
+PASSED tests/test_playbooks.py::test_tls_proxy_deploy_gives_the_engine_its_hugepages
+PASSED tests/test_playbooks.py::test_a_board_without_a_personality_marker_is_assumed_to_match
+PASSED tests/test_playbooks.py::test_deploy_access_with_a_key
+PASSED tests/test_playbooks.py::test_deploy_access_with_a_generated_password
+PASSED tests/test_playbooks.py::test_deploy_access_twice_reports_no_change
+PASSED tests/test_playbooks.py::test_revoke_kills_sessions_and_shuts_every_door
+PASSED tests/test_playbooks.py::test_revoke_without_the_login_is_harmless
+PASSED tests/test_playbooks.py::test_cleanup_revokes_access_first_and_destroys_the_vms
+PASSED tests/test_playbooks.py::test_cleanup_runs_the_apps_runbook_cleanup
+PASSED tests/test_playbooks.py::test_cleanup_is_safe_on_a_clean_testbed
+PASSED tests/test_playbooks.py::test_verify_clean_sees_an_app_process_left_running
+PASSED tests/test_playbooks.py::test_deploy_gives_the_owner_the_lab_login
+PASSED tests/test_playbooks.py::test_a_password_deploy_reaches_the_vms_too
+PASSED tests/test_playbooks.py::test_without_vms_verify_cleanup_and_reconcile_never_touch_the_dom0
+PASSED tests/test_playbooks.py::test_bringup_lists_everything_missing
+PASSED tests/test_playbooks.py::test_bringup_of_a_ready_board_passes_and_keeps_an_existing_marker
+PASSED tests/test_playbooks.py::test_deployed_keys_stop_working_at_the_end_of_the_slot
+PASSED tests/test_playbooks.py::test_probe_without_vms_asks_the_dpu_app[1-True]
+PASSED tests/test_playbooks.py::test_probe_without_vms_asks_the_dpu_app[0-False]
+PASSED tests/test_playbooks.py::test_taking_the_port_first_pins_its_override_so_the_runbook_cleanup_can_restore_it
+PASSED tests/test_playbooks.py::test_a_running_vpp_leaves_the_override_alone
+PASSED tests/test_playbooks.py::test_a_drop_in_sshd_rejects_is_removed_again
+PASSED tests/test_playbooks.py::test_a_running_vpp_is_seen_by_its_real_process_name_vpp_main
+PASSED tests/test_playbooks.py::test_verify_clean_reports_a_vpp_main_left_running
+PASSED tests/test_playbooks.py::test_ansible_cfg_keeps_pipelining_off
+PASSED tests/test_playbooks.py::test_a_dpu_only_vpp_deploy_checks_eth0_is_up_with_its_address
+PASSED tests/test_playbooks.py::test_a_dpu_only_vpp_deploy_fails_when_eth0_is_down
+PASSED tests/test_playbooks.py::test_a_dpu_only_vpp_deploy_fails_when_eth0_has_no_address
+PASSED tests/test_playbooks.py::test_parsed_verify_passes_on_the_right_numbers
+PASSED tests/test_playbooks.py::test_parsed_verify_names_the_number_that_is_wrong
+PASSED tests/test_playbooks.py::test_verify_fails_on_a_nonzero_exit_even_with_the_right_text
+PASSED tests/test_playbooks.py::test_verify_says_when_the_output_does_not_match
+PASSED tests/test_playbooks.py::test_httpcheck_urls_reach_the_vm_agent_with_data_plane_addresses
+SKIPPED [1] tests/test_playbooks.py:1157: sshd not installed
+FAILED tests/test_playbooks_cleanup_residue.py::test_smartnic_cleanup_puts_back_what_the_booking_left
+FAILED tests/test_playbooks_cleanup_residue.py::test_ml_tvm_cleanup_removes_the_smoke_binary_and_the_exporter_unit
+FAILED tests/test_playbooks_cleanup_residue.py::test_vpp_and_tls_cleanup_remove_the_exporter_unit[dao-vpp---app vpp]
+FAILED tests/test_playbooks_cleanup_residue.py::test_vpp_and_tls_cleanup_remove_the_exporter_unit[nginx-tls---app nginx]
+FAILED tests/test_playbooks_cleanup_residue.py::test_reconcile_removes_the_otel_config_and_what_the_app_left
+5 failed, 104 passed, 1 skipped in 886.48s (0:14:46)
+---- exit: 1  end: 2026-11-29T16:56:05Z

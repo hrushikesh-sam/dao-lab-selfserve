@@ -1,0 +1,218 @@
+date: 2026-11-29T16:37:38Z
+workdir: /home/akshay/b112b1
+HEAD: fc8b5baf6066287a6ba4e23610bb4b61d3fb82fc
+venv: /home/akshay/b112b1/.venv
+python: Python 3.12.13
+ansible-core: ansible-playbook [core 2.21.6]
+command: python -m pytest tests/test_playbooks_cleanup_residue.py -q -rA -p no:cacheprovider
+----
+FFFFF.F...FF                                                             [100%]
+=================================== FAILURES ===================================
+____________ test_smartnic_cleanup_puts_back_what_the_booking_left _____________
+
+lab = <tests.test_playbooks.Lab object at 0x718b05f638c0>
+api = {'calls': [('/internal/vm-ip', 's3', {'reservation_id': 12, 'role': 'snapp', 'ip': '10.68.0.190'})], 'leases': {}, 'blocked': set(), 'next': 100, ...}
+dpu = <tests.test_playbooks_cleanup_residue.Board object at 0x718b061e0890>
+
+    def test_smartnic_cleanup_puts_back_what_the_booking_left(lab, api, dpu):
+        pristine, before = dpu.items(), dpu.collect(FIRST_BOOKING)
+        assert dpu.present() == []
+        steady = []
+        for rid, user in zip((12, 13), USERS):
+            assert deploy(lab, api, dpu, rid, user, "dao-smartnic") == 0, lab.stdout[-3000:]
+            # the booking made every item, and the checker sees them
+            assert dpu.present() == ["link", "otel", "snic_log", "unit"]
+            assert user.encode() in dpu.otel.read_bytes()
+            assert lab.state()["units"][UNIT] == "active"
+            assert set(differ(before, dpu.collect(FIRST_BOOKING))) == {"boot", "tmp", "daolab"}
+            assert cleanup(lab, dpu, rid, user, "dao-smartnic") == 0, lab.stdout[-3000:]
+            # (a) every item back to its state before the booking: absent, as bringup leaves it
+>           assert dpu.items() == pristine
+E           AssertionError: assert {'otel': (327...e': None, ...} == {'otel': None...e': None, ...}
+E             
+E             Omitting 2 identical items, use -vv to show
+E             Differing items:
+E             {'unit': (32768, 420, 1000, b'[Unit]\nDescription=daolab app health exporter (B-81)\nAfter=network-online.target\n[Ser...ao-smart-nic --pci 0002:03:00.0 --listen 127.0.0.1:9273\nRestart=on-failure\n[Install]\nWantedBy=multi-user.target\n')} != {'unit': None}
+E             {'snic_log': (32768, 436, 1000, b'launched\n')} != {'snic_log': None}
+E             {'pci_after': (32768, 436, 1000, b'0002:03:00.0 drv=rvu_nicpf\n')} != {'pci_after': None}
+E             {'otel': (32768, 420, 1000, b'# /tmp/pytest-of-akshay/pytest-2/test_smartnic_cleanup_puts_bac0/board/...
+E             
+E             ...Full output truncated, use '-vv' to show
+
+tests/test_playbooks_cleanup_residue.py:208: AssertionError
+______ test_ml_tvm_cleanup_removes_the_smoke_binary_and_the_exporter_unit ______
+
+lab = <tests.test_playbooks.Lab object at 0x718b05f63b90>
+api = {'calls': [('/internal/vm-ip', 's3', {'reservation_id': 14, 'role': 'infer', 'ip': '10.68.0.190'})], 'leases': {}, 'blocked': set(), 'next': 100, ...}
+dpu = <tests.test_playbooks_cleanup_residue.Board object at 0x718b05ea9670>
+ml = <tests.test_ml_tvm.MlBoard object at 0x718b05ea9c10>
+
+    def test_ml_tvm_cleanup_removes_the_smoke_binary_and_the_exporter_unit(lab, api, dpu, ml):
+        ml.on("vfio-pci")
+        pristine, before = dpu.items(), dpu.collect(FIRST_BOOKING)
+        assert deploy(lab, api, dpu, 14, "alice", "ml-tvm", **ml_vars(dpu, ml)) == 0, \
+            lab.stdout[-3000:]
+        assert dpu.present() == ["link", "otel", "smoke", "unit"]
+        assert "--app ml" in dpu.unit.read_text()
+        assert cleanup(lab, dpu, 14, "alice", "ml-tvm", **ml_vars(dpu, ml)) == 0, lab.stdout[-3000:]
+>       assert dpu.items() == pristine and UNIT not in lab.state()["units"]
+E       AssertionError: assert ({'otel': (327...it 1\n'), ...} == {'otel': None...e': None, ...}
+E         
+E         Omitting 3 identical items, use -vv to show
+E         Differing items:
+E         {'otel': (32768, 420, 1000, b'# /tmp/pytest-of-akshay/pytest-2/test_ml_tvm_cleanup_removes_th0/board/etc/daolab/otelco...cs/ssh:\n      receivers: [tcpcheck]\n      processors: [attributes/ssh, resource, batch]\n      exporters: [otlp]\n')} != {'otel': None}
+E         {'unit': (32768, 420, 1000, b'[Unit]\nDescription=daolab app health exporter (B-81)\nAfter=network-online.target\n[Ser...ves_th0/ml-state/last-smoke.log --listen 127.0.0.1:9273\nRestart=on-failure\n[Install]\nWantedBy=multi-user.target\n')} != {'unit': None}
+E         {...
+E         
+E         ...Full output truncated, use '-vv' to show)
+
+tests/test_playbooks_cleanup_residue.py:231: AssertionError
+_____ test_vpp_and_tls_cleanup_remove_the_exporter_unit[dao-vpp---app vpp] _____
+
+lab = <tests.test_playbooks.Lab object at 0x718b05ea9df0>
+api = {'calls': [('/internal/vm-ip', 's3', {'reservation_id': 12, 'role': 'vpp', 'ip': '10.68.0.190'})], 'leases': {}, 'blocked': set(), 'next': 100, ...}
+dpu = <tests.test_playbooks_cleanup_residue.Board object at 0x718b05eaa870>
+app = 'dao-vpp', arg = '--app vpp'
+
+    @pytest.mark.parametrize("app,arg", [("dao-vpp", "--app vpp"), ("nginx-tls", "--app nginx")])
+    def test_vpp_and_tls_cleanup_remove_the_exporter_unit(lab, api, dpu, app, arg):
+        pristine, before = dpu.items(), dpu.collect(FIRST_BOOKING)
+        assert deploy(lab, api, dpu, 12, "alice", app) == 0, lab.stdout[-3000:]
+        assert arg in dpu.unit.read_text() and dpu.link.is_symlink()
+        assert cleanup(lab, dpu, 12, "alice", app) == 0, lab.stdout[-3000:]
+>       assert dpu.items() == pristine and UNIT not in lab.state()["units"]
+E       AssertionError: assert ({'otel': (327...e': None, ...} == {'otel': None...e': None, ...}
+E         
+E         Omitting 4 identical items, use -vv to show
+E         Differing items:
+E         {'unit': (32768, 420, 1000, b'[Unit]\nDescription=daolab app health exporter (B-81)\nAfter=network-online.target\n[Ser... --vpp-socket /run/vpp/cli.sock --listen 127.0.0.1:9273\nRestart=on-failure\n[Install]\nWantedBy=multi-user.target\n')} != {'unit': None}
+E         {'otel': (32768, 420, 1000, b'# /tmp/pytest-of-akshay/pytest-2/test_vpp_and_tls_cleanup_remov0/board/etc/daolab/otelco...cs/ssh:\n      receivers: [tcpcheck]\n      processors: [attributes/ssh, resource, batch]\n      exporters: [otlp]\n')} != {'otel': None}
+E         Use -v to get more diff)
+
+tests/test_playbooks_cleanup_residue.py:246: AssertionError
+___ test_vpp_and_tls_cleanup_remove_the_exporter_unit[nginx-tls---app nginx] ___
+
+lab = <tests.test_playbooks.Lab object at 0x718b05ea95e0>
+api = {'calls': [('/internal/vm-ip', 's3', {'reservation_id': 12, 'role': 'proxy', 'ip': '10.68.0.190'})], 'leases': {}, 'blocked': set(), 'next': 100, ...}
+dpu = <tests.test_playbooks_cleanup_residue.Board object at 0x718b05eab350>
+app = 'nginx-tls', arg = '--app nginx'
+
+    @pytest.mark.parametrize("app,arg", [("dao-vpp", "--app vpp"), ("nginx-tls", "--app nginx")])
+    def test_vpp_and_tls_cleanup_remove_the_exporter_unit(lab, api, dpu, app, arg):
+        pristine, before = dpu.items(), dpu.collect(FIRST_BOOKING)
+        assert deploy(lab, api, dpu, 12, "alice", app) == 0, lab.stdout[-3000:]
+        assert arg in dpu.unit.read_text() and dpu.link.is_symlink()
+        assert cleanup(lab, dpu, 12, "alice", app) == 0, lab.stdout[-3000:]
+>       assert dpu.items() == pristine and UNIT not in lab.state()["units"]
+E       AssertionError: assert ({'otel': (327...e': None, ...} == {'otel': None...e': None, ...}
+E         
+E         Omitting 4 identical items, use -vv to show
+E         Differing items:
+E         {'unit': (32768, 420, 1000, b'[Unit]\nDescription=daolab app health exporter (B-81)\nAfter=network-online.target\n[Ser...ginx --nginx-addr 127.0.0.1:443 --listen 127.0.0.1:9273\nRestart=on-failure\n[Install]\nWantedBy=multi-user.target\n')} != {'unit': None}
+E         {'otel': (32768, 420, 1000, b'# /tmp/pytest-of-akshay/pytest-2/test_vpp_and_tls_cleanup_remov1/board/etc/daolab/otelco...cs/ssh:\n      receivers: [tcpcheck]\n      processors: [attributes/ssh, resource, batch]\n      exporters: [otlp]\n')} != {'otel': None}
+E         Use -v to get more diff)
+
+tests/test_playbooks_cleanup_residue.py:246: AssertionError
+_________ test_reconcile_removes_the_otel_config_and_what_the_app_left _________
+
+lab = <tests.test_playbooks.Lab object at 0x718b05eaa1b0>
+api = {'calls': [('/internal/vm-ip', 's3', {'reservation_id': 12, 'role': 'snapp', 'ip': '10.68.0.190'})], 'leases': {}, 'blocked': set(), 'next': 100, ...}
+dpu = <tests.test_playbooks_cleanup_residue.Board object at 0x718b05eabf50>
+
+    def test_reconcile_removes_the_otel_config_and_what_the_app_left(lab, api, dpu):
+        """A booking whose cleanup never ran, reconciled twice. Reconcile does not stop the otel
+        agent (it never did: a follow-up), so its unit's enable link stays and boot is not compared
+        on this path; every other class is."""
+        pristine, before = dpu.items(), dpu.collect()
+        assert deploy(lab, api, dpu, 12, "alice", "dao-smartnic") == 0, lab.stdout[-3000:]
+        assert dpu.names_left(USERS) == 1                    # the otel config names alice
+        for _ in range(2):                                   # twice: harmless
+            assert cleanup(lab, dpu, 12, "alice", "dao-smartnic", playbook="reconcile.yml") == 0, \
+                lab.stdout[-3000:]
+>           assert dpu.items() == pristine and dpu.names_left(USERS) == 0
+E           AssertionError: assert ({'otel': (327...e': None, ...} == {'otel': None...e': None, ...}
+E             
+E             Omitting 2 identical items, use -vv to show
+E             Differing items:
+E             {'unit': (32768, 420, 1000, b'[Unit]\nDescription=daolab app health exporter (B-81)\nAfter=network-online.target\n[Ser...ao-smart-nic --pci 0002:03:00.0 --listen 127.0.0.1:9273\nRestart=on-failure\n[Install]\nWantedBy=multi-user.target\n')} != {'unit': None}
+E             {'snic_log': (32768, 436, 1000, b'launched\n')} != {'snic_log': None}
+E             {'pci_after': (32768, 436, 1000, b'0002:03:00.0 drv=rvu_nicpf\n')} != {'pci_after': None}
+E             {'otel': (32768, 420, 1000, b'# /tmp/pytest-of-akshay/pytest-2/test_reconcile_removes_the_ote0/board/...
+E             
+E             ...Full output truncated, use '-vv' to show)
+
+tests/test_playbooks_cleanup_residue.py:262: AssertionError
+_ test_a_cleanup_where_the_booking_made_nothing_passes_and_adds_nothing[dao-smartnic] _
+
+lab = <tests.test_playbooks.Lab object at 0x718b05e9ea20>
+dpu = <tests.test_playbooks_cleanup_residue.Board object at 0x718b05e9fbc0>
+ml = <tests.test_ml_tvm.MlBoard object at 0x718b05e9fb00>, app = 'dao-smartnic'
+
+    @pytest.mark.parametrize("app", list(APPS))
+    def test_a_cleanup_where_the_booking_made_nothing_passes_and_adds_nothing(lab, dpu, ml, app):
+        ml.on("")                                            # ML device unbound: nothing to give back
+        over = ml_vars(dpu, ml) if app == "ml-tvm" else {}
+        pristine, before = dpu.items(), dpu.collect()
+        for _ in range(2):
+            assert cleanup(lab, dpu, 12, "alice", app, **over) == 0, lab.stdout[-3000:]
+>           assert dpu.items() == pristine and differ(before, dpu.collect()) == {}
+E           AssertionError: assert ({'otel': None...e': None, ...} == {'otel': None...e': None, ...}
+E             
+E             Omitting 5 identical items, use -vv to show
+E             Differing items:
+E             {'pci_after': (32768, 436, 1000, b'0002:03:00.0 drv=rvu_nicpf\n')} != {'pci_after': None}
+E             Use -v to get more diff)
+
+tests/test_playbooks_cleanup_residue.py:275: AssertionError
+____ test_a_link_planted_at_the_otel_config_path_goes_and_its_target_stays _____
+
+lab = <tests.test_playbooks.Lab object at 0x718b05ea9a60>
+dpu = <tests.test_playbooks_cleanup_residue.Board object at 0x718b05eaafc0>
+
+    def test_a_link_planted_at_the_otel_config_path_goes_and_its_target_stays(lab, dpu):
+        precious = lab.dir / "precious"
+        precious.write_text("keep\n")
+        dpu.otel.symlink_to(precious)
+        assert cleanup(lab, dpu, 12, "alice", "none") == 0, lab.stdout[-3000:]
+>       assert not os.path.lexists(dpu.otel) and precious.read_text() == "keep\n"
+E       AssertionError: assert (not True)
+E        +  where True = <function lexists at 0x718b0700d440>(PosixPath('/tmp/pytest-of-akshay/pytest-2/test_a_link_planted_at_the_ote0/board/etc/daolab/otelcol.yaml'))
+E        +    where <function lexists at 0x718b0700d440> = <module 'posixpath' (frozen)>.lexists
+E        +      where <module 'posixpath' (frozen)> = os.path
+E        +    and   PosixPath('/tmp/pytest-of-akshay/pytest-2/test_a_link_planted_at_the_ote0/board/etc/daolab/otelcol.yaml') = <tests.test_playbooks_cleanup_residue.Board object at 0x718b05eaafc0>.otel
+
+tests/test_playbooks_cleanup_residue.py:286: AssertionError
+___________ test_an_enable_link_left_without_its_unit_file_goes_too ____________
+
+lab = <tests.test_playbooks.Lab object at 0x718b05eaa570>
+dpu = <tests.test_playbooks_cleanup_residue.Board object at 0x718b05ea9940>
+
+    def test_an_enable_link_left_without_its_unit_file_goes_too(lab, dpu):
+        """The unit file was deleted during the booking, so `systemctl disable` cannot remove the
+        link (it reads the file's [Install]); cleanup removes the link by its path."""
+        dpu.link.symlink_to(dpu.unit)                        # dangling
+        assert cleanup(lab, dpu, 12, "alice", "dao-smartnic") == 0, lab.stdout[-3000:]
+>       assert not os.path.lexists(dpu.link)
+E       AssertionError: assert not True
+E        +  where True = <function lexists at 0x718b0700d440>(PosixPath('/tmp/pytest-of-akshay/pytest-2/test_an_enable_link_left_witho0/board/etc/systemd/system/multi-user.target.wants/daolab-app-exporter.service'))
+E        +    where <function lexists at 0x718b0700d440> = <module 'posixpath' (frozen)>.lexists
+E        +      where <module 'posixpath' (frozen)> = os.path
+E        +    and   PosixPath('/tmp/pytest-of-akshay/pytest-2/test_an_enable_link_left_witho0/board/etc/systemd/system/multi-user.target.wants/daolab-app-exporter.service') = <tests.test_playbooks_cleanup_residue.Board object at 0x718b05ea9940>.link
+
+tests/test_playbooks_cleanup_residue.py:294: AssertionError
+==================================== PASSES ====================================
+=========================== short test summary info ============================
+PASSED tests/test_playbooks_cleanup_residue.py::test_a_cleanup_where_the_booking_made_nothing_passes_and_adds_nothing[none]
+PASSED tests/test_playbooks_cleanup_residue.py::test_a_cleanup_where_the_booking_made_nothing_passes_and_adds_nothing[dao-vpp]
+PASSED tests/test_playbooks_cleanup_residue.py::test_a_cleanup_where_the_booking_made_nothing_passes_and_adds_nothing[nginx-tls]
+PASSED tests/test_playbooks_cleanup_residue.py::test_a_cleanup_where_the_booking_made_nothing_passes_and_adds_nothing[ml-tvm]
+FAILED tests/test_playbooks_cleanup_residue.py::test_smartnic_cleanup_puts_back_what_the_booking_left
+FAILED tests/test_playbooks_cleanup_residue.py::test_ml_tvm_cleanup_removes_the_smoke_binary_and_the_exporter_unit
+FAILED tests/test_playbooks_cleanup_residue.py::test_vpp_and_tls_cleanup_remove_the_exporter_unit[dao-vpp---app vpp]
+FAILED tests/test_playbooks_cleanup_residue.py::test_vpp_and_tls_cleanup_remove_the_exporter_unit[nginx-tls---app nginx]
+FAILED tests/test_playbooks_cleanup_residue.py::test_reconcile_removes_the_otel_config_and_what_the_app_left
+FAILED tests/test_playbooks_cleanup_residue.py::test_a_cleanup_where_the_booking_made_nothing_passes_and_adds_nothing[dao-smartnic]
+FAILED tests/test_playbooks_cleanup_residue.py::test_a_link_planted_at_the_otel_config_path_goes_and_its_target_stays
+FAILED tests/test_playbooks_cleanup_residue.py::test_an_enable_link_left_without_its_unit_file_goes_too
+8 failed, 4 passed in 109.11s (0:01:49)
+---- exit: 1  end: 2026-11-29T16:39:28Z
