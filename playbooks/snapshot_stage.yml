@@ -1,0 +1,189 @@
+# playbooks/snapshot_stage.yml — B-110: put one sealed snapshot on the DPU for a restore
+# (design v1.1 §6 "Restore"; errata E-5; task list Q-E15, §5.8).
+#
+#   play 0   localhost  resolve the setup
+#   play 1   the DPU    check every input's strict shape before any use, look up lab's uid, make
+#                       sure the root-only restore dir exists (0700) and holds no leftover of a
+#                       dead run, copy <public_id>.age (0600) and daolab-restore.py (0600) into
+#                       it, check the staged file's sha256 against hdr.json's age_sha256 (else it
+#                       is removed and the play fails), and report {"staged": true, "owner_uid"}
+#
+# Ciphertext only. S never comes here: the engine streams it to daolab-restore.py over ssh
+# stdin afterwards (service/dputransport.py), because with pipelining off an Ansible argument
+# would land in a file on the DPU. The restore script deletes the staged file when it ends; the
+# engine runs this playbook again with daolab_restore_unstage: true after a staging or transport
+# failure; and every staging first removes what a dead run left (*.age only).
+#
+# Extra vars: reservation_id, setup + what play 0 reads (tasks/resolve.yml),
+#   daolab_restore_public_id   32 lowercase hex (the snapshot row's public_id)
+#   daolab_restore_src         the controller path <snapshot_root>/u<uid>/<public_id>.age
+#   daolab_restore_sha256      hdr.json's age_sha256 (64 lowercase hex)
+#   daolab_restore_unstage     true: only remove the staged files (no src/sha needed)
+#   daolab_output_file         where the report goes (the runner)
+# For tests only: daolab_dpu_root (a prefix for /var/lib/daolab).
+#
+# The copy and checksum tasks are no_log: a failing copy's message would carry paths (safe
+# diagnostics only); every failure message of this playbook is a fixed "snapshot stage: ..." text.
+# Ansible's copy with become goes through the connecting account's remote tmp dir before the
+# root move; the file is ciphertext.
+- name: resolve the setup
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: resolve
+      ansible.builtin.import_tasks: tasks/resolve.yml
+
+- name: stage the sealed snapshot on the DPU
+  hosts: r_dpu
+  gather_facts: false
+  vars:
+    _dpu_root: "{{ daolab_dpu_root | default('') }}"
+    _login: "{{ daolab_access_login | default('lab') }}"
+    _restdir: "{{ _dpu_root }}/var/lib/daolab/restore"
+    _unstage: "{{ daolab_restore_unstage | default(false) is sameas true }}"
+  tasks:
+    - name: the public id has its strict shape (before any use)
+      ansible.builtin.assert:
+        that:
+          - daolab_restore_public_id is defined
+          - daolab_restore_public_id is string
+          - daolab_restore_public_id is match('^[0-9a-f]{32}$')
+          - _dpu_root == '' or _dpu_root is match('^/[A-Za-z0-9._/-]+$')
+        fail_msg: "snapshot stage: bad input"
+        quiet: true
+
+    - name: unstage - remove what a staging put here
+      become: true
+      ansible.builtin.file:
+        path: "{{ _restdir }}/{{ item }}"
+        state: absent
+      loop:
+        - "{{ daolab_restore_public_id }}.age"
+        - daolab-restore.py
+      when: _unstage | bool
+
+    - name: unstage stops here
+      ansible.builtin.meta: end_host
+      when: _unstage | bool
+
+    - name: every staging input has its strict shape (before any use)
+      ansible.builtin.assert:
+        that:
+          - daolab_restore_src is defined
+          - daolab_restore_src is string
+          - daolab_restore_src is match('^/[A-Za-z0-9._/-]+$')
+          - "'/../' not in daolab_restore_src and '/./' not in daolab_restore_src"
+          - "'//' not in daolab_restore_src"
+          - daolab_restore_src.endswith('/' ~ daolab_restore_public_id ~ '.age')
+          - daolab_restore_sha256 is defined
+          - daolab_restore_sha256 is string
+          - daolab_restore_sha256 is match('^[0-9a-f]{64}$')
+          - _login is match('^[a-z_][a-z0-9_-]{0,31}$')
+        fail_msg: "snapshot stage: bad input"
+        quiet: true
+
+    - name: the lab login's uid on this DPU
+      ansible.builtin.command: getent passwd {{ _login }}
+      register: _acct
+      changed_when: false
+      failed_when: false
+
+    - name: the owner uid the restore script checks the home against
+      ansible.builtin.set_fact:
+        _owner_uid: "{{ (_acct.stdout | default('') | regex_findall('^[^:]*:[^:]*:([0-9]{1,10}):') + [''])[0] }}"
+
+    - name: the uid is a number
+      ansible.builtin.assert:
+        that: _owner_uid is match('^[0-9]{1,10}$')
+        fail_msg: "snapshot stage: no uid for the lab login"
+        quiet: true
+
+    - name: the restore dir exists, 0700 (the script refuses unless root owns it)
+      become: true
+      ansible.builtin.file:
+        path: "{{ _restdir }}"
+        state: directory
+        mode: "0700"
+
+    - name: what a dead earlier run left in it (ciphertext only)
+      become: true
+      ansible.builtin.find:
+        paths: "{{ _restdir }}"
+        patterns: "*.age"
+        file_type: file
+      register: _left
+
+    - name: remove the leftovers
+      become: true
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: absent
+      loop: "{{ _left.files }}"
+      loop_control:
+        label: leftover
+
+    - name: count the leftovers (count only)
+      ansible.builtin.debug:
+        msg: "restore dir leftovers removed: {{ _left.matched }}"
+
+    - name: stage
+      block:
+        - name: "step: stage_snapshot"
+          become: true
+          ansible.builtin.copy:
+            src: "{{ daolab_restore_src }}"
+            dest: "{{ _restdir }}/{{ daolab_restore_public_id }}.age"
+            mode: "0600"
+          no_log: true
+
+        - name: the restore script, root-only
+          become: true
+          ansible.builtin.copy:
+            src: "{{ playbook_dir }}/files/daolab-restore.py"
+            dest: "{{ _restdir }}/daolab-restore.py"
+            mode: "0600"
+          no_log: true
+
+        - name: the staged file's sha256
+          become: true
+          ansible.builtin.stat:
+            path: "{{ _restdir }}/{{ daolab_restore_public_id }}.age"
+            checksum_algorithm: sha256
+            get_checksum: true
+          register: _staged
+          no_log: true
+
+        - name: the staged file is the sealed snapshot
+          ansible.builtin.assert:
+            that:
+              - _staged.stat.exists
+              - _staged.stat.checksum == daolab_restore_sha256
+            fail_msg: "snapshot stage: sha256 mismatch"
+            quiet: true
+
+      rescue:
+        - name: a failed staging leaves nothing behind
+          become: true
+          ansible.builtin.file:
+            path: "{{ _restdir }}/{{ item }}"
+            state: absent
+          loop:
+            - "{{ daolab_restore_public_id }}.age"
+            - daolab-restore.py
+
+        - name: the staged file was not the sealed snapshot
+          ansible.builtin.fail:
+            msg: "snapshot stage: sha256 mismatch"
+          when: (_staged.stat.checksum | default('')) not in ['', daolab_restore_sha256]
+
+        - name: the staging failed
+          ansible.builtin.fail:
+            msg: "snapshot stage: copy failed"
+
+    - name: the report for the runner
+      delegate_to: localhost
+      ansible.builtin.copy:
+        content: "{{ {'staged': true, 'owner_uid': _owner_uid | int} | to_json }}"
+        dest: "{{ daolab_output_file }}"
+        mode: "0600"
+      when: daolab_output_file is defined

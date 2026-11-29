@@ -58,6 +58,13 @@ WIPE_STEPS = ("wipe_home",)
 HOME_CHECK_STEP = "check_home"
 SNAPSHOT_PUBLIC_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 SNAPSHOT_RECIPIENT_RE = re.compile(r"^age1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{58}$")
+# B-110: the restore (snapshot_stage.yml stages the ciphertext; the engine then runs
+# daolab-restore.py over dputransport with S on stdin, never through Ansible)
+STAGE_STEPS = ("stage_snapshot",)
+SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+DPU_RESTORE_DIR = "/var/lib/daolab/restore"
+RESTORE_SCRIPT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                              "playbooks", "files", "daolab-restore.py")
 
 
 class RunnerError(Exception):
@@ -137,6 +144,30 @@ class Runner(Protocol):
     def capture(self, res: Mapping, step: StepSink, *, recipient: str, public_id: str,
                 cap_bytes: int, fetch_to: str) -> tuple[RunResult, dict | None]: ...
     def wipe(self, res: Mapping, step: StepSink, *, allowed: bool) -> RunResult: ...
+    # B-110, the restore (optional: without `stage` a restore job fails before its ticket is
+    # taken). stage returns (result, {"staged": True, "owner_uid": n}); transport_for gives the
+    # DPU transport (dputransport) the engine streams S through.
+    def stage(self, res: Mapping, step: StepSink, *, public_id: str, src: str,
+              age_sha256: str) -> tuple[RunResult, dict | None]: ...
+    def unstage(self, res: Mapping, step: StepSink, *, public_id: str) -> RunResult: ...
+    def transport_for(self, res: Mapping): ...
+
+
+def stage_args_ok(public_id, src, age_sha256) -> bool:
+    """The restore staging's inputs have the shapes snapshot_stage.yml asserts (B-110)."""
+    return (isinstance(public_id, str) and SNAPSHOT_PUBLIC_ID_RE.fullmatch(public_id) is not None
+            and isinstance(src, str) and os.path.isabs(src) and os.path.normpath(src) == src
+            and src.endswith(f"/{public_id}.age")
+            and isinstance(age_sha256, str) and SHA256_RE.fullmatch(age_sha256) is not None)
+
+
+def dpu_member(res: Mapping) -> str:
+    """The inventory name of the setup's one `kind: dpu` member (as tasks/resolve.yml)."""
+    from . import dputransport
+    dpus = [m.get("name") for m in (_field(res, "members", []) or []) if m.get("kind") == "dpu"]
+    if len(dpus) != 1 or not isinstance(dpus[0], str):
+        raise dputransport.TransportError("dputransport:inventory")
+    return dpus[0]
 
 
 def snapshot_args_ok(recipient, public_id, cap_bytes, fetch_to) -> bool:
@@ -329,7 +360,13 @@ class MockRunner:
     B-109c: `capture` writes a stand-in ciphertext to `fetch_to` and reports it like
     daolab-capture.py (``fail={"capture"}`` reports `refused`; ``empty_home = True`` reports
     `empty`); `wipe` runs only with ``allowed is True``. For a snapshot-enabled reservation
-    `verify_clean` also checks the home: `home:lab` until it was wiped (or found empty)."""
+    `verify_clean` also checks the home: `home:lab` until it was wiped (or found empty).
+
+    B-110: `stage` stands in for snapshot_stage.yml: with `dpu_root` set it copies the sealed
+    file and daolab-restore.py into <dpu_root>/var/lib/daolab/restore (0700 dir, 0600 files), as
+    the playbook does on the board, so a LocalTransport rooted there runs the real script;
+    ``fail_stage = True`` makes it fail. `transport_for` returns `transport` (a test sets it;
+    None means this runner can't reach a DPU)."""
 
     def __init__(self, step_sec: float = 0.0, fail: frozenset[str] = frozenset(),
                  sleep: Callable[[float], None] = time.sleep,
@@ -347,6 +384,12 @@ class MockRunner:
         self.empty_home = False          # B-109c: the capture finds the home equal to skel
         self.captured: list[str] = []    # public ids of the captures run (public, not secret)
         self.wiped: set[int] = set()     # reservations whose home was wiped
+        self.dpu_root: str | None = None  # B-110: where stage puts the files (None: nowhere)
+        self.transport = None            # B-110: the DPU transport for restores
+        self.owner_uid: int | None = None  # B-110: lab's uid on the fake DPU (default: ours)
+        self.fail_stage = False
+        self.staged: list[str] = []      # public ids staged
+        self.unstaged: list[str] = []
 
     def _work(self, name: str, step: StepSink) -> None:
         self._sleep(self.step_sec)
@@ -502,6 +545,57 @@ class MockRunner:
         step(WIPE_STEPS[0])
         return RunResult(ok=True)
 
+    def _restore_dir(self) -> str | None:
+        return None if self.dpu_root is None else self.dpu_root.rstrip("/") + DPU_RESTORE_DIR
+
+    def stage(self, res: Mapping, step: StepSink, *, public_id: str, src: str,
+              age_sha256: str) -> tuple[RunResult, dict | None]:
+        """B-110: snapshot_stage.yml without a DPU."""
+        if not stage_args_ok(public_id, src, age_sha256):
+            return RunResult(ok=False, error="snapshot stage: bad input"), None
+        self._sleep(self.step_sec)
+        self.staged.append(public_id)
+        if self.fail_stage:
+            step(STAGE_STEPS[0], "failed", "snapshot stage: failed")
+            return RunResult(ok=False, error="snapshot stage: failed"), None
+        d = self._restore_dir()
+        if d is not None:
+            os.makedirs(d, mode=0o700, exist_ok=True)
+            os.chmod(d, 0o700)
+            for source, name in ((src, f"{public_id}.age"),
+                                 (RESTORE_SCRIPT, "daolab-restore.py")):
+                with open(source, "rb") as fh:
+                    data = fh.read()
+                dst = os.path.join(d, name)
+                if os.path.lexists(dst):
+                    os.unlink(dst)
+                fd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+                with os.fdopen(fd, "wb") as out:
+                    out.write(data)
+                os.chmod(dst, 0o600)
+        step(STAGE_STEPS[0])
+        uid = os.getuid() if self.owner_uid is None else self.owner_uid
+        return RunResult(ok=True), {"staged": True, "owner_uid": uid}
+
+    def unstage(self, res: Mapping, step: StepSink, *, public_id: str) -> RunResult:
+        """B-110: snapshot_stage.yml with daolab_restore_unstage (best effort)."""
+        if not SNAPSHOT_PUBLIC_ID_RE.fullmatch(public_id or ""):
+            return RunResult(ok=False, error="snapshot stage: bad input")
+        self.unstaged.append(public_id)
+        d = self._restore_dir()
+        if d is not None:
+            for name in (f"{public_id}.age", "daolab-restore.py"):
+                try:
+                    os.unlink(os.path.join(d, name))
+                except FileNotFoundError:
+                    pass
+        return RunResult(ok=True)
+
+    def transport_for(self, res: Mapping):
+        if self.transport is None:
+            raise RunnerError("this runner has no DPU transport")
+        return self.transport
+
     def verify_clean(self, res: Mapping, step: StepSink) -> RunResult:
         residue = self._residue(res)
         if _field(res, "snapshot_enabled", False):                 # B-109c, enabled setups only
@@ -558,7 +652,7 @@ class AnsibleRunner:
     PLAYBOOKS = {"deploy": "deploy.yml", "cleanup": "cleanup.yml", "probe": "probe.yml",
                  "verify_clean": "verify_clean.yml", "reconcile": "reconcile.yml",
                  "orphans": "orphans.yml", "snapshot_capture": "snapshot_capture.yml",
-                 "home_wipe": "home_wipe.yml"}
+                 "home_wipe": "home_wipe.yml", "snapshot_stage": "snapshot_stage.yml"}
     STEP_PREFIX = "step: "
     _DONE = {"runner_on_ok": "ok", "runner_on_skipped": "skipped",
              "runner_on_failed": "failed", "runner_on_unreachable": "failed"}
@@ -749,6 +843,29 @@ class AnsibleRunner:
         """B-109c: home_wipe.yml; daolab_wipe_allowed is True only for exactly True."""
         return self._play("home_wipe", "home_wipe", res, step,
                           extra={"daolab_wipe_allowed": allowed is True})[0]
+
+    def stage(self, res, step, *, public_id, src, age_sha256):
+        """B-110: snapshot_stage.yml with exactly the three staging extra vars (the public id,
+        the controller path of the sealed file, its expected sha256). Ciphertext only: S never
+        goes through Ansible. Returns (result, {"staged": True, "owner_uid": n} or None)."""
+        if not stage_args_ok(public_id, src, age_sha256):
+            return RunResult(ok=False, error="snapshot stage: bad input"), None
+        return self._play("snapshot_stage", "snapshot_stage", res, step, extra={
+            "daolab_restore_public_id": public_id, "daolab_restore_src": src,
+            "daolab_restore_sha256": age_sha256})
+
+    def unstage(self, res, step, *, public_id):
+        """B-110: remove what stage put on the DPU (after a staging or transport failure)."""
+        if not SNAPSHOT_PUBLIC_ID_RE.fullmatch(public_id or ""):
+            return RunResult(ok=False, error="snapshot stage: bad input")
+        return self._play("snapshot_stage", "snapshot_stage", res, step, extra={
+            "daolab_restore_public_id": public_id, "daolab_restore_unstage": True})[0]
+
+    def transport_for(self, res):
+        """B-110: ssh to the setup's DPU as the inventory says (dputransport.SshTransport)."""
+        from . import dputransport
+        return dputransport.SshTransport.from_inventory(
+            os.path.abspath(self.s.inventory), dpu_member(res), self.s.ssh_known_hosts)
 
     def verify_clean(self, res, step):
         # B-109c: the home check only for a snapshot-enabled setup; otherwise today's extra vars
@@ -947,4 +1064,9 @@ def method_for(runner: Runner, kind: str):
         return runner.probe
     if kind == "reconcile":
         return runner.reconcile
+    if kind == "restore":                            # B-110: the engine drives the steps
+        stage = getattr(runner, "stage", None)
+        if not callable(stage):
+            raise RunnerError("this runner cannot restore (no stage)")
+        return stage
     raise RunnerError(f"unknown job kind {kind!r}")
