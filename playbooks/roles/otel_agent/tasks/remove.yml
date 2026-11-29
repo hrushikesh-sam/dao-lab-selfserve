@@ -1,0 +1,9 @@
+# Cleanup and reconcile (B-112b-1): the agent's config goes. It names the reservation, its user
+# and the collector; a board that was never booked has none, so a board between bookings has
+# none either. Only deploy (main.yml) writes it again. `state: absent` removes a link planted at
+# the path, never its target, and does nothing when the file is not there.
+- name: the agent's config
+  become: true
+  ansible.builtin.file:
+    path: "{{ otel_agent_config }}"
+    state: absent

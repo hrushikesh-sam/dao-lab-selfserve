@@ -1,6 +1,6 @@
 # playbooks/apps/nginx-tls/cleanup.yml — nginx-tls is the board's resting state: it goes back to
 # the config deploy.yml kept (/test/ to the resting backend) and keeps running; the reservation's
-# health exporter goes.
+# health exporter goes, with its unit (B-112b-1).
 - name: TLS proxy cleanup - nginx-tls back to its resting config
   hosts: dpu
   gather_facts: false
@@ -8,6 +8,9 @@
     - name: "step: stop_app"
       ansible.builtin.shell: systemctl disable --now daolab-app-exporter 2>/dev/null || true
       changed_when: false
+
+    - name: and remove its unit (B-112b-1)
+      ansible.builtin.include_tasks: ../../tasks/app_exporter_remove.yml
 
     - name: the resting config deploy.yml kept
       ansible.builtin.stat:

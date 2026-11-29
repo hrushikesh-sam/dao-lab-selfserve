@@ -104,17 +104,19 @@ The globs live only in the controller-side baseline. They are never printed.
 skips, and they count as removed on every check.
 
 The synthetic baseline ignores the playbook noise sources found in B-112a's review. They are synthetic
-rules, not production decisions:
+rules, not production decisions. Since B-112b-1 cleanup removes each of these items (reconcile too, for
+the otel config), so a board after cleanup matches the board before the booking, and a production
+baseline needs none of these globs:
 
-| Class | Glob | Why |
+| Class | Glob | Source, and what cleanup does since B-112b-1 |
 |---|---|---|
-| `boot` | `etc/systemd/system/daolab-app-exporter.service` | every deploy rewrites the unit with app-specific arguments; cleanup only disables it |
-| `tmp` | `tmp/dao-smart-nic-ansible.log`, `tmp/pci-after.txt` | left behind by the SmartNIC launch/cleanup roles |
-| `daolab` | `etc/daolab/otelcol.yaml` | every deploy rewrites it with the reservation's id and user; cleanup leaves it |
+| `boot` | `etc/systemd/system/daolab-app-exporter.service` | every deploy rewrites the unit with app-specific arguments; bringup never installs it. Each app's cleanup disables it, then removes the unit file and its `multi-user.target.wants` link (`playbooks/tasks/app_exporter_remove.yml`) |
+| `tmp` | `tmp/dao-smart-nic-ansible.log`, `tmp/pci-after.txt` | written by the SmartNIC launch and cleanup roles; the SmartNIC cleanup removes both once its runbook cleanup has passed |
+| `daolab` | `etc/daolab/otelcol.yaml` | every deploy writes it with the reservation's id and user; cleanup and reconcile remove it (a never-booked board has none) |
 | `tmp` | `tmp/daolab-test-noise-*` | the tests' own noise rule |
 
-`usr/local/bin/daolab-ml-smoke` (installed by ml-tvm, not removed by its cleanup) is **not** ignored:
-`bin` is the partial tamper guard. It is stable after the first ml-tvm deploy.
+`usr/local/bin/daolab-ml-smoke` (installed by the ml-tvm deploy) is **not** ignored: `bin` is the partial
+tamper guard. Since B-112b-1 the ml-tvm cleanup removes it, so it is absent between bookings.
 
 ## Baselines: synthetic and production
 

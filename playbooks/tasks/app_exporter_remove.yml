@@ -1,0 +1,22 @@
+# playbooks/tasks/app_exporter_remove.yml — B-112b-1: the exporter unit deploy installed
+# (tasks/app_exporter.yml) goes, so the board is as bringup leaves it: no unit file, no enable
+# link, nothing loaded. Each app's cleanup includes it right after stopping the exporter
+# (`disable --now`); it does nothing when the unit is not there. The link goes by its path too:
+# `disable` cannot remove it once the unit file is gone (it reads the file's [Install]).
+- name: the exporter's enable link and unit file
+  become: true
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - "{{ app_exporter_unit_dir | default('/etc/systemd/system') }}/multi-user.target.wants/daolab-app-exporter.service"
+    - "{{ app_exporter_unit_dir | default('/etc/systemd/system') }}/daolab-app-exporter.service"
+  register: _exporter_gone
+
+- name: systemd forgets the exporter
+  become: true
+  ansible.builtin.shell: |
+    systemctl daemon-reload
+    systemctl reset-failed daolab-app-exporter 2>/dev/null || true
+  when: _exporter_gone is changed
+  changed_when: true
