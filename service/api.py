@@ -662,11 +662,21 @@ def force_clean(name: str, body: ForceClean | None = None,
 
     `{"skip_verify": true}`: the admin vouches that the testbed is clean (e.g. verify keeps
     flagging something they checked by hand). Every dirty reservation is released and its
-    addresses freed now, without running anything. A `maintenance` flag is never touched."""
+    addresses freed now, without running anything. A `maintenance` flag is never touched.
+    It is refused on a snapshot-enabled setup, where skipping the home check could hand
+    the next user the previous user's `/home/lab`."""
     skip = bool(body and body.skip_verify)
     setup = models.setup_by_name(conn, name)
     if setup is None:
         raise DaolabError("not_found", 404, f"unknown setup: {name}", {"setup": name})
+    if skip and setup["snapshot_enabled"]:
+        models.audit(conn, admin["username"], "force_clean", "setup", setup["id"], {
+            "setup": name, "skip_verify": True, "previous_availability": setup["availability"],
+            "availability": setup["availability"], "reservations": [], "jobs": [],
+            "refused": "snapshot_enabled"})
+        raise DaolabError("invalid_state", 409,
+                          "skip_verify is refused on a snapshot-enabled setup",
+                          {"setup": name, "reason": "snapshot_enabled", "snapshot_enabled": 1})
     conn.execute("BEGIN IMMEDIATE")
     try:
         previous = setup["availability"]
