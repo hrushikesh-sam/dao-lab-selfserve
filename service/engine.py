@@ -92,6 +92,20 @@ and a saved one is wiped again. No owner key, save_snapshot = 0, or any capture 
 the home is kept, `home:lab` is reported and the setup is quarantined. Every tick also fails the
 `capturing` rows no running job works on (after crash recovery). With snapshot_enabled = 0 none
 of this runs: the cleanup and reconcile jobs are exactly as above.
+
+Restore (B-110; design v1.1 §6 "Restore", errata E-5/E-6, DDL v4.1 §4.1-§4.4): a `restore` job
+(jobs.snapshot_id set; the API writes the ticket first, B-108b) runs only while its reservation
+is `active` and only for the reservation's OWNER. In order: the checks (the setup is
+snapshot-enabled; the snapshot is the owner's, on this setup, `saved`, unheld, with its three
+files and a strict hdr.json; the runner can stage and reach the DPU), the swap check, then the
+ticket is taken with the wall clock at that moment (its 5-minute TTL runs from the API's write,
+so it is taken before the slow copy) and S checked against hdr.json's s_recipient, then the
+staging (snapshot_stage.yml: ciphertext only), a `restore_started` step, and the DPU script over
+dputransport with S on its stdin. restored: audited. refused: the job fails, the home was not
+touched, no residue. partial or a transport failure: residue restore_incomplete:<public_id> and
+the SETUP is quarantined (not the slot's leased IPs, which its VMs still use; the end-of-slot
+cleanup releases them as usual). A job crash recovery replays after `restore_started` is
+restore_incomplete without contacting the DPU again. The snapshot row is never written.
 """
 import argparse
 import json
@@ -100,6 +114,7 @@ import os
 import re
 import sqlite3
 import signal
+import stat
 import sys
 import time
 import urllib.request
@@ -107,8 +122,8 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-from . import config, health, ipam, migrations, models, otel, runner as runner_mod, scheduler
-from . import snapshots
+from . import agecli, config, health, hostcheck, ipam, migrations, models, otel
+from . import runner as runner_mod, scheduler, snapshots, tickets
 from .runner import RunResult
 
 log = logging.getLogger("daolab.engine")
@@ -122,6 +137,7 @@ EXPECTED_STATES = {
     "cleanup": ("cleaning", "failed"),
     "health_probe": ("ready", "active"),
     "reconcile": ("quarantined", "failed"),           # failed: residue after a failed deploy
+    "restore": ("active",),                           # B-110: the owner's live slot only
 }
 
 
@@ -514,6 +530,214 @@ def _run_reconcile_snapshot(db, rn, job, res, ctx, sink, out: TickResult) -> Run
     return result
 
 
+# ---- B-110: restore a saved snapshot into the owner's live home -------------------------------
+
+RESTORE_STARTED = "restore_started"               # the step recorded just before the DPU run
+RESTORE_REPLAY_ENABLED = False                    # B-111's profile replay hook (off until B-111)
+TICKET_MOUNTINFO = tickets.DEFAULT_MOUNTINFO
+DPU_RESTORE_DIR = runner_mod.DPU_RESTORE_DIR
+DPU_RESTORE_SCRIPT = DPU_RESTORE_DIR + "/daolab-restore.py"
+DPU_SKEL = "/etc/skel"
+DPU_AGE = "/usr/local/bin/age"
+_LOGIN_RE = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
+_HEADER_KEYS = ["format", "compression", "public_id", "user_id", "setup", "hw_class", "usecase",
+                "created_at", "raw_bytes", "age_sha256", "s_recipient", "profile"]
+
+
+def _clock() -> datetime:
+    """The wall clock at the moment of the ticket take (DECISION 1: the ticket's TTL runs from
+    its file's mtime, so the tick's `now`, which may be minutes old, is not used)."""
+    return datetime.now(timezone.utc)
+
+
+class _RestoreFail(Exception):
+    """A restore stops with this fixed code; nothing on the DPU needs undoing."""
+
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+
+
+def _restore_header(path: str, row, ctx) -> dict:
+    try:
+        with open(path, encoding="utf-8") as fh:
+            hdr = json.load(fh)
+    except (OSError, ValueError):
+        raise _RestoreFail("restore:bad_header") from None
+    if not isinstance(hdr, dict) or list(hdr) != _HEADER_KEYS:
+        raise _RestoreFail("restore:bad_header")
+    if hdr["compression"] != "gzip":
+        raise _RestoreFail("restore:bad_compression")
+    ok = (hdr["format"] == snapshots.FORMAT and hdr["public_id"] == row["public_id"]
+          and hdr["user_id"] == row["user_id"] and hdr["setup"] == ctx.get("setup")
+          and isinstance(hdr["age_sha256"], str)
+          and snapshots.SHA256_RE.fullmatch(hdr["age_sha256"]) is not None
+          and isinstance(hdr["s_recipient"], str)
+          and agecli.RECIPIENT_RE.fullmatch(hdr["s_recipient"]) is not None)
+    if not ok:
+        raise _RestoreFail("restore:bad_header")
+    return hdr
+
+
+def _restore_checks(db, rn, job, res, ctx):
+    """Everything that can be refused before the ticket is taken (nothing has run yet).
+    Returns (snapshot row, the three paths, hdr.json, the transport)."""
+    if not _snapshot_enabled(db, res):                       # Q-3: never wiped afterwards
+        raise _RestoreFail("restore:snapshots_off")
+    row = None
+    if job["snapshot_id"] is not None:
+        row = db.execute("SELECT * FROM snapshots WHERE id = ?", (job["snapshot_id"],)).fetchone()
+    if row is None:
+        raise _RestoreFail("restore:no_snapshot")
+    if row["user_id"] != res["user_id"]:                     # built from the reservation's owner
+        raise _RestoreFail("restore:wrong_owner")
+    if row["setup_id"] != res["setup_id"]:                   # Q-RESTORE: same setup
+        raise _RestoreFail("restore:wrong_setup")
+    if row["state"] != "saved":
+        raise _RestoreFail("restore:not_saved")
+    if row["delete_after"] is not None:                      # DDL v4.1 §4.3: no held rows
+        raise _RestoreFail("restore:snapshot_held")
+    paths = snapshots.paths(_snapshot_root(), row["user_id"], row["public_id"])
+    for p in paths.values():
+        try:
+            if not stat.S_ISREG(os.lstat(p).st_mode):
+                raise _RestoreFail("restore:files_missing")
+        except OSError:
+            raise _RestoreFail("restore:files_missing") from None
+    hdr = _restore_header(paths["hdr"], row, ctx)
+    if not _LOGIN_RE.fullmatch(str(ctx.get("access_login") or "")):
+        raise _RestoreFail("restore:bad_login")
+    timeout = int(config.settings.restore_timeout_sec)
+    if not 0 < timeout < int(config.settings.job_timeout_sec):
+        raise _RestoreFail("restore:bad_timeout")
+    try:
+        transport = rn.transport_for(ctx)
+    except Exception:                                # noqa: BLE001 — no DPU to reach: stop
+        raise _RestoreFail("restore:transport") from None
+    if transport is None:
+        raise _RestoreFail("restore:transport")
+    return row, paths, hdr, transport
+
+
+def _restore_audit(db, job, row_id, public_id, status, reason, files=0) -> None:
+    _audit(db, job, "snapshot_restore", {"snapshot_id": row_id, "public_id": public_id,
+                                         "status": status, "reason": reason, "files": files})
+
+
+def _quarantine_setup_only(db, res) -> None:
+    """B-110 (Q-5): a restore that did not finish blocks new deploys on the setup, like
+    _quarantine_setup, but leaves the live slot's leased addresses alone: its VMs still use them
+    and the end-of-slot cleanup releases them as usual. A `maintenance` flag is left alone."""
+    setup = db.execute("SELECT availability FROM setups WHERE id = ?",
+                       (res["setup_id"],)).fetchone()
+    if setup["availability"] == "available":
+        models.set_setup_availability(db, res["setup_id"], "quarantined")
+
+
+def _restore_incomplete(db, job, res, row_id, public_id, reason, files=0) -> RunResult:
+    result = RunResult(ok=False, residue=(runner_mod.residue_item("restore_incomplete",
+                                                                  public_id),),
+                       error=f"residue after restore: restore_incomplete:{public_id}")
+    with _txn(db):
+        _finish(db, job["id"], result)
+        _quarantine_setup_only(db, res)
+        _restore_audit(db, job, row_id, public_id, "partial", reason, files)
+    log.warning("event=restore_incomplete reservation=%s public_id=%s reason=%s",
+                res["id"], public_id, reason)
+    return result
+
+
+def _restore_failed(db, job, code: str) -> RunResult:
+    models.transition_job(db, job["id"], "failed", error=code)
+    log.info("event=restore_failed job=%s code=%s", job["id"], code)
+    return RunResult(ok=False, error=code)
+
+
+def _unstage(rn, ctx, sink, public_id) -> None:
+    """Best effort: remove the staged ciphertext (and script) after a staging or transport
+    failure. The next staging also removes any leftover; a failure here changes nothing."""
+    unstage = getattr(rn, "unstage", None)
+    if callable(unstage):
+        _call(lambda c, s: unstage(c, s, public_id=public_id), ctx, sink, "unstage")
+
+
+def _run_restore(db, rn, job, res, ctx, sink) -> RunResult:
+    job = models.job_by_id(db, job["id"])
+    started = [s for s in models.job_steps(job) if s["name"] == RESTORE_STARTED]
+    if started:                                      # Q-2: a replay after the DPU run began
+        public_id = started[-1].get("detail") or "unknown"
+        return _restore_incomplete(db, job, res, job["snapshot_id"], public_id, "replayed")
+    try:
+        row, paths, hdr, transport = _restore_checks(db, rn, job, res, ctx)
+    except _RestoreFail as e:
+        return _restore_failed(db, job, e.code)
+    sid, pid = row["id"], row["public_id"]
+    try:
+        hostcheck.require_safe_swap()                # E-2: S is about to be in this process
+    except hostcheck.HostCheckError:
+        return _restore_failed(db, job, "restore:swap_unsafe")
+    try:
+        s = tickets.take(res["user_id"], pid, _clock(), mountinfo=TICKET_MOUNTINFO)
+    except tickets.TicketError as e:
+        return _restore_failed(db, job, str(e))
+    try:
+        try:
+            if agecli.recipient_of(s) != hdr["s_recipient"]:
+                return _restore_failed(db, job, "snapshot_key_mismatch")
+        except Exception:                            # noqa: BLE001 — AgeError or worse: stop
+            return _restore_failed(db, job, "restore:age_error")
+        staged, report = None, None
+        try:
+            staged, report = rn.stage(ctx, sink, public_id=pid, src=paths["age"],
+                                      age_sha256=hdr["age_sha256"])
+        except Exception as e:                       # noqa: BLE001 — fail closed
+            log.error("restore staging of reservation %s failed: %s", res["id"], type(e).__name__)
+        if staged is None or not staged.ok:
+            _unstage(rn, ctx, sink, pid)
+            return _restore_failed(db, job, "restore:stage_failed")
+        uid = report.get("owner_uid") if isinstance(report, dict) else None
+        if (not isinstance(report, dict) or list(report) != ["staged", "owner_uid"]
+                or report["staged"] is not True or not isinstance(uid, int)
+                or isinstance(uid, bool) or not 0 <= uid <= 0xFFFFFFFE):
+            _unstage(rn, ctx, sink, pid)
+            return _restore_failed(db, job, "restore:bad_stage_report")
+        args = ["--home", f"/home/{ctx['access_login']}", "--skel", DPU_SKEL,
+                "--owner-uid", str(uid), "--ciphertext", f"{DPU_RESTORE_DIR}/{pid}.age",
+                "--compression", hdr["compression"],
+                "--cap-bytes", str(int(config.settings.snapshot_cap_bytes)), "--age", DPU_AGE]
+        sink(RESTORE_STARTED, "ok", pid)             # the crash marker (Q-2), before the DPU run
+        try:
+            rc, out = transport.run_root(DPU_RESTORE_SCRIPT, args, stdin=s + b"\n",
+                                         timeout=int(config.settings.restore_timeout_sec))
+        except Exception as e:                       # noqa: BLE001 — unknown home state
+            code = str(e) if isinstance(e, _transport_errors()) else "dputransport:exec"
+            _unstage(rn, ctx, sink, pid)
+            return _restore_incomplete(db, job, res, sid, pid, code)
+    finally:
+        del s                                        # Python can't zero memory; drop the reference
+    status, reason, files = out["status"], out["reason"], out["files"]
+    if status == "restored" and rc == 0:
+        result = RunResult(ok=True)
+        with _txn(db):
+            _finish(db, job["id"], result)
+            _restore_audit(db, job, sid, pid, "restored", reason, files)
+        if RESTORE_REPLAY_ENABLED and callable(getattr(rn, "replay", None)):
+            pass                                     # B-111 adds the profile replay here
+        return result
+    if status == "refused" and rc != 0:              # the script left the home untouched
+        code = f"restore_refused:{reason}"
+        with _txn(db):
+            models.transition_job(db, job["id"], "failed", error=code)
+            _restore_audit(db, job, sid, pid, "refused", reason, 0)
+        return RunResult(ok=False, error=code)
+    return _restore_incomplete(db, job, res, sid, pid, reason, files)
+
+
+def _transport_errors():
+    from . import dputransport
+    return (dputransport.TransportError,)
+
+
 class _Busy(Exception):
     """The setup already has a running mutating job."""
 
@@ -575,6 +799,8 @@ def _run_job(db, rn, job, out: TickResult) -> None:
             result = _run_cleanup(db, rn, job, res, ctx, sink, out)
         elif job["kind"] == "reconcile":
             result = _run_reconcile(db, rn, job, res, ctx, sink, out)
+        elif job["kind"] == "restore":
+            result = _run_restore(db, rn, job, res, ctx, sink)
         else:                                        # health_probe
             result = _call(fn, ctx, sink, job["kind"])
             _finish(db, job["id"], result)

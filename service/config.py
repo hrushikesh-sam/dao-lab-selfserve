@@ -59,6 +59,8 @@ class Settings:
     ticket_dir: str
     snapshot_root: str
     snapshot_cap_bytes: int
+    ssh_known_hosts: str
+    restore_timeout_sec: int
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -122,6 +124,12 @@ class Settings:
             # A path and a number, not secrets.
             snapshot_root=env("DAOLAB_SNAPSHOT_ROOT", "./var/snapshots"),
             snapshot_cap_bytes=_cap_bytes(env("DAOLAB_SNAPSHOT_CAP_BYTES", "536870912")),
+            # B-110: the restore runs its DPU script over plain ssh (S on stdin, errata E-5) with
+            # strict host key checking against this known_hosts file (Ansible's default today),
+            # and stops it after restore_timeout_sec (must stay below job_timeout_sec). A path
+            # and a number, not secrets.
+            ssh_known_hosts=env("DAOLAB_SSH_KNOWN_HOSTS", "~/.ssh/known_hosts"),
+            restore_timeout_sec=int(env("DAOLAB_RESTORE_TIMEOUT_SEC", "900")),
         )
 
 

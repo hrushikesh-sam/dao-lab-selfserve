@@ -532,6 +532,7 @@ AUDIT_ACTIONS = (
     "key_enroll", "key_activate", "approval_request", "approval_decide",
     "key_reset_execute", "key_reset_noop", "approval_cancel",
     "snapshot_capture", "snapshot_delete",             # B-109c (snapshot_delete: B-108a reuses it)
+    "snapshot_restore",                                # B-110
 )
 
 
@@ -590,8 +591,10 @@ def save_health_snapshot(conn, res_id: int, verdict: dict) -> str | None:
 
 # ---- jobs (B-20) -------------------------------------------------------------
 
-JOB_KINDS = ("deploy", "cleanup", "health_probe", "reconcile")
-MUTATING_JOB_KINDS = ("deploy", "cleanup", "reconcile")   # health probes are read-only (B-24)
+# B-110: `restore` (migration 14 already allows it in the jobs.kind CHECK) writes the owner's
+# /home/lab during an active slot, so it is single-flight with the other mutating kinds.
+JOB_KINDS = ("deploy", "cleanup", "health_probe", "reconcile", "restore")
+MUTATING_JOB_KINDS = ("deploy", "cleanup", "reconcile", "restore")   # health probes are read-only (B-24)
 JOB_STATES = ("pending", "running", "succeeded", "failed")
 JOB_TERMINAL_STATES = ("succeeded", "failed")
 STEP_STATES = ("ok", "failed", "skipped")
@@ -613,16 +616,21 @@ class JobError(Exception):
 
 
 def create_job(conn, reservation_id: int, kind: str, attempt: int = 1,
-               trace_id: str | None = None, log_path: str | None = None) -> int:
+               trace_id: str | None = None, log_path: str | None = None,
+               snapshot_id: int | None = None) -> int:
     """Insert a `pending` job. `attempt` is 1 for the first try; a retry creates a new job
-    for the same reservation and kind with attempt + 1 (a failed job is never revived)."""
+    for the same reservation and kind with attempt + 1 (a failed job is never revived).
+    B-110: `snapshot_id` names the snapshot a restore job works on (jobs.snapshot_id, DDL v4.1
+    §3.8); it is written only when given, so the row is exactly today's otherwise."""
     if kind not in JOB_KINDS:
         raise JobError(f"unknown job kind {kind!r}; expected one of {JOB_KINDS}")
     if attempt < 1:
         raise JobError(f"attempt must be >= 1, got {attempt}")
-    return insert(conn, "jobs", {
-        "reservation_id": reservation_id, "kind": kind, "attempt": attempt,
-        "trace_id": trace_id, "log_path": log_path})
+    row = {"reservation_id": reservation_id, "kind": kind, "attempt": attempt,
+           "trace_id": trace_id, "log_path": log_path}
+    if snapshot_id is not None:
+        row["snapshot_id"] = snapshot_id
+    return insert(conn, "jobs", row)
 
 
 def job_by_id(conn, job_id: int):
