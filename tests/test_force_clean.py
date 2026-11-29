@@ -110,6 +110,7 @@ def test_a_quarantined_setup_with_nothing_dirty_is_cleared_at_once(api_env):
 
 def test_skip_verify_releases_everything_now(quarantined):
     env, rid = quarantined
+    assert models.setup_by_name(env.conn, "tb-01")["snapshot_enabled"] == 0
     body = force(env, skip_verify=True).json()
     assert body["availability"] == "available" and body["skip_verify"] is True
     assert body["jobs"] == []
@@ -117,6 +118,26 @@ def test_skip_verify_releases_everything_now(quarantined):
     assert [l["state"] for l in models.ip_leases_for_reservation(env.conn, rid)] == ["released"]
     [event] = [e for e in models.list_audit_events(env.conn) if e["action"] == "force_clean"]
     assert models.from_json(event["detail"])["skip_verify"] is True
+
+
+def test_skip_verify_is_refused_on_a_snapshot_enabled_setup(quarantined):
+    env, rid = quarantined
+    sid = models.setup_by_name(env.conn, "tb-01")["id"]
+    env.conn.execute("UPDATE setups SET snapshot_enabled = 1 WHERE id = ?", (sid,))
+
+    r = force(env, skip_verify=True)
+
+    assert r.status_code == 409
+    error = r.json()["error"]
+    assert error["code"] == "invalid_state"
+    assert error["detail"]["setup"] == "tb-01"
+    assert error["detail"]["reason"] == "snapshot_enabled"
+    assert models.reservation_by_id(env.conn, rid)["state"] == "quarantined"
+    assert availability(env) == "quarantined"
+    assert [l["state"] for l in models.ip_leases_for_reservation(env.conn, rid)] == ["quarantined"]
+    event = [e for e in models.list_audit_events(env.conn) if e["action"] == "force_clean"]
+    assert len(event) == 1
+    assert models.from_json(event[0]["detail"])["refused"] == "snapshot_enabled"
 
 
 def test_maintenance_is_never_lifted_by_force_clean(quarantined):
