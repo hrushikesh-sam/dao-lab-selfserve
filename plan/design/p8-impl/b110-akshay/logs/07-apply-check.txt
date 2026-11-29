@@ -1,0 +1,33 @@
+date: 2026-11-29T20:30:09Z
+workdir: /home/akshay/b110 (index staged by Akshay) and a fresh /tmp/b110-apply at BASE
+HEAD: 90e2925e57113c63f1dbc9adfe757b84071f2575
+command: git diff --cached --check; git diff --cached --binary 90e2925 > patch; git write-tree; git worktree add --detach /tmp/b110-apply 90e2925; git apply --index patch; git write-tree; compare; git worktree remove --force
+----
+staged diff --check: clean
+ .env.example                      |   5 +
+ playbooks/files/daolab-restore.py | 754 ++++++++++++++++++++++++++++++++
+ playbooks/snapshot_stage.yml      | 189 ++++++++
+ service/config.py                 |   8 +
+ service/dputransport.py           | 280 ++++++++++++
+ service/engine.py                 | 230 +++++++++-
+ service/models.py                 |  22 +-
+ service/runner.py                 | 126 +++++-
+ tests/dpu/test_restore.py         | 528 +++++++++++++++++++++++
+ tests/test_dputransport.py        | 311 ++++++++++++++
+ tests/test_engine_restore.py      | 875 ++++++++++++++++++++++++++++++++++++++
+ tests/test_playbooks_restore.py   | 220 ++++++++++
+ 12 files changed, 3537 insertions(+), 11 deletions(-)
+ create mode 100755 playbooks/files/daolab-restore.py
+ create mode 100644 playbooks/snapshot_stage.yml
+ create mode 100644 service/dputransport.py
+ create mode 100644 tests/dpu/test_restore.py
+ create mode 100644 tests/test_dputransport.py
+ create mode 100644 tests/test_engine_restore.py
+ create mode 100644 tests/test_playbooks_restore.py
+patch sha256: 52b24e6f3253205b060c3c7eb049d2c5d825ac382a2fe33ad8a19629c5b1ed7a
+staged tree: 1b84cabebf52f0e3fc81d30ebfc1677434c45a13
+HEAD is now at 90e2925 Merge pull request #24 from hrushikesh-sam/b112b1
+apply worktree HEAD: 90e2925e57113c63f1dbc9adfe757b84071f2575
+applied tree: 1b84cabebf52f0e3fc81d30ebfc1677434c45a13
+TREE MATCH
+apply worktree removed: 0 left

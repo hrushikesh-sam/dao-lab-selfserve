@@ -1,0 +1,13 @@
+date: 2026-11-29T19:59:09Z
+workdir: /home/akshay/b110 (working tree, uncommitted)
+HEAD: 90e2925e57113c63f1dbc9adfe757b84071f2575
+venv: /home/akshay/b110/.venv
+python: Python 3.12.13
+ansible-core: ansible-playbook [core 2.21.6]
+command: python -m pytest tests/dpu/test_restore.py tests/test_dputransport.py tests/test_engine_restore.py tests/test_playbooks_restore.py -q -p no:cacheprovider -rsf
+----
+........................................................................ [ 41%]
+........................................................................ [ 83%]
+.............................                                            [100%]
+173 passed in 36.15s
+exit=0

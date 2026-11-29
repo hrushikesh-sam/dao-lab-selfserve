@@ -1,0 +1,3750 @@
+diff --git a/.env.example b/.env.example
+index 5cd8bd8..c46edee 100644
+--- a/.env.example
++++ b/.env.example
+@@ -64,3 +64,8 @@ DAOLAB_TICKET_DIR=/run/daolab/tickets
+ # E-15) and the cap on one capture's raw tar stream in bytes (E-8, 512 MiB)
+ DAOLAB_SNAPSHOT_ROOT=./var/snapshots
+ DAOLAB_SNAPSHOT_CAP_BYTES=536870912
++# B-110: the restore reaches the DPU over plain ssh (S on stdin only) with strict host key
++# checking against this known_hosts file, and stops the DPU script after this many seconds
++# (keep it below DAOLAB_JOB_TIMEOUT_SEC)
++DAOLAB_SSH_KNOWN_HOSTS=~/.ssh/known_hosts
++DAOLAB_RESTORE_TIMEOUT_SEC=900
+diff --git a/playbooks/files/daolab-restore.py b/playbooks/files/daolab-restore.py
+new file mode 100755
+index 0000000..062f8f5
+--- /dev/null
++++ b/playbooks/files/daolab-restore.py
+@@ -0,0 +1,754 @@
++#!/usr/bin/python3
++"""daolab-restore.py - restore one sealed snapshot into /home/lab on the DPU (B-110).
++
++Runs as root on the DPU during the owner's active slot (design v1.1 section 6 "Restore", step 3;
++errata E-5, E-6), with Python 3.10 standard library only (E-3). The controller streams S (the
++snapshot's age identity) over SSH stdin:
++
++    ssh ... sudo -n /usr/bin/python3 -I daolab-restore.py --home /home/lab --skel /etc/skel
++        --owner-uid <lab uid> --ciphertext /var/lib/daolab/restore/<public_id>.age
++        --compression gzip --cap-bytes 536870912 --age /usr/local/bin/age  < S
++    [--mountinfo /proc/self/mountinfo] (tests)   [--test-nonroot] (tests only; never the engine)
++
++It prints exactly one JSON line on stdout and nothing on stderr:
++
++    {"status": "restored"|"refused"|"partial", "reason": <code>, "files": n}
++
++and exits 0 only for restored. The reason codes are a closed list (REASONS); nothing it prints
++names a file or a path. `files` is the number of archive members restored (refused: 0).
++
++Order:
++  1. arguments (bad_args): every option exactly once; numbers are plain digits.
++  2. root (not_root): S is read only by root (euid 0). --test-nonroot lifts this for the tests.
++  3. compression (bad_compression): only "gzip" (hdr.json; task list section 5.8).
++  4. paths (path_unsafe), the rules of daolab-capture.py: absolute, normalized, no control
++     chars, not a system root, two levels deep; home != skel, neither inside the other; the
++     ciphertext outside both.
++  5. ciphertext (ciphertext_unsafe): named <32 hex>.age, a regular file (not a link) owned by
++     the euid, mode 0600, one link, in a real 0700 directory owned by the euid (Q-E15).
++  6. mounts (mount_under_home), home (home_missing, home_not_dir, home_owner): as capture.
++  7. empty (home_not_empty, Q-RESTORE): the home must equal skel with daolab-capture.py's
++     meaning (same names at every depth, same types, regular files byte-identical, symlink
++     targets identical; FIFOs, sockets and devices never equal).
++  8. S (bad_identity): stdin holds exactly one line ^AGE-SECRET-KEY-1[0-9A-Z]{58}$ (at most
++     MAX_STDIN bytes). S stays in this process's memory and goes only to age's stdin.
++  9. pass 1, nothing written: age -d -i - <ciphertext> (S on its stdin, then closed) -> gzip
++     decompressed in-process -> tarfile streaming mode ("r|"); EVERY member is checked
++     (Q-MEMBERS), the decrypted stream is read to its end (age reports a damaged file only
++     there), and age must exit 0. Refusals: name_unsafe (absolute, "..", "." or empty parts,
++     control chars), duplicate_member, type_unsafe (only regular files, dirs, symlinks,
++     hardlinks), hardlink_unsafe (the target must be an earlier regular-file member),
++     through_symlink (no member below a symlink member), symlink_escape (the target, walked from
++     the member's dir, must stay inside the home and pass through no other symlink member),
++     cap_exceeded (raw bytes or member sizes over --cap-bytes), gzip_failed, tar_format,
++     age_failed (a wrong S lands here).
++ 10. pass 2: the same decryption again, into
++       tar --numeric-owner --same-owner --same-permissions --no-overwrite-dir -C home -xf -
++     (no --acls/--xattrs: ACLs and xattrs, security.capability included, are not restored in
++     this version). The ciphertext must be the same file as in pass 1 and the decrypted stream
++     the same bytes (stream_changed). Then setuid/setgid are cleared on everything in the home
++     (also after a failure, whenever pass 2 started). Any non-zero exit, a changed stream or a
++     failed clear is `partial`.
++ 11. finally, in every case: the ciphertext is deleted (only a regular file with the expected
++     name), and child processes are stopped. SIGTERM/SIGINT/SIGHUP (ssh going away) stop the
++     children and report `interrupted` (partial once pass 2 started).
++
++Children run with a fixed environment (no TAR_OPTIONS from the caller).
++"""
++import argparse
++import errno
++import hashlib
++import json
++import os
++import posixpath
++import re
++import signal
++import stat
++import subprocess
++import sys
++import tarfile
++import zlib
++
++TAR = "/usr/bin/tar"
++CHILD_ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"}
++CHUNK = 1 << 16
++MOUNTINFO_MAX = 16 << 20
++MAX_STDIN = 128
++
++REASONS = ("ok", "bad_args", "not_root", "bad_compression", "path_unsafe", "ciphertext_unsafe",
++           "mount_under_home", "home_missing", "home_not_dir", "home_owner", "home_not_empty",
++           "bad_identity", "age_failed", "gzip_failed", "tar_format", "name_unsafe",
++           "type_unsafe", "symlink_escape", "through_symlink", "hardlink_unsafe",
++           "duplicate_member", "cap_exceeded", "tar_failed", "stream_changed", "clear_failed",
++           "interrupted")
++IDENTITY_RE = re.compile(rb"AGE-SECRET-KEY-1[0-9A-Z]{58}")
++DIGITS_RE = re.compile(r"[0-9]{1,20}")
++CIPHERTEXT_RE = re.compile(r"[0-9a-f]{32}\.age")
++FORBIDDEN = frozenset(("/", "/root", "/etc", "/home", "/usr", "/var"))
++_ESCAPE_RE = re.compile(rb"\\([0-7]{3})")
++_SIGNALS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
++_REGULAR = (tarfile.REGTYPE, tarfile.AREGTYPE)
++_SUID_SGID = stat.S_ISUID | stat.S_ISGID
++
++
++class Refused(Exception):
++    def __init__(self, reason):
++        super().__init__(reason)
++        self.reason = reason
++
++
++class Partial(Exception):
++    def __init__(self, reason):
++        super().__init__(reason)
++        self.reason = reason
++
++
++class _Interrupted(Exception):
++    pass
++
++
++# ---- 1. arguments -----------------------------------------------------------------------------
++
++class _Parser(argparse.ArgumentParser):
++    """argparse that never prints: every parse problem is bad_args."""
++
++    def error(self, message):
++        raise Refused("bad_args")
++
++    def exit(self, status=0, message=None):
++        raise Refused("bad_args")
++
++    def print_usage(self, file=None):
++        pass
++
++    def print_help(self, file=None):
++        pass
++
++
++class _Once(argparse.Action):
++    """Store a value; a repeated option is bad_args, not 'last one wins'."""
++
++    def __init__(self, *args, **kwargs):
++        super().__init__(*args, **kwargs)
++        self.seen = False
++
++    def __call__(self, parser, namespace, values, option_string=None):
++        if self.seen:
++            raise Refused("bad_args")
++        self.seen = True
++        setattr(namespace, self.dest, values)
++
++
++def _parse(argv):
++    p = _Parser(prog="daolab-restore", add_help=False, allow_abbrev=False)
++    for name in ("--home", "--skel", "--owner-uid", "--ciphertext", "--compression",
++                 "--cap-bytes", "--age"):
++        p.add_argument(name, required=True, action=_Once)
++    p.add_argument("--mountinfo", default="/proc/self/mountinfo", action=_Once)
++    p.add_argument("--test-nonroot", action="store_true")
++    a = p.parse_args(argv)
++    for name in ("cap_bytes", "owner_uid"):
++        if not DIGITS_RE.fullmatch(getattr(a, name)):
++            raise Refused("bad_args")
++    a.cap_bytes = int(a.cap_bytes)
++    a.owner_uid = int(a.owner_uid)
++    if a.cap_bytes < 1 or a.owner_uid > 0xFFFFFFFE:
++        raise Refused("bad_args")
++    for path in (a.age, a.mountinfo):
++        if not _clean_abs(path):
++            raise Refused("bad_args")
++    return a
++
++
++# ---- 4-5. paths ---------------------------------------------------------------------------------
++
++def _clean_abs(path):
++    """Absolute, normalized, no control characters, no '.' or '..' components."""
++    if not path.startswith("/") or path.startswith("//"):
++        return False
++    if any(ord(c) < 0x20 or ord(c) == 0x7F for c in path):
++        return False
++    if os.path.normpath(path) != path:
++        return False
++    return not any(part in (".", "..") for part in path.split("/"))
++
++
++def _sane(path):
++    """_clean_abs, and not a system root: not in FORBIDDEN and at least two levels deep."""
++    if not _clean_abs(path) or path in FORBIDDEN:
++        return False
++    return len([part for part in path.split("/") if part]) >= 2
++
++
++def _within(path, top):
++    return path == top or path.startswith(top + "/")
++
++
++def _check_paths(a):
++    if not (_sane(a.home) and _sane(a.skel) and _sane(a.ciphertext)):
++        raise Refused("path_unsafe")
++    if _within(a.home, a.skel) or _within(a.skel, a.home):
++        raise Refused("path_unsafe")
++    if _within(a.ciphertext, a.home) or _within(a.ciphertext, a.skel):
++        raise Refused("path_unsafe")
++
++
++def _ciphertext_named(path):
++    """The only file this script ever deletes: <32 hex>.age at a clean absolute path."""
++    return (isinstance(path, str) and _sane(path)
++            and CIPHERTEXT_RE.fullmatch(os.path.basename(path)) is not None)
++
++
++def _check_ciphertext(a):
++    if not _ciphertext_named(a.ciphertext):
++        raise Refused("ciphertext_unsafe")
++    parent = os.path.dirname(a.ciphertext)
++    try:
++        pst, st = os.lstat(parent), os.lstat(a.ciphertext)
++    except OSError:
++        raise Refused("ciphertext_unsafe")
++    if (not stat.S_ISDIR(pst.st_mode) or pst.st_uid != os.geteuid()
++            or stat.S_IMODE(pst.st_mode) != 0o700):
++        raise Refused("ciphertext_unsafe")
++    if (not stat.S_ISREG(st.st_mode) or st.st_uid != os.geteuid() or st.st_nlink != 1
++            or stat.S_IMODE(st.st_mode) != 0o600):
++        raise Refused("ciphertext_unsafe")
++    real_parent = os.path.realpath(parent)
++    for top in (a.home, os.path.realpath(a.home), a.skel, os.path.realpath(a.skel)):
++        if _within(real_parent, top):
++            raise Refused("path_unsafe")
++    return st
++
++
++# ---- 6. mounts and the home ---------------------------------------------------------------------
++
++def _unescape(field):
++    def one(m):
++        n = int(m.group(1), 8)
++        if n > 0xFF:
++            raise ValueError("bad escape")
++        return bytes((n,))
++    return _ESCAPE_RE.sub(one, field)
++
++
++def _mount_points(path):
++    """The mount point (field 5) of every /proc/<pid>/mountinfo line, decoded."""
++    with open(path, "rb") as fh:
++        data = fh.read(MOUNTINFO_MAX + 1)
++    if len(data) > MOUNTINFO_MAX or not data.strip():
++        raise ValueError("mountinfo size")
++    points = []
++    for line in data.split(b"\n"):
++        if not line:
++            continue
++        fields = line.split(b" ")
++        # id parent major:minor root mount-point options [optional...] - fstype source super
++        if len(fields) < 10 or b"-" not in fields[6:-2]:
++            raise ValueError("mountinfo line")
++        points.append(os.fsdecode(_unescape(fields[4])))
++    return points
++
++
++def _check_mounts(a):
++    try:
++        points = _mount_points(a.mountinfo)
++    except (OSError, ValueError):
++        raise Refused("mount_under_home")
++    tops = {a.home, os.path.realpath(a.home)}
++    for point in points:
++        if any(_within(point, top) for top in tops):
++            raise Refused("mount_under_home")
++
++
++def _check_home(a):
++    try:
++        st = os.lstat(a.home)
++    except (FileNotFoundError, NotADirectoryError):
++        raise Refused("home_missing")
++    except OSError:
++        raise Refused("home_not_dir")
++    if not stat.S_ISDIR(st.st_mode):
++        raise Refused("home_not_dir")
++    if st.st_uid != a.owner_uid:
++        raise Refused("home_owner")
++
++
++# ---- 7. the home equals skel (daolab-capture.py's meaning, copied) ------------------------------
++
++def _open_regular(path):
++    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
++    if not stat.S_ISREG(os.fstat(fd).st_mode):
++        os.close(fd)
++        raise OSError(errno.EINVAL, "not a regular file")
++    return fd
++
++
++def _same_bytes(a, b):
++    fa = fb = None
++    try:
++        fa, fb = _open_regular(a), _open_regular(b)
++        while True:
++            ca, cb = os.read(fa, CHUNK), os.read(fb, CHUNK)
++            if ca != cb:
++                return False
++            if not ca:
++                return True
++    except OSError:
++        return False
++    finally:
++        for fd in (fa, fb):
++            if fd is not None:
++                os.close(fd)
++
++
++def _same_tree(home, skel):
++    """True only if home's tree equals skel's. Bounded by skel: names must match per level."""
++    try:
++        names = sorted(os.listdir(home))
++        if names != sorted(os.listdir(skel)):
++            return False
++        for name in names:
++            h, s = os.path.join(home, name), os.path.join(skel, name)
++            sh, ss = os.lstat(h), os.lstat(s)
++            if stat.S_IFMT(sh.st_mode) != stat.S_IFMT(ss.st_mode):
++                return False
++            if stat.S_ISDIR(sh.st_mode):
++                if not _same_tree(h, s):
++                    return False
++            elif stat.S_ISLNK(sh.st_mode):
++                if os.readlink(h) != os.readlink(s):
++                    return False
++            elif stat.S_ISREG(sh.st_mode):
++                if sh.st_size != ss.st_size or not _same_bytes(h, s):
++                    return False
++            else:
++                return False              # FIFOs, sockets, devices: never "empty"
++    except (OSError, RecursionError):
++        return False
++    return True
++
++
++# ---- 8. S ---------------------------------------------------------------------------------------
++
++def _read_identity():
++    """Exactly one identity line from stdin, bounded. Returns it with one trailing newline."""
++    data = b""
++    fd = sys.stdin.fileno()
++    while len(data) <= MAX_STDIN:
++        try:
++            chunk = os.read(fd, MAX_STDIN + 1 - len(data))
++        except OSError:
++            raise Refused("bad_identity")
++        if not chunk:
++            break
++        data += chunk
++    if len(data) > MAX_STDIN:
++        raise Refused("bad_identity")
++    if data.endswith(b"\r\n"):
++        data = data[:-2]
++    elif data.endswith(b"\n"):
++        data = data[:-1]
++    if IDENTITY_RE.fullmatch(data) is None:
++        raise Refused("bad_identity")
++    return data + b"\n"
++
++
++# ---- 9-10. decryption ---------------------------------------------------------------------------
++
++def _stop(proc):
++    if proc is None:
++        return
++    for pipe in (proc.stdin, proc.stdout):
++        if pipe is not None:
++            try:
++                pipe.close()
++            except OSError:
++                pass
++    if proc.poll() is None:
++        try:
++            proc.kill()
++        except OSError:
++            pass
++    try:
++        proc.wait()
++    except Exception:
++        pass
++
++
++def _age_rc(age):
++    """age's own exit status: read what is left of its output (discarded) to EOF, then wait.
++    Killing it first would make every failure look like an age failure."""
++    try:
++        while os.read(age.stdout.fileno(), CHUNK):
++            pass
++    except (OSError, ValueError):
++        pass
++    return age.wait()
++
++
++def _age(a, identity, procs):
++    """age -d -i - <ciphertext>, S written to its stdin and closed; returns the process."""
++    try:
++        p = subprocess.Popen([a.age, "-d", "-i", "-", a.ciphertext], stdin=subprocess.PIPE,
++                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=CHILD_ENV,
++                             close_fds=True)
++    except (OSError, ValueError):
++        raise Refused("age_failed")
++    procs.append(p)
++    try:
++        p.stdin.write(identity)
++        p.stdin.close()
++    except OSError:
++        raise Refused("age_failed")
++    return p
++
++
++class _Plain:
++    """A file-like reader over age's stdout: gzip-decompressed in-process, the raw (tar) bytes
++    counted against the cap and hashed. read() raises Refused(cap_exceeded / gzip_failed)."""
++
++    def __init__(self, src, cap):
++        self.src, self.cap = src, cap
++        self.gz = zlib.decompressobj(31)
++        self.buf = b""
++        self.raw = 0
++        self.sha = hashlib.sha256()
++        self.done = False
++
++    def _fill(self):
++        while not self.buf and not self.done:
++            try:
++                chunk = os.read(self.src.fileno(), CHUNK)
++            except OSError:
++                raise Refused("age_failed")
++            if not chunk:
++                if not self.gz.eof:
++                    raise Refused("gzip_failed")
++                self.done = True
++                break
++            if self.gz.eof:
++                raise Refused("gzip_failed")             # data after the gzip stream
++            try:
++                out = self.gz.decompress(chunk)
++            except zlib.error:
++                raise Refused("gzip_failed")
++            if self.gz.unused_data:
++                raise Refused("gzip_failed")
++            self.raw += len(out)
++            if self.raw > self.cap:
++                raise Refused("cap_exceeded")
++            self.sha.update(out)
++            self.buf = out
++
++    def read(self, n=-1):
++        out = b""
++        while n < 0 or len(out) < n:
++            self._fill()
++            if not self.buf:
++                break
++            take = len(self.buf) if n < 0 else min(n - len(out), len(self.buf))
++            out, self.buf = out + self.buf[:take], self.buf[take:]
++        return out
++
++    def drain(self):
++        while True:
++            self.buf = b""
++            self._fill()
++            if not self.buf:
++                return
++
++
++def _rel(name):
++    """A member name as a relative path inside the home, or None if it is unsafe."""
++    if name == ".":
++        return "."
++    if name.startswith("./"):
++        name = name[2:]
++    if not name or name.startswith("/"):
++        return None
++    if any(ord(c) < 0x20 or ord(c) == 0x7F for c in name):
++        return None
++    parts = name.split("/")
++    if any(p in ("", ".", "..") for p in parts):
++        return None
++    return name
++
++
++def _prefixes(rel):
++    parts = rel.split("/")
++    return ["/".join(parts[:i]) for i in range(1, len(parts))]
++
++
++def _target_ok(rel, target, symlinks):
++    """A symlink target, walked from the member's dir: stays inside the home and passes through
++    no symlink member (only its last component may itself be one)."""
++    if not target or target.startswith("/"):
++        return False
++    if any(ord(c) < 0x20 or ord(c) == 0x7F for c in target):
++        return False
++    stack = [p for p in posixpath.dirname(rel).split("/") if p]
++    parts = [p for p in target.split("/") if p not in ("", ".")]
++    for i, part in enumerate(parts):
++        if part == "..":
++            if not stack:
++                return False
++            stack.pop()
++            continue
++        stack.append(part)
++        if i < len(parts) - 1 and "/".join(stack) in symlinks:
++            return False
++    return True
++
++
++def _inspect(a, identity, procs):
++    """Pass 1: every member checked, nothing written. Returns (members, sha256 of the stream)."""
++    age = _age(a, identity, procs)
++    plain = _Plain(age.stdout, a.cap_bytes)
++    seen, regular, symlinks, dirs = set(), set(), {}, set()
++    count, total, first = 0, 0, True
++    try:
++        try:
++            tar = tarfile.open(fileobj=plain, mode="r|")
++            for m in tar:
++                rel = _rel(m.name)
++                if rel is None:
++                    raise Refused("name_unsafe")
++                if rel == ".":
++                    if not first or m.type != tarfile.DIRTYPE:
++                        raise Refused("name_unsafe")
++                    first = False
++                    if "." in seen:
++                        raise Refused("duplicate_member")
++                    seen.add(".")
++                    continue
++                first = False
++                if rel in seen:
++                    raise Refused("duplicate_member")
++                seen.add(rel)
++                if m.type in _REGULAR:
++                    regular.add(rel)
++                    total += m.size
++                    if total > a.cap_bytes:
++                        raise Refused("cap_exceeded")
++                elif m.type == tarfile.DIRTYPE:
++                    dirs.add(rel)
++                elif m.type == tarfile.SYMTYPE:
++                    symlinks[rel] = m.linkname
++                elif m.type == tarfile.LNKTYPE:
++                    target = _rel(m.linkname)
++                    if target is None or target == "." or target not in regular:
++                        raise Refused("hardlink_unsafe")
++                else:
++                    raise Refused("type_unsafe")
++                count += 1
++            plain.drain()
++        except Refused as r:
++            if r.reason in ("gzip_failed", "age_failed") and _age_rc(age) != 0:
++                raise Refused("age_failed")
++            raise
++        except (tarfile.TarError, EOFError, ValueError, UnicodeError):
++            if _age_rc(age) != 0:
++                raise Refused("age_failed")
++            raise Refused("tar_format")
++        if age.wait() != 0:
++            raise Refused("age_failed")
++    finally:
++        _stop(age)
++    for rel in seen:
++        if any(p in symlinks for p in _prefixes(rel)):
++            raise Refused("through_symlink")
++    for rel, target in symlinks.items():
++        if not _target_ok(rel, target, symlinks):
++            raise Refused("symlink_escape")
++    return count, plain.sha.hexdigest()
++
++
++def _clear_special_bits(home):
++    """setuid/setgid off on every regular file and directory in the home, never through a link.
++    Returns False if one could not be cleared."""
++    ok = True
++    for dirpath, dirnames, filenames in os.walk(home, followlinks=False):
++        for name in [None] + dirnames + filenames:
++            path = dirpath if name is None else os.path.join(dirpath, name)
++            if name is None and dirpath != home:
++                continue
++            try:
++                st = os.lstat(path)
++            except OSError:
++                ok = False
++                continue
++            if not (stat.S_ISREG(st.st_mode) or stat.S_ISDIR(st.st_mode)):
++                continue
++            if not st.st_mode & _SUID_SGID:
++                continue
++            flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK
++            if stat.S_ISDIR(st.st_mode):
++                flags |= os.O_DIRECTORY
++            try:
++                fd = os.open(path, flags)
++            except OSError:
++                ok = False
++                continue
++            try:
++                now = os.fstat(fd)
++                if (now.st_dev, now.st_ino) != (st.st_dev, st.st_ino):
++                    ok = False
++                    continue
++                os.fchmod(fd, stat.S_IMODE(now.st_mode) & ~_SUID_SGID)
++            except OSError:
++                ok = False
++            finally:
++                os.close(fd)
++    return ok
++
++
++def _extract(a, identity, procs, expect_sha, ct_stat):
++    """Pass 2: the same decryption into GNU tar. Raises Partial on any failure."""
++    try:
++        now = os.lstat(a.ciphertext)
++    except OSError:
++        raise Refused("ciphertext_unsafe")
++    if (now.st_dev, now.st_ino, now.st_size) != (ct_stat.st_dev, ct_stat.st_ino, ct_stat.st_size):
++        raise Refused("ciphertext_unsafe")              # swapped between the passes
++    age = _age(a, identity, procs)
++    try:
++        tar = subprocess.Popen([TAR, "--numeric-owner", "--same-owner", "--same-permissions",
++                                "--no-overwrite-dir", "-C", a.home, "-xf", "-"],
++                               stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
++                               stderr=subprocess.DEVNULL, env=CHILD_ENV, close_fds=True)
++    except (OSError, ValueError):
++        raise Partial("tar_failed")
++    procs.append(tar)
++    plain = _Plain(age.stdout, a.cap_bytes)
++    reason = None
++    try:
++        while True:
++            data = plain.read(CHUNK)
++            if not data:
++                break
++            tar.stdin.write(data)
++    except Refused as r:
++        reason = r.reason
++    except OSError:
++        reason = "tar_failed"
++    try:
++        tar.stdin.close()
++    except OSError:
++        reason = reason or "tar_failed"
++    tar_rc, age_rc = tar.wait(), age.wait()
++    if age_rc != 0:
++        raise Partial("age_failed")
++    if reason is not None:
++        raise Partial(reason)
++    if tar_rc != 0:
++        raise Partial("tar_failed")
++    if plain.sha.hexdigest() != expect_sha:
++        raise Partial("stream_changed")
++
++
++# ---- main -------------------------------------------------------------------------------------
++
++def _doc(status, reason, files=0):
++    return {"status": status, "reason": reason, "files": files}
++
++
++def _run(argv, ctx):
++    ctx["stage"] = "bad_args"
++    a = _parse(argv)
++    if _ciphertext_named(a.ciphertext):
++        ctx["ciphertext"] = a.ciphertext
++    ctx["stage"] = "not_root"
++    if os.geteuid() != 0 and not a.test_nonroot:
++        raise Refused("not_root")
++    ctx["stage"] = "bad_compression"
++    if a.compression != "gzip":
++        raise Refused("bad_compression")
++    ctx["stage"] = "path_unsafe"
++    _check_paths(a)
++    ctx["stage"] = "ciphertext_unsafe"
++    ct_stat = _check_ciphertext(a)
++    ctx["stage"] = "mount_under_home"
++    _check_mounts(a)
++    ctx["stage"] = "home_not_dir"
++    _check_home(a)
++    ctx["stage"] = "home_not_empty"
++    if not _same_tree(a.home, a.skel):
++        raise Refused("home_not_empty")
++    ctx["stage"] = "bad_identity"
++    identity = _read_identity()
++    try:
++        ctx["stage"] = "tar_format"
++        count, sha = _inspect(a, identity, ctx["procs"])
++        ctx["files"] = count
++        ctx["stage"] = "tar_failed"
++        ctx["home"] = a.home                      # pass 2 starts: from here on it is partial
++        _extract(a, identity, ctx["procs"], sha, ct_stat)
++    finally:
++        del identity                               # Python can't zero memory; drop the reference
++    return _doc("restored", "ok", count)
++
++
++def _on_signal(signum, frame):
++    for s in _SIGNALS:
++        signal.signal(s, signal.SIG_IGN)          # one interrupt; cleanup runs undisturbed
++    raise _Interrupted()
++
++
++def _delete_ciphertext(path):
++    if path is None:
++        return
++    try:
++        if stat.S_ISREG(os.lstat(path).st_mode):
++            os.unlink(path)
++    except OSError:
++        pass
++
++
++def main(argv=None):
++    argv = sys.argv[1:] if argv is None else argv
++    ctx = {"stage": "bad_args", "procs": [], "home": None, "ciphertext": None, "files": 0}
++    old = {s: signal.signal(s, _on_signal) for s in _SIGNALS}
++    outcome = None
++
++    def failed(reason):
++        # once pass 2 started the home may hold part of the archive: partial, never refused
++        if ctx["home"]:
++            return _doc("partial", reason, ctx["files"])
++        return _doc("refused", reason)
++
++    def cleanup():
++        for p in ctx["procs"]:
++            _stop(p)
++        cleared = _clear_special_bits(ctx["home"]) if ctx["home"] else True
++        _delete_ciphertext(ctx["ciphertext"])
++        return cleared
++
++    try:
++        try:
++            try:
++                outcome = _run(argv, ctx)
++            except Refused as r:
++                outcome = failed(r.reason)
++            except Partial as p:
++                outcome = _doc("partial", p.reason, ctx["files"])
++            except _Interrupted:
++                outcome = failed("interrupted")
++            except Exception:
++                outcome = failed(ctx["stage"])
++        finally:
++            if not cleanup():
++                outcome = _doc("partial", "clear_failed", ctx["files"])
++    except _Interrupted:                          # a signal during the cleanup itself
++        cleanup()
++        outcome = failed("interrupted")
++    finally:
++        for s, handler in old.items():
++            signal.signal(s, handler)
++    doc = outcome or failed("interrupted")
++    sys.stdout.write(json.dumps(doc) + "\n")
++    sys.stdout.flush()
++    return 0 if doc["status"] == "restored" else 1
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/playbooks/snapshot_stage.yml b/playbooks/snapshot_stage.yml
+new file mode 100644
+index 0000000..23152a4
+--- /dev/null
++++ b/playbooks/snapshot_stage.yml
+@@ -0,0 +1,189 @@
++# playbooks/snapshot_stage.yml — B-110: put one sealed snapshot on the DPU for a restore
++# (design v1.1 §6 "Restore"; errata E-5; task list Q-E15, §5.8).
++#
++#   play 0   localhost  resolve the setup
++#   play 1   the DPU    check every input's strict shape before any use, look up lab's uid, make
++#                       sure the root-only restore dir exists (0700) and holds no leftover of a
++#                       dead run, copy <public_id>.age (0600) and daolab-restore.py (0600) into
++#                       it, check the staged file's sha256 against hdr.json's age_sha256 (else it
++#                       is removed and the play fails), and report {"staged": true, "owner_uid"}
++#
++# Ciphertext only. S never comes here: the engine streams it to daolab-restore.py over ssh
++# stdin afterwards (service/dputransport.py), because with pipelining off an Ansible argument
++# would land in a file on the DPU. The restore script deletes the staged file when it ends; the
++# engine runs this playbook again with daolab_restore_unstage: true after a staging or transport
++# failure; and every staging first removes what a dead run left (*.age only).
++#
++# Extra vars: reservation_id, setup + what play 0 reads (tasks/resolve.yml),
++#   daolab_restore_public_id   32 lowercase hex (the snapshot row's public_id)
++#   daolab_restore_src         the controller path <snapshot_root>/u<uid>/<public_id>.age
++#   daolab_restore_sha256      hdr.json's age_sha256 (64 lowercase hex)
++#   daolab_restore_unstage     true: only remove the staged files (no src/sha needed)
++#   daolab_output_file         where the report goes (the runner)
++# For tests only: daolab_dpu_root (a prefix for /var/lib/daolab).
++#
++# The copy and checksum tasks are no_log: a failing copy's message would carry paths (safe
++# diagnostics only); every failure message of this playbook is a fixed "snapshot stage: ..." text.
++# Ansible's copy with become goes through the connecting account's remote tmp dir before the
++# root move; the file is ciphertext.
++- name: resolve the setup
++  hosts: localhost
++  gather_facts: false
++  tasks:
++    - name: resolve
++      ansible.builtin.import_tasks: tasks/resolve.yml
++
++- name: stage the sealed snapshot on the DPU
++  hosts: r_dpu
++  gather_facts: false
++  vars:
++    _dpu_root: "{{ daolab_dpu_root | default('') }}"
++    _login: "{{ daolab_access_login | default('lab') }}"
++    _restdir: "{{ _dpu_root }}/var/lib/daolab/restore"
++    _unstage: "{{ daolab_restore_unstage | default(false) is sameas true }}"
++  tasks:
++    - name: the public id has its strict shape (before any use)
++      ansible.builtin.assert:
++        that:
++          - daolab_restore_public_id is defined
++          - daolab_restore_public_id is string
++          - daolab_restore_public_id is match('^[0-9a-f]{32}$')
++          - _dpu_root == '' or _dpu_root is match('^/[A-Za-z0-9._/-]+$')
++        fail_msg: "snapshot stage: bad input"
++        quiet: true
++
++    - name: unstage - remove what a staging put here
++      become: true
++      ansible.builtin.file:
++        path: "{{ _restdir }}/{{ item }}"
++        state: absent
++      loop:
++        - "{{ daolab_restore_public_id }}.age"
++        - daolab-restore.py
++      when: _unstage | bool
++
++    - name: unstage stops here
++      ansible.builtin.meta: end_host
++      when: _unstage | bool
++
++    - name: every staging input has its strict shape (before any use)
++      ansible.builtin.assert:
++        that:
++          - daolab_restore_src is defined
++          - daolab_restore_src is string
++          - daolab_restore_src is match('^/[A-Za-z0-9._/-]+$')
++          - "'/../' not in daolab_restore_src and '/./' not in daolab_restore_src"
++          - "'//' not in daolab_restore_src"
++          - daolab_restore_src.endswith('/' ~ daolab_restore_public_id ~ '.age')
++          - daolab_restore_sha256 is defined
++          - daolab_restore_sha256 is string
++          - daolab_restore_sha256 is match('^[0-9a-f]{64}$')
++          - _login is match('^[a-z_][a-z0-9_-]{0,31}$')
++        fail_msg: "snapshot stage: bad input"
++        quiet: true
++
++    - name: the lab login's uid on this DPU
++      ansible.builtin.command: getent passwd {{ _login }}
++      register: _acct
++      changed_when: false
++      failed_when: false
++
++    - name: the owner uid the restore script checks the home against
++      ansible.builtin.set_fact:
++        _owner_uid: "{{ (_acct.stdout | default('') | regex_findall('^[^:]*:[^:]*:([0-9]{1,10}):') + [''])[0] }}"
++
++    - name: the uid is a number
++      ansible.builtin.assert:
++        that: _owner_uid is match('^[0-9]{1,10}$')
++        fail_msg: "snapshot stage: no uid for the lab login"
++        quiet: true
++
++    - name: the restore dir exists, 0700 (the script refuses unless root owns it)
++      become: true
++      ansible.builtin.file:
++        path: "{{ _restdir }}"
++        state: directory
++        mode: "0700"
++
++    - name: what a dead earlier run left in it (ciphertext only)
++      become: true
++      ansible.builtin.find:
++        paths: "{{ _restdir }}"
++        patterns: "*.age"
++        file_type: file
++      register: _left
++
++    - name: remove the leftovers
++      become: true
++      ansible.builtin.file:
++        path: "{{ item.path }}"
++        state: absent
++      loop: "{{ _left.files }}"
++      loop_control:
++        label: leftover
++
++    - name: count the leftovers (count only)
++      ansible.builtin.debug:
++        msg: "restore dir leftovers removed: {{ _left.matched }}"
++
++    - name: stage
++      block:
++        - name: "step: stage_snapshot"
++          become: true
++          ansible.builtin.copy:
++            src: "{{ daolab_restore_src }}"
++            dest: "{{ _restdir }}/{{ daolab_restore_public_id }}.age"
++            mode: "0600"
++          no_log: true
++
++        - name: the restore script, root-only
++          become: true
++          ansible.builtin.copy:
++            src: "{{ playbook_dir }}/files/daolab-restore.py"
++            dest: "{{ _restdir }}/daolab-restore.py"
++            mode: "0600"
++          no_log: true
++
++        - name: the staged file's sha256
++          become: true
++          ansible.builtin.stat:
++            path: "{{ _restdir }}/{{ daolab_restore_public_id }}.age"
++            checksum_algorithm: sha256
++            get_checksum: true
++          register: _staged
++          no_log: true
++
++        - name: the staged file is the sealed snapshot
++          ansible.builtin.assert:
++            that:
++              - _staged.stat.exists
++              - _staged.stat.checksum == daolab_restore_sha256
++            fail_msg: "snapshot stage: sha256 mismatch"
++            quiet: true
++
++      rescue:
++        - name: a failed staging leaves nothing behind
++          become: true
++          ansible.builtin.file:
++            path: "{{ _restdir }}/{{ item }}"
++            state: absent
++          loop:
++            - "{{ daolab_restore_public_id }}.age"
++            - daolab-restore.py
++
++        - name: the staged file was not the sealed snapshot
++          ansible.builtin.fail:
++            msg: "snapshot stage: sha256 mismatch"
++          when: (_staged.stat.checksum | default('')) not in ['', daolab_restore_sha256]
++
++        - name: the staging failed
++          ansible.builtin.fail:
++            msg: "snapshot stage: copy failed"
++
++    - name: the report for the runner
++      delegate_to: localhost
++      ansible.builtin.copy:
++        content: "{{ {'staged': true, 'owner_uid': _owner_uid | int} | to_json }}"
++        dest: "{{ daolab_output_file }}"
++        mode: "0600"
++      when: daolab_output_file is defined
+diff --git a/service/config.py b/service/config.py
+index da60ecf..0edffe7 100644
+--- a/service/config.py
++++ b/service/config.py
+@@ -59,6 +59,8 @@ class Settings:
+     ticket_dir: str
+     snapshot_root: str
+     snapshot_cap_bytes: int
++    ssh_known_hosts: str
++    restore_timeout_sec: int
+ 
+     @classmethod
+     def from_env(cls) -> "Settings":
+@@ -122,6 +124,12 @@ class Settings:
+             # A path and a number, not secrets.
+             snapshot_root=env("DAOLAB_SNAPSHOT_ROOT", "./var/snapshots"),
+             snapshot_cap_bytes=_cap_bytes(env("DAOLAB_SNAPSHOT_CAP_BYTES", "536870912")),
++            # B-110: the restore runs its DPU script over plain ssh (S on stdin, errata E-5) with
++            # strict host key checking against this known_hosts file (Ansible's default today),
++            # and stops it after restore_timeout_sec (must stay below job_timeout_sec). A path
++            # and a number, not secrets.
++            ssh_known_hosts=env("DAOLAB_SSH_KNOWN_HOSTS", "~/.ssh/known_hosts"),
++            restore_timeout_sec=int(env("DAOLAB_RESTORE_TIMEOUT_SEC", "900")),
+         )
+ 
+ 
+diff --git a/service/dputransport.py b/service/dputransport.py
+new file mode 100644
+index 0000000..e2464a2
+--- /dev/null
++++ b/service/dputransport.py
+@@ -0,0 +1,280 @@
++"""B-110: run one root script on a setup's DPU with S on its stdin (errata E-5; task list Q-SSH).
++
++Pipelining is off (playbooks/ansible.cfg), so an Ansible module argument lands in a file on the
++DPU: S can never be one. The restore therefore runs its DPU script over plain ssh, with S as the
++process's stdin and nothing else:
++
++    ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=<known_hosts>
++        -l <ansible_user> <ansible_host> sudo -n /usr/bin/python3 -I <script> <args...>
++
++No shell on the controller (an argv list). ssh itself joins the remote command into ONE string
++that the DPU account's login shell parses, so every argument must pass ARG_RE first (fixed flags,
++32-hex public ids, fixed absolute paths, digits, "gzip"); anything else is refused before ssh
++starts (FINDINGS Q-4). The test-only flag of daolab-restore.py is refused here too.
++
++The DPU comes from the inventory, read with yaml.safe_load (no templating, no subprocess): the
++setup's `kind: dpu` member names an inventory host whose ansible_host and ansible_user are what
++the playbooks use. Anything that would make this ssh differ from Ansible's (a port, ssh args, a
++key file, another connection type, host key checking off) is refused rather than ignored.
++
++Logs carry the rc and the report's fixed status only: never stdin, stdout or stderr. Every
++error is a TransportError whose str() is one fixed code (ERRORS).
++"""
++import json
++import logging
++import os
++import re
++import subprocess
++import sys
++from typing import Callable, Protocol
++
++import yaml
++
++log = logging.getLogger("daolab.dputransport")
++
++PYTHON = "/usr/bin/python3"
++ERRORS = ("dputransport:bad_args", "dputransport:inventory", "dputransport:known_hosts",
++          "dputransport:timeout", "dputransport:exec", "dputransport:bad_report")
++TEST_ONLY_FLAGS = ("--test-nonroot",)
++ARG_RE = re.compile(r"[A-Za-z0-9._/=:-]{1,4096}")
++PATH_RE = re.compile(r"/[A-Za-z0-9._/-]{1,4095}")
++HOST_RE = re.compile(r"(?=.{1,253}\Z)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
++                     r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*")
++USER_RE = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
++REPORT_KEYS = ["status", "reason", "files"]
++STATUSES = ("restored", "refused", "partial")
++REASON_RE = re.compile(r"[a-z_]{1,32}")
++# what would make this ssh reach the DPU differently from the playbooks: refused, never ignored
++_REFUSED_VARS = ("ansible_port", "ansible_host_key_checking", "ansible_ssh_host",
++                 "ansible_ssh_port", "ansible_ssh_user")
++
++
++class TransportError(Exception):
++    """str() is exactly one code from ERRORS; the message never holds data."""
++
++    def __init__(self, code: str):
++        assert code in ERRORS, code
++        super().__init__(code)
++        self.code = code
++
++
++class DpuTransport(Protocol):
++    def run_root(self, script_path: str, args: list[str], stdin: bytes,
++                 timeout: float) -> tuple[int, dict]: ...
++
++
++# ---- arguments and the report -------------------------------------------------------------------
++
++def _clean_path(path) -> bool:
++    return (isinstance(path, str) and PATH_RE.fullmatch(path) is not None
++            and os.path.normpath(path) == path
++            and not any(p in (".", "..") for p in path.split("/")))
++
++
++def check_args(script_path, args) -> None:
++    """The remote command's words: a clean absolute .py path, then allowlisted arguments."""
++    if not _clean_path(script_path) or not script_path.endswith(".py"):
++        raise TransportError("dputransport:bad_args")
++    if not isinstance(args, (list, tuple)):
++        raise TransportError("dputransport:bad_args")
++    for a in args:
++        if not isinstance(a, str) or ARG_RE.fullmatch(a) is None or a in TEST_ONLY_FLAGS:
++            raise TransportError("dputransport:bad_args")
++
++
++def parse_report(stdout: bytes) -> dict:
++    """Exactly one non-empty line holding {"status", "reason", "files"} with fixed values."""
++    try:
++        lines = [l for l in (stdout or b"").decode("ascii").splitlines() if l.strip()]
++    except UnicodeDecodeError:
++        raise TransportError("dputransport:bad_report") from None
++    if len(lines) != 1:
++        raise TransportError("dputransport:bad_report")
++    try:
++        doc = json.loads(lines[0])
++    except ValueError:
++        raise TransportError("dputransport:bad_report") from None
++    if not isinstance(doc, dict) or list(doc) != REPORT_KEYS:
++        raise TransportError("dputransport:bad_report")
++    files = doc["files"]
++    if (doc["status"] not in STATUSES or not isinstance(doc["reason"], str)
++            or REASON_RE.fullmatch(doc["reason"]) is None
++            or not isinstance(files, int) or isinstance(files, bool) or not 0 <= files < 2 ** 63):
++        raise TransportError("dputransport:bad_report")
++    return doc
++
++
++def _env() -> dict[str, str]:
++    """ssh's environment: what it needs to find its keys and agent, nothing else."""
++    env = {"PATH": os.environ.get("PATH") or "/usr/bin:/bin", "LC_ALL": "C"}
++    for name in ("HOME", "SSH_AUTH_SOCK"):
++        if os.environ.get(name):
++            env[name] = os.environ[name]
++    return env
++
++
++def _run(run: Callable, argv: list[str], stdin: bytes, timeout: float, env) -> tuple[int, dict]:
++    try:
++        p = run(argv, input=stdin, capture_output=True, timeout=timeout, env=env)
++    except subprocess.TimeoutExpired:
++        log.warning("event=dpu_run rc=none status=timeout")
++        raise TransportError("dputransport:timeout") from None
++    except OSError:
++        log.warning("event=dpu_run rc=none status=exec_failed")
++        raise TransportError("dputransport:exec") from None
++    try:
++        report = parse_report(p.stdout)
++    except TransportError:
++        log.warning("event=dpu_run rc=%s status=bad_report", p.returncode)
++        raise
++    log.info("event=dpu_run rc=%s status=%s reason=%s files=%s", p.returncode,
++             report["status"], report["reason"], report["files"])
++    return p.returncode, report
++
++
++# ---- the inventory --------------------------------------------------------------------------------
++
++def _load_yaml(path):
++    try:
++        with open(path, encoding="utf-8") as fh:
++            return yaml.safe_load(fh)
++    except FileNotFoundError:
++        return None
++    except (OSError, yaml.YAMLError, UnicodeDecodeError):
++        raise TransportError("dputransport:inventory") from None
++
++
++def _walk(node, name, chain, found):
++    """Collect (group chain, host vars) for every place `name` appears under a group node."""
++    if not isinstance(node, dict):
++        if node is None:
++            return
++        raise TransportError("dputransport:inventory")
++    hosts = node.get("hosts") or {}
++    children = node.get("children") or {}
++    gvars = node.get("vars") or {}
++    if not all(isinstance(x, dict) for x in (hosts, children, gvars)):
++        raise TransportError("dputransport:inventory")
++    if name in hosts:
++        hv = hosts[name] or {}
++        if not isinstance(hv, dict):
++            raise TransportError("dputransport:inventory")
++        found.append((chain, hv))
++    for gname, child in children.items():
++        _walk(child, name, chain + [(gname, child.get("vars") if isinstance(child, dict) else None)],
++              found)
++
++
++def _refuse_overrides(variables: dict) -> None:
++    for key, value in variables.items():
++        if not isinstance(key, str):
++            raise TransportError("dputransport:inventory")
++        if key in _REFUSED_VARS or key.startswith("ansible_ssh_"):
++            raise TransportError("dputransport:inventory")
++        if key == "ansible_connection" and value not in (None, "ssh"):
++            raise TransportError("dputransport:inventory")
++
++
++def resolve_dpu(inventory_path: str, name: str) -> tuple[str, str]:
++    """(ansible_host, ansible_user) of inventory host `name`, merged the way Ansible does for
++    what matters here: group vars (all, then each child group), the group_vars/<group>.yml
++    files, the host's inventory vars, then host_vars/<name>.yml. Fails closed."""
++    doc = _load_yaml(inventory_path)
++    if not isinstance(doc, dict) or not isinstance(doc.get("all"), dict):
++        raise TransportError("dputransport:inventory")
++    if not isinstance(name, str) or HOST_RE.fullmatch(name) is None:
++        raise TransportError("dputransport:inventory")
++    top = doc["all"]
++    found: list = []
++    _walk(top, name, [("all", top.get("vars"))], found)
++    if not found:
++        raise TransportError("dputransport:inventory")
++    base = os.path.dirname(os.path.abspath(inventory_path))
++    results = set()
++    for chain, hv in found:
++        merged: dict = {}
++        for gname, gvars in chain:
++            for layer in (gvars or {}, _load_yaml(os.path.join(base, "group_vars", f"{gname}.yml"))
++                          or {}):
++                if not isinstance(layer, dict):
++                    raise TransportError("dputransport:inventory")
++                _refuse_overrides(layer)
++                merged.update(layer)
++        host_file = _load_yaml(os.path.join(base, "host_vars", f"{name}.yml")) or {}
++        if not isinstance(host_file, dict):
++            raise TransportError("dputransport:inventory")
++        for layer in (hv, host_file):
++            _refuse_overrides(layer)
++            merged.update(layer)
++        host, user = merged.get("ansible_host", name), merged.get("ansible_user")
++        if not (isinstance(host, str) and HOST_RE.fullmatch(host)):
++            raise TransportError("dputransport:inventory")
++        if not (isinstance(user, str) and USER_RE.fullmatch(user)):
++            raise TransportError("dputransport:inventory")
++        results.add((host, user))
++    if len(results) != 1:
++        raise TransportError("dputransport:inventory")          # listed twice, differently
++    return results.pop()
++
++
++# ---- the transports -------------------------------------------------------------------------------
++
++class SshTransport:
++    """The real thing: ssh to the DPU's operator account, sudo -n to root, S on stdin."""
++
++    def __init__(self, host: str, user: str, known_hosts: str, run: Callable | None = None):
++        if not (isinstance(host, str) and HOST_RE.fullmatch(host)):
++            raise TransportError("dputransport:inventory")
++        if not (isinstance(user, str) and USER_RE.fullmatch(user)):
++            raise TransportError("dputransport:inventory")
++        known_hosts = os.path.expanduser(known_hosts or "")
++        if not _clean_path(known_hosts):
++            raise TransportError("dputransport:known_hosts")
++        self.host, self.user, self.known_hosts = host, user, known_hosts
++        self._run = run or subprocess.run
++
++    @classmethod
++    def from_inventory(cls, inventory_path: str, dpu_name: str, known_hosts: str,
++                       run: Callable | None = None) -> "SshTransport":
++        host, user = resolve_dpu(inventory_path, dpu_name)
++        return cls(host, user, known_hosts, run=run)
++
++    def argv(self, script_path: str, args: list[str]) -> list[str]:
++        check_args(script_path, args)
++        return ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o",
++                f"UserKnownHostsFile={self.known_hosts}", "-l", self.user, self.host,
++                "sudo", "-n", PYTHON, "-I", script_path] + list(args)
++
++    def run_root(self, script_path: str, args: list[str], stdin: bytes,
++                 timeout: float) -> tuple[int, dict]:
++        argv = self.argv(script_path, args)
++        if not os.path.isfile(self.known_hosts):
++            raise TransportError("dputransport:known_hosts")
++        return _run(self._run, argv, stdin, timeout, _env())
++
++
++class LocalTransport:
++    """For tests: the same script and arguments, run locally with the same stdin. Absolute
++    paths (the script and every argument starting with "/") are mapped under `prefix`, the fake
++    DPU root; `extra_args` (e.g. the script's test-only flag) are appended AFTER the checks, so
++    the engine's own arguments are checked exactly as SshTransport checks them. Every call is
++    recorded in `calls` (what the engine passed, the argv that ran, the stdin, the env)."""
++
++    def __init__(self, prefix: str = "", python: str = sys.executable,
++                 extra_args: list[str] = (), run: Callable | None = None):
++        self.prefix, self.python, self.extra_args = prefix.rstrip("/"), python, list(extra_args)
++        self._run = run or subprocess.run
++        self.calls: list[dict] = []
++
++    def _map(self, value: str) -> str:
++        return self.prefix + value if value.startswith("/") else value
++
++    def run_root(self, script_path: str, args: list[str], stdin: bytes,
++                 timeout: float) -> tuple[int, dict]:
++        check_args(script_path, args)
++        argv = [self.python, "-I", self._map(script_path)] + [self._map(a) for a in args] \
++            + self.extra_args
++        env = _env()
++        self.calls.append({"script": script_path, "args": list(args), "argv": argv,
++                           "stdin": stdin, "env": env, "timeout": timeout})
++        return _run(self._run, argv, stdin, timeout, env)
+diff --git a/service/engine.py b/service/engine.py
+index 190660f..f6e178c 100644
+--- a/service/engine.py
++++ b/service/engine.py
+@@ -92,6 +92,20 @@ and a saved one is wiped again. No owner key, save_snapshot = 0, or any capture
+ the home is kept, `home:lab` is reported and the setup is quarantined. Every tick also fails the
+ `capturing` rows no running job works on (after crash recovery). With snapshot_enabled = 0 none
+ of this runs: the cleanup and reconcile jobs are exactly as above.
++
++Restore (B-110; design v1.1 §6 "Restore", errata E-5/E-6, DDL v4.1 §4.1-§4.4): a `restore` job
++(jobs.snapshot_id set; the API writes the ticket first, B-108b) runs only while its reservation
++is `active` and only for the reservation's OWNER. In order: the checks (the setup is
++snapshot-enabled; the snapshot is the owner's, on this setup, `saved`, unheld, with its three
++files and a strict hdr.json; the runner can stage and reach the DPU), the swap check, then the
++ticket is taken with the wall clock at that moment (its 5-minute TTL runs from the API's write,
++so it is taken before the slow copy) and S checked against hdr.json's s_recipient, then the
++staging (snapshot_stage.yml: ciphertext only), a `restore_started` step, and the DPU script over
++dputransport with S on its stdin. restored: audited. refused: the job fails, the home was not
++touched, no residue. partial or a transport failure: residue restore_incomplete:<public_id> and
++the SETUP is quarantined (not the slot's leased IPs, which its VMs still use; the end-of-slot
++cleanup releases them as usual). A job crash recovery replays after `restore_started` is
++restore_incomplete without contacting the DPU again. The snapshot row is never written.
+ """
+ import argparse
+ import json
+@@ -100,6 +114,7 @@ import os
+ import re
+ import sqlite3
+ import signal
++import stat
+ import sys
+ import time
+ import urllib.request
+@@ -107,8 +122,8 @@ from contextlib import contextmanager
+ from dataclasses import dataclass
+ from datetime import datetime, timedelta, timezone
+ 
+-from . import config, health, ipam, migrations, models, otel, runner as runner_mod, scheduler
+-from . import snapshots
++from . import agecli, config, health, hostcheck, ipam, migrations, models, otel
++from . import runner as runner_mod, scheduler, snapshots, tickets
+ from .runner import RunResult
+ 
+ log = logging.getLogger("daolab.engine")
+@@ -122,6 +137,7 @@ EXPECTED_STATES = {
+     "cleanup": ("cleaning", "failed"),
+     "health_probe": ("ready", "active"),
+     "reconcile": ("quarantined", "failed"),           # failed: residue after a failed deploy
++    "restore": ("active",),                           # B-110: the owner's live slot only
+ }
+ 
+ 
+@@ -514,6 +530,214 @@ def _run_reconcile_snapshot(db, rn, job, res, ctx, sink, out: TickResult) -> Run
+     return result
+ 
+ 
++# ---- B-110: restore a saved snapshot into the owner's live home -------------------------------
++
++RESTORE_STARTED = "restore_started"               # the step recorded just before the DPU run
++RESTORE_REPLAY_ENABLED = False                    # B-111's profile replay hook (off until B-111)
++TICKET_MOUNTINFO = tickets.DEFAULT_MOUNTINFO
++DPU_RESTORE_DIR = runner_mod.DPU_RESTORE_DIR
++DPU_RESTORE_SCRIPT = DPU_RESTORE_DIR + "/daolab-restore.py"
++DPU_SKEL = "/etc/skel"
++DPU_AGE = "/usr/local/bin/age"
++_LOGIN_RE = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
++_HEADER_KEYS = ["format", "compression", "public_id", "user_id", "setup", "hw_class", "usecase",
++                "created_at", "raw_bytes", "age_sha256", "s_recipient", "profile"]
++
++
++def _clock() -> datetime:
++    """The wall clock at the moment of the ticket take (DECISION 1: the ticket's TTL runs from
++    its file's mtime, so the tick's `now`, which may be minutes old, is not used)."""
++    return datetime.now(timezone.utc)
++
++
++class _RestoreFail(Exception):
++    """A restore stops with this fixed code; nothing on the DPU needs undoing."""
++
++    def __init__(self, code: str):
++        super().__init__(code)
++        self.code = code
++
++
++def _restore_header(path: str, row, ctx) -> dict:
++    try:
++        with open(path, encoding="utf-8") as fh:
++            hdr = json.load(fh)
++    except (OSError, ValueError):
++        raise _RestoreFail("restore:bad_header") from None
++    if not isinstance(hdr, dict) or list(hdr) != _HEADER_KEYS:
++        raise _RestoreFail("restore:bad_header")
++    if hdr["compression"] != "gzip":
++        raise _RestoreFail("restore:bad_compression")
++    ok = (hdr["format"] == snapshots.FORMAT and hdr["public_id"] == row["public_id"]
++          and hdr["user_id"] == row["user_id"] and hdr["setup"] == ctx.get("setup")
++          and isinstance(hdr["age_sha256"], str)
++          and snapshots.SHA256_RE.fullmatch(hdr["age_sha256"]) is not None
++          and isinstance(hdr["s_recipient"], str)
++          and agecli.RECIPIENT_RE.fullmatch(hdr["s_recipient"]) is not None)
++    if not ok:
++        raise _RestoreFail("restore:bad_header")
++    return hdr
++
++
++def _restore_checks(db, rn, job, res, ctx):
++    """Everything that can be refused before the ticket is taken (nothing has run yet).
++    Returns (snapshot row, the three paths, hdr.json, the transport)."""
++    if not _snapshot_enabled(db, res):                       # Q-3: never wiped afterwards
++        raise _RestoreFail("restore:snapshots_off")
++    row = None
++    if job["snapshot_id"] is not None:
++        row = db.execute("SELECT * FROM snapshots WHERE id = ?", (job["snapshot_id"],)).fetchone()
++    if row is None:
++        raise _RestoreFail("restore:no_snapshot")
++    if row["user_id"] != res["user_id"]:                     # built from the reservation's owner
++        raise _RestoreFail("restore:wrong_owner")
++    if row["setup_id"] != res["setup_id"]:                   # Q-RESTORE: same setup
++        raise _RestoreFail("restore:wrong_setup")
++    if row["state"] != "saved":
++        raise _RestoreFail("restore:not_saved")
++    if row["delete_after"] is not None:                      # DDL v4.1 §4.3: no held rows
++        raise _RestoreFail("restore:snapshot_held")
++    paths = snapshots.paths(_snapshot_root(), row["user_id"], row["public_id"])
++    for p in paths.values():
++        try:
++            if not stat.S_ISREG(os.lstat(p).st_mode):
++                raise _RestoreFail("restore:files_missing")
++        except OSError:
++            raise _RestoreFail("restore:files_missing") from None
++    hdr = _restore_header(paths["hdr"], row, ctx)
++    if not _LOGIN_RE.fullmatch(str(ctx.get("access_login") or "")):
++        raise _RestoreFail("restore:bad_login")
++    timeout = int(config.settings.restore_timeout_sec)
++    if not 0 < timeout < int(config.settings.job_timeout_sec):
++        raise _RestoreFail("restore:bad_timeout")
++    try:
++        transport = rn.transport_for(ctx)
++    except Exception:                                # noqa: BLE001 — no DPU to reach: stop
++        raise _RestoreFail("restore:transport") from None
++    if transport is None:
++        raise _RestoreFail("restore:transport")
++    return row, paths, hdr, transport
++
++
++def _restore_audit(db, job, row_id, public_id, status, reason, files=0) -> None:
++    _audit(db, job, "snapshot_restore", {"snapshot_id": row_id, "public_id": public_id,
++                                         "status": status, "reason": reason, "files": files})
++
++
++def _quarantine_setup_only(db, res) -> None:
++    """B-110 (Q-5): a restore that did not finish blocks new deploys on the setup, like
++    _quarantine_setup, but leaves the live slot's leased addresses alone: its VMs still use them
++    and the end-of-slot cleanup releases them as usual. A `maintenance` flag is left alone."""
++    setup = db.execute("SELECT availability FROM setups WHERE id = ?",
++                       (res["setup_id"],)).fetchone()
++    if setup["availability"] == "available":
++        models.set_setup_availability(db, res["setup_id"], "quarantined")
++
++
++def _restore_incomplete(db, job, res, row_id, public_id, reason, files=0) -> RunResult:
++    result = RunResult(ok=False, residue=(runner_mod.residue_item("restore_incomplete",
++                                                                  public_id),),
++                       error=f"residue after restore: restore_incomplete:{public_id}")
++    with _txn(db):
++        _finish(db, job["id"], result)
++        _quarantine_setup_only(db, res)
++        _restore_audit(db, job, row_id, public_id, "partial", reason, files)
++    log.warning("event=restore_incomplete reservation=%s public_id=%s reason=%s",
++                res["id"], public_id, reason)
++    return result
++
++
++def _restore_failed(db, job, code: str) -> RunResult:
++    models.transition_job(db, job["id"], "failed", error=code)
++    log.info("event=restore_failed job=%s code=%s", job["id"], code)
++    return RunResult(ok=False, error=code)
++
++
++def _unstage(rn, ctx, sink, public_id) -> None:
++    """Best effort: remove the staged ciphertext (and script) after a staging or transport
++    failure. The next staging also removes any leftover; a failure here changes nothing."""
++    unstage = getattr(rn, "unstage", None)
++    if callable(unstage):
++        _call(lambda c, s: unstage(c, s, public_id=public_id), ctx, sink, "unstage")
++
++
++def _run_restore(db, rn, job, res, ctx, sink) -> RunResult:
++    job = models.job_by_id(db, job["id"])
++    started = [s for s in models.job_steps(job) if s["name"] == RESTORE_STARTED]
++    if started:                                      # Q-2: a replay after the DPU run began
++        public_id = started[-1].get("detail") or "unknown"
++        return _restore_incomplete(db, job, res, job["snapshot_id"], public_id, "replayed")
++    try:
++        row, paths, hdr, transport = _restore_checks(db, rn, job, res, ctx)
++    except _RestoreFail as e:
++        return _restore_failed(db, job, e.code)
++    sid, pid = row["id"], row["public_id"]
++    try:
++        hostcheck.require_safe_swap()                # E-2: S is about to be in this process
++    except hostcheck.HostCheckError:
++        return _restore_failed(db, job, "restore:swap_unsafe")
++    try:
++        s = tickets.take(res["user_id"], pid, _clock(), mountinfo=TICKET_MOUNTINFO)
++    except tickets.TicketError as e:
++        return _restore_failed(db, job, str(e))
++    try:
++        try:
++            if agecli.recipient_of(s) != hdr["s_recipient"]:
++                return _restore_failed(db, job, "snapshot_key_mismatch")
++        except Exception:                            # noqa: BLE001 — AgeError or worse: stop
++            return _restore_failed(db, job, "restore:age_error")
++        staged, report = None, None
++        try:
++            staged, report = rn.stage(ctx, sink, public_id=pid, src=paths["age"],
++                                      age_sha256=hdr["age_sha256"])
++        except Exception as e:                       # noqa: BLE001 — fail closed
++            log.error("restore staging of reservation %s failed: %s", res["id"], type(e).__name__)
++        if staged is None or not staged.ok:
++            _unstage(rn, ctx, sink, pid)
++            return _restore_failed(db, job, "restore:stage_failed")
++        uid = report.get("owner_uid") if isinstance(report, dict) else None
++        if (not isinstance(report, dict) or list(report) != ["staged", "owner_uid"]
++                or report["staged"] is not True or not isinstance(uid, int)
++                or isinstance(uid, bool) or not 0 <= uid <= 0xFFFFFFFE):
++            _unstage(rn, ctx, sink, pid)
++            return _restore_failed(db, job, "restore:bad_stage_report")
++        args = ["--home", f"/home/{ctx['access_login']}", "--skel", DPU_SKEL,
++                "--owner-uid", str(uid), "--ciphertext", f"{DPU_RESTORE_DIR}/{pid}.age",
++                "--compression", hdr["compression"],
++                "--cap-bytes", str(int(config.settings.snapshot_cap_bytes)), "--age", DPU_AGE]
++        sink(RESTORE_STARTED, "ok", pid)             # the crash marker (Q-2), before the DPU run
++        try:
++            rc, out = transport.run_root(DPU_RESTORE_SCRIPT, args, stdin=s + b"\n",
++                                         timeout=int(config.settings.restore_timeout_sec))
++        except Exception as e:                       # noqa: BLE001 — unknown home state
++            code = str(e) if isinstance(e, _transport_errors()) else "dputransport:exec"
++            _unstage(rn, ctx, sink, pid)
++            return _restore_incomplete(db, job, res, sid, pid, code)
++    finally:
++        del s                                        # Python can't zero memory; drop the reference
++    status, reason, files = out["status"], out["reason"], out["files"]
++    if status == "restored" and rc == 0:
++        result = RunResult(ok=True)
++        with _txn(db):
++            _finish(db, job["id"], result)
++            _restore_audit(db, job, sid, pid, "restored", reason, files)
++        if RESTORE_REPLAY_ENABLED and callable(getattr(rn, "replay", None)):
++            pass                                     # B-111 adds the profile replay here
++        return result
++    if status == "refused" and rc != 0:              # the script left the home untouched
++        code = f"restore_refused:{reason}"
++        with _txn(db):
++            models.transition_job(db, job["id"], "failed", error=code)
++            _restore_audit(db, job, sid, pid, "refused", reason, 0)
++        return RunResult(ok=False, error=code)
++    return _restore_incomplete(db, job, res, sid, pid, reason, files)
++
++
++def _transport_errors():
++    from . import dputransport
++    return (dputransport.TransportError,)
++
++
+ class _Busy(Exception):
+     """The setup already has a running mutating job."""
+ 
+@@ -575,6 +799,8 @@ def _run_job(db, rn, job, out: TickResult) -> None:
+             result = _run_cleanup(db, rn, job, res, ctx, sink, out)
+         elif job["kind"] == "reconcile":
+             result = _run_reconcile(db, rn, job, res, ctx, sink, out)
++        elif job["kind"] == "restore":
++            result = _run_restore(db, rn, job, res, ctx, sink)
+         else:                                        # health_probe
+             result = _call(fn, ctx, sink, job["kind"])
+             _finish(db, job["id"], result)
+diff --git a/service/models.py b/service/models.py
+index 9f493d4..f4cae55 100644
+--- a/service/models.py
++++ b/service/models.py
+@@ -532,6 +532,7 @@ AUDIT_ACTIONS = (
+     "key_enroll", "key_activate", "approval_request", "approval_decide",
+     "key_reset_execute", "key_reset_noop", "approval_cancel",
+     "snapshot_capture", "snapshot_delete",             # B-109c (snapshot_delete: B-108a reuses it)
++    "snapshot_restore",                                # B-110
+ )
+ 
+ 
+@@ -590,8 +591,10 @@ def save_health_snapshot(conn, res_id: int, verdict: dict) -> str | None:
+ 
+ # ---- jobs (B-20) -------------------------------------------------------------
+ 
+-JOB_KINDS = ("deploy", "cleanup", "health_probe", "reconcile")
+-MUTATING_JOB_KINDS = ("deploy", "cleanup", "reconcile")   # health probes are read-only (B-24)
++# B-110: `restore` (migration 14 already allows it in the jobs.kind CHECK) writes the owner's
++# /home/lab during an active slot, so it is single-flight with the other mutating kinds.
++JOB_KINDS = ("deploy", "cleanup", "health_probe", "reconcile", "restore")
++MUTATING_JOB_KINDS = ("deploy", "cleanup", "reconcile", "restore")   # health probes are read-only (B-24)
+ JOB_STATES = ("pending", "running", "succeeded", "failed")
+ JOB_TERMINAL_STATES = ("succeeded", "failed")
+ STEP_STATES = ("ok", "failed", "skipped")
+@@ -613,16 +616,21 @@ class JobError(Exception):
+ 
+ 
+ def create_job(conn, reservation_id: int, kind: str, attempt: int = 1,
+-               trace_id: str | None = None, log_path: str | None = None) -> int:
++               trace_id: str | None = None, log_path: str | None = None,
++               snapshot_id: int | None = None) -> int:
+     """Insert a `pending` job. `attempt` is 1 for the first try; a retry creates a new job
+-    for the same reservation and kind with attempt + 1 (a failed job is never revived)."""
++    for the same reservation and kind with attempt + 1 (a failed job is never revived).
++    B-110: `snapshot_id` names the snapshot a restore job works on (jobs.snapshot_id, DDL v4.1
++    §3.8); it is written only when given, so the row is exactly today's otherwise."""
+     if kind not in JOB_KINDS:
+         raise JobError(f"unknown job kind {kind!r}; expected one of {JOB_KINDS}")
+     if attempt < 1:
+         raise JobError(f"attempt must be >= 1, got {attempt}")
+-    return insert(conn, "jobs", {
+-        "reservation_id": reservation_id, "kind": kind, "attempt": attempt,
+-        "trace_id": trace_id, "log_path": log_path})
++    row = {"reservation_id": reservation_id, "kind": kind, "attempt": attempt,
++           "trace_id": trace_id, "log_path": log_path}
++    if snapshot_id is not None:
++        row["snapshot_id"] = snapshot_id
++    return insert(conn, "jobs", row)
+ 
+ 
+ def job_by_id(conn, job_id: int):
+diff --git a/service/runner.py b/service/runner.py
+index 8c556f0..79c87e8 100644
+--- a/service/runner.py
++++ b/service/runner.py
+@@ -58,6 +58,13 @@ WIPE_STEPS = ("wipe_home",)
+ HOME_CHECK_STEP = "check_home"
+ SNAPSHOT_PUBLIC_ID_RE = re.compile(r"^[0-9a-f]{32}$")
+ SNAPSHOT_RECIPIENT_RE = re.compile(r"^age1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{58}$")
++# B-110: the restore (snapshot_stage.yml stages the ciphertext; the engine then runs
++# daolab-restore.py over dputransport with S on stdin, never through Ansible)
++STAGE_STEPS = ("stage_snapshot",)
++SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
++DPU_RESTORE_DIR = "/var/lib/daolab/restore"
++RESTORE_SCRIPT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
++                              "playbooks", "files", "daolab-restore.py")
+ 
+ 
+ class RunnerError(Exception):
+@@ -137,6 +144,30 @@ class Runner(Protocol):
+     def capture(self, res: Mapping, step: StepSink, *, recipient: str, public_id: str,
+                 cap_bytes: int, fetch_to: str) -> tuple[RunResult, dict | None]: ...
+     def wipe(self, res: Mapping, step: StepSink, *, allowed: bool) -> RunResult: ...
++    # B-110, the restore (optional: without `stage` a restore job fails before its ticket is
++    # taken). stage returns (result, {"staged": True, "owner_uid": n}); transport_for gives the
++    # DPU transport (dputransport) the engine streams S through.
++    def stage(self, res: Mapping, step: StepSink, *, public_id: str, src: str,
++              age_sha256: str) -> tuple[RunResult, dict | None]: ...
++    def unstage(self, res: Mapping, step: StepSink, *, public_id: str) -> RunResult: ...
++    def transport_for(self, res: Mapping): ...
++
++
++def stage_args_ok(public_id, src, age_sha256) -> bool:
++    """The restore staging's inputs have the shapes snapshot_stage.yml asserts (B-110)."""
++    return (isinstance(public_id, str) and SNAPSHOT_PUBLIC_ID_RE.fullmatch(public_id) is not None
++            and isinstance(src, str) and os.path.isabs(src) and os.path.normpath(src) == src
++            and src.endswith(f"/{public_id}.age")
++            and isinstance(age_sha256, str) and SHA256_RE.fullmatch(age_sha256) is not None)
++
++
++def dpu_member(res: Mapping) -> str:
++    """The inventory name of the setup's one `kind: dpu` member (as tasks/resolve.yml)."""
++    from . import dputransport
++    dpus = [m.get("name") for m in (_field(res, "members", []) or []) if m.get("kind") == "dpu"]
++    if len(dpus) != 1 or not isinstance(dpus[0], str):
++        raise dputransport.TransportError("dputransport:inventory")
++    return dpus[0]
+ 
+ 
+ def snapshot_args_ok(recipient, public_id, cap_bytes, fetch_to) -> bool:
+@@ -329,7 +360,13 @@ class MockRunner:
+     B-109c: `capture` writes a stand-in ciphertext to `fetch_to` and reports it like
+     daolab-capture.py (``fail={"capture"}`` reports `refused`; ``empty_home = True`` reports
+     `empty`); `wipe` runs only with ``allowed is True``. For a snapshot-enabled reservation
+-    `verify_clean` also checks the home: `home:lab` until it was wiped (or found empty)."""
++    `verify_clean` also checks the home: `home:lab` until it was wiped (or found empty).
++
++    B-110: `stage` stands in for snapshot_stage.yml: with `dpu_root` set it copies the sealed
++    file and daolab-restore.py into <dpu_root>/var/lib/daolab/restore (0700 dir, 0600 files), as
++    the playbook does on the board, so a LocalTransport rooted there runs the real script;
++    ``fail_stage = True`` makes it fail. `transport_for` returns `transport` (a test sets it;
++    None means this runner can't reach a DPU)."""
+ 
+     def __init__(self, step_sec: float = 0.0, fail: frozenset[str] = frozenset(),
+                  sleep: Callable[[float], None] = time.sleep,
+@@ -347,6 +384,12 @@ class MockRunner:
+         self.empty_home = False          # B-109c: the capture finds the home equal to skel
+         self.captured: list[str] = []    # public ids of the captures run (public, not secret)
+         self.wiped: set[int] = set()     # reservations whose home was wiped
++        self.dpu_root: str | None = None  # B-110: where stage puts the files (None: nowhere)
++        self.transport = None            # B-110: the DPU transport for restores
++        self.owner_uid: int | None = None  # B-110: lab's uid on the fake DPU (default: ours)
++        self.fail_stage = False
++        self.staged: list[str] = []      # public ids staged
++        self.unstaged: list[str] = []
+ 
+     def _work(self, name: str, step: StepSink) -> None:
+         self._sleep(self.step_sec)
+@@ -502,6 +545,57 @@ class MockRunner:
+         step(WIPE_STEPS[0])
+         return RunResult(ok=True)
+ 
++    def _restore_dir(self) -> str | None:
++        return None if self.dpu_root is None else self.dpu_root.rstrip("/") + DPU_RESTORE_DIR
++
++    def stage(self, res: Mapping, step: StepSink, *, public_id: str, src: str,
++              age_sha256: str) -> tuple[RunResult, dict | None]:
++        """B-110: snapshot_stage.yml without a DPU."""
++        if not stage_args_ok(public_id, src, age_sha256):
++            return RunResult(ok=False, error="snapshot stage: bad input"), None
++        self._sleep(self.step_sec)
++        self.staged.append(public_id)
++        if self.fail_stage:
++            step(STAGE_STEPS[0], "failed", "snapshot stage: failed")
++            return RunResult(ok=False, error="snapshot stage: failed"), None
++        d = self._restore_dir()
++        if d is not None:
++            os.makedirs(d, mode=0o700, exist_ok=True)
++            os.chmod(d, 0o700)
++            for source, name in ((src, f"{public_id}.age"),
++                                 (RESTORE_SCRIPT, "daolab-restore.py")):
++                with open(source, "rb") as fh:
++                    data = fh.read()
++                dst = os.path.join(d, name)
++                if os.path.lexists(dst):
++                    os.unlink(dst)
++                fd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
++                with os.fdopen(fd, "wb") as out:
++                    out.write(data)
++                os.chmod(dst, 0o600)
++        step(STAGE_STEPS[0])
++        uid = os.getuid() if self.owner_uid is None else self.owner_uid
++        return RunResult(ok=True), {"staged": True, "owner_uid": uid}
++
++    def unstage(self, res: Mapping, step: StepSink, *, public_id: str) -> RunResult:
++        """B-110: snapshot_stage.yml with daolab_restore_unstage (best effort)."""
++        if not SNAPSHOT_PUBLIC_ID_RE.fullmatch(public_id or ""):
++            return RunResult(ok=False, error="snapshot stage: bad input")
++        self.unstaged.append(public_id)
++        d = self._restore_dir()
++        if d is not None:
++            for name in (f"{public_id}.age", "daolab-restore.py"):
++                try:
++                    os.unlink(os.path.join(d, name))
++                except FileNotFoundError:
++                    pass
++        return RunResult(ok=True)
++
++    def transport_for(self, res: Mapping):
++        if self.transport is None:
++            raise RunnerError("this runner has no DPU transport")
++        return self.transport
++
+     def verify_clean(self, res: Mapping, step: StepSink) -> RunResult:
+         residue = self._residue(res)
+         if _field(res, "snapshot_enabled", False):                 # B-109c, enabled setups only
+@@ -558,7 +652,7 @@ class AnsibleRunner:
+     PLAYBOOKS = {"deploy": "deploy.yml", "cleanup": "cleanup.yml", "probe": "probe.yml",
+                  "verify_clean": "verify_clean.yml", "reconcile": "reconcile.yml",
+                  "orphans": "orphans.yml", "snapshot_capture": "snapshot_capture.yml",
+-                 "home_wipe": "home_wipe.yml"}
++                 "home_wipe": "home_wipe.yml", "snapshot_stage": "snapshot_stage.yml"}
+     STEP_PREFIX = "step: "
+     _DONE = {"runner_on_ok": "ok", "runner_on_skipped": "skipped",
+              "runner_on_failed": "failed", "runner_on_unreachable": "failed"}
+@@ -750,6 +844,29 @@ class AnsibleRunner:
+         return self._play("home_wipe", "home_wipe", res, step,
+                           extra={"daolab_wipe_allowed": allowed is True})[0]
+ 
++    def stage(self, res, step, *, public_id, src, age_sha256):
++        """B-110: snapshot_stage.yml with exactly the three staging extra vars (the public id,
++        the controller path of the sealed file, its expected sha256). Ciphertext only: S never
++        goes through Ansible. Returns (result, {"staged": True, "owner_uid": n} or None)."""
++        if not stage_args_ok(public_id, src, age_sha256):
++            return RunResult(ok=False, error="snapshot stage: bad input"), None
++        return self._play("snapshot_stage", "snapshot_stage", res, step, extra={
++            "daolab_restore_public_id": public_id, "daolab_restore_src": src,
++            "daolab_restore_sha256": age_sha256})
++
++    def unstage(self, res, step, *, public_id):
++        """B-110: remove what stage put on the DPU (after a staging or transport failure)."""
++        if not SNAPSHOT_PUBLIC_ID_RE.fullmatch(public_id or ""):
++            return RunResult(ok=False, error="snapshot stage: bad input")
++        return self._play("snapshot_stage", "snapshot_stage", res, step, extra={
++            "daolab_restore_public_id": public_id, "daolab_restore_unstage": True})[0]
++
++    def transport_for(self, res):
++        """B-110: ssh to the setup's DPU as the inventory says (dputransport.SshTransport)."""
++        from . import dputransport
++        return dputransport.SshTransport.from_inventory(
++            os.path.abspath(self.s.inventory), dpu_member(res), self.s.ssh_known_hosts)
++
+     def verify_clean(self, res, step):
+         # B-109c: the home check only for a snapshot-enabled setup; otherwise today's extra vars
+         extra = {"daolab_snapshot_enabled": True} if _field(res, "snapshot_enabled", False) else None
+@@ -947,4 +1064,9 @@ def method_for(runner: Runner, kind: str):
+         return runner.probe
+     if kind == "reconcile":
+         return runner.reconcile
++    if kind == "restore":                            # B-110: the engine drives the steps
++        stage = getattr(runner, "stage", None)
++        if not callable(stage):
++            raise RunnerError("this runner cannot restore (no stage)")
++        return stage
+     raise RunnerError(f"unknown job kind {kind!r}")
+diff --git a/tests/dpu/test_restore.py b/tests/dpu/test_restore.py
+new file mode 100644
+index 0000000..8f49ab8
+--- /dev/null
++++ b/tests/dpu/test_restore.py
+@@ -0,0 +1,528 @@
++"""B-110: playbooks/files/daolab-restore.py, the DPU-side restore of /home/lab.
++
++The script runs as root on the DPU (Python 3.10, errata E-3/E-6). It reads S (the snapshot's age
++identity) from stdin, checks the home is equal to skel (Q-RESTORE), then decrypts the staged
++ciphertext twice with `age -d -i -` (S on age's stdin only, E-5): pass 1 inspects every tar member
++(Q-MEMBERS) and writes nothing; pass 2 extracts with GNU tar (--numeric-owner --same-owner
++--same-permissions --no-overwrite-dir) and clears setuid/setgid. It deletes the ciphertext in
++every case and prints one JSON line {"status", "reason", "files"}: never a name or a path.
++
++These tests run the script with the running interpreter (3.12/3.13 in the main suite, 3.10 in the
++`dpu-scripts` CI job), with real tar and, where marked requires_age, the real age v1.1.1. They run
++as an ordinary user, so they pass the test-only `--test-nonroot` flag (the engine never does:
++tests/test_engine_restore.py). Ownership is checked through a tarfile listing of the decrypted
++stream instead of chown. Test identities are generated in tmp_path; the S line is read from that
++file into memory and only ever goes to the script's stdin.
++"""
++import gzip
++import io
++import json
++import os
++import shutil
++import stat
++import subprocess
++import sys
++import tarfile
++
++import pytest
++
++REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
++SCRIPT = os.path.join(REPO, "playbooks", "files", "daolab-restore.py")
++CAPTURE = os.path.join(REPO, "playbooks", "files", "daolab-capture.py")
++
++PID = "0123456789abcdef0123456789abcdef"
++PLANT = "PLANTED-b110-rx4"            # in every planted name; must never reach stdout/stderr
++KEYS = ["status", "reason", "files"]
++STATUSES = {"restored", "refused", "partial"}
++REASONS = {"ok", "bad_args", "not_root", "bad_compression", "path_unsafe", "ciphertext_unsafe",
++           "mount_under_home", "home_missing", "home_not_dir", "home_owner", "home_not_empty",
++           "bad_identity", "age_failed", "gzip_failed", "tar_format", "name_unsafe",
++           "type_unsafe", "symlink_escape", "through_symlink", "hardlink_unsafe",
++           "duplicate_member", "cap_exceeded", "tar_failed", "stream_changed", "clear_failed",
++           "interrupted"}
++# An S-shaped canary (rule 8), built at run time so the full key shape is not in the source.
++S_CANARY = "AGE-SECRET-KEY-1" + "Q" * 58
++
++BASE_MOUNTS = ("22 1 8:2 / / rw,relatime shared:1 - ext4 /dev/sda2 rw\n"
++               "23 22 0:5 / /proc rw shared:2 - proc proc rw\n"
++               "25 22 0:6 / /run rw,nosuid master:3 propagate_from:1 - tmpfs tmpfs rw\n")
++
++requires_age = pytest.mark.requires_age
++
++
++def _tool(var, default):
++    return shutil.which(os.environ.get(var) or default)
++
++
++AGE = _tool("DAOLAB_AGE_BIN", "age")
++AGE_KEYGEN = _tool("DAOLAB_AGE_KEYGEN_BIN", "age-keygen")
++
++
++class Identity:
++    """A fresh age identity in a 0600 file under tmp_path. `s` is its secret line (bytes, in
++    memory only); `recipient` its public half."""
++
++    def __init__(self, tmp_path, name="id"):
++        self.path = tmp_path / f"{name}.txt"
++        subprocess.run([AGE_KEYGEN, "-o", str(self.path)], check=True, capture_output=True,
++                       stdin=subprocess.DEVNULL)
++        os.chmod(self.path, 0o600)
++        self.s = next(l for l in self.path.read_bytes().splitlines()
++                      if l.startswith(b"AGE-SECRET-KEY-1"))
++        self.recipient = subprocess.run([AGE_KEYGEN, "-y", str(self.path)], check=True,
++                                        capture_output=True).stdout.decode().strip()
++
++
++class Result:
++    def __init__(self, rc, stdout, stderr):
++        self.rc, self.stdout, self.stderr = rc, stdout, stderr
++        self.doc = None
++
++
++class Board:
++    """A temp DPU: <root>/home/lab, <root>/etc/skel, the root-only restore dir with the staged
++    ciphertext, a fake mountinfo, and an `outside` dir that must never change."""
++
++    def __init__(self, tmp_path):
++        self.tmp = tmp_path
++        self.root = tmp_path / "dpu"
++        self.home = self.root / "home" / "lab"
++        self.skel = self.root / "etc" / "skel"
++        self.restdir = self.root / "var" / "lib" / "daolab" / "restore"
++        self.ct = self.restdir / f"{PID}.age"
++        self.mountinfo = tmp_path / "mountinfo"
++        self.outside = self.root / "outside"
++        self.skel.mkdir(parents=True)
++        (self.skel / ".bashrc").write_text("# skel bashrc\n")
++        (self.skel / ".profile").write_text("# skel profile\n")
++        self.home.mkdir(parents=True)
++        self.reset_home()
++        self.restdir.mkdir(parents=True)
++        os.chmod(self.restdir, 0o700)
++        self.outside.mkdir()
++        (self.outside / "keep.txt").write_text("outside data\n")
++        self.mountinfo.write_text(BASE_MOUNTS)
++
++    def reset_home(self):
++        for name in os.listdir(self.home):
++            p = self.home / name
++            if p.is_dir() and not p.is_symlink():
++                for dirpath, dirnames, _ in os.walk(p):
++                    for d in dirnames:
++                        os.chmod(os.path.join(dirpath, d), 0o700)
++                shutil.rmtree(p)
++            else:
++                p.unlink()
++        for p in self.skel.iterdir():
++            shutil.copy2(p, self.home / p.name)
++
++    def seal(self, recipient, payload: bytes):
++        """`payload` (already gzip) as the staged ciphertext, root-only style (0600)."""
++        if self.ct.exists():
++            self.ct.unlink()
++        subprocess.run([AGE, "-r", recipient, "-o", str(self.ct)], input=payload, check=True,
++                       capture_output=True)
++        os.chmod(self.ct, 0o600)
++
++    def args(self, **over):
++        vals = {"home": str(self.home), "skel": str(self.skel),
++                "owner-uid": str(os.geteuid()), "ciphertext": str(self.ct),
++                "compression": "gzip", "cap-bytes": "536870912", "age": str(AGE or "/no/age"),
++                "mountinfo": str(self.mountinfo)}
++        vals.update({k.replace("_", "-"): v for k, v in over.items()})
++        argv = []
++        for k, v in vals.items():
++            if v is not None:
++                argv += [f"--{k}", v]
++        return argv
++
++    def run(self, stdin: bytes, argv=None, nonroot=True, timeout=120, **over):
++        assert os.path.isfile(SCRIPT), "playbooks/files/daolab-restore.py is not written yet"
++        argv = self.args(**over) if argv is None else argv
++        if nonroot:
++            argv = argv + ["--test-nonroot"]
++        p = subprocess.run([sys.executable, "-I", SCRIPT] + argv, input=stdin,
++                           capture_output=True, timeout=timeout)
++        res = Result(p.returncode, p.stdout, p.stderr)
++        res.doc = check_safe(res, self)
++        return res
++
++    def tree(self):
++        return tree(self.home)
++
++
++def check_safe(res, board):
++    """The output contract, for every outcome: one JSON line, fixed keys and codes, exit 0 only
++    for restored, nothing on stderr, no planted name, temp path or S anywhere, and the staged
++    ciphertext is gone."""
++    for stream in (res.stdout, res.stderr):
++        assert PLANT.encode() not in stream
++        assert str(board.tmp).encode() not in stream
++        assert S_CANARY.encode() not in stream
++        assert b"AGE-SECRET-KEY-1" not in stream
++    assert res.stderr == b""
++    assert res.stdout.endswith(b"\n") and res.stdout.count(b"\n") == 1, res.stdout
++    doc = json.loads(res.stdout)
++    assert list(doc) == KEYS, doc
++    assert doc["status"] in STATUSES and doc["reason"] in REASONS, doc
++    assert isinstance(doc["files"], int) and doc["files"] >= 0
++    assert (res.rc == 0) == (doc["status"] == "restored"), (res.rc, doc)
++    assert not board.ct.exists(), "the staged ciphertext must be gone in every case"
++    assert sorted(os.listdir(board.outside)) == ["keep.txt"]
++    return doc
++
++
++def tree(path):
++    """{relpath: (type, mode, content-or-target)} without following links."""
++    out = {}
++    for dirpath, dirnames, filenames in os.walk(path, followlinks=False):
++        for name in dirnames + filenames:
++            p = os.path.join(dirpath, name)
++            st = os.lstat(p)
++            rel = os.path.relpath(p, path)
++            if stat.S_ISLNK(st.st_mode):
++                out[rel] = ("l", None, os.readlink(p))
++            elif stat.S_ISDIR(st.st_mode):
++                out[rel] = ("d", stat.S_IMODE(st.st_mode), None)
++            else:
++                with open(p, "rb") as fh:
++                    out[rel] = ("f", stat.S_IMODE(st.st_mode), fh.read())
++    return out
++
++
++# ---- archive builders ---------------------------------------------------------------------------
++
++def _info(name, type_=tarfile.REGTYPE, size=0, mode=0o644, linkname="", uid=None):
++    i = tarfile.TarInfo(name)
++    i.type, i.size, i.mode, i.linkname = type_, size, mode, linkname
++    i.uid = os.geteuid() if uid is None else uid
++    i.gid = os.getegid()
++    i.mtime = 1700000000
++    return i
++
++
++def archive(members, fmt=tarfile.PAX_FORMAT):
++    """gzip(tar) of `members`: (name, kind, data/target, extra dict). kind: f d l h c b p."""
++    buf = io.BytesIO()
++    with tarfile.open(fileobj=buf, mode="w", format=fmt) as t:
++        t.addfile(_info(".", tarfile.DIRTYPE, mode=0o750))
++        for m in members:
++            name, kind = m[0], m[1]
++            arg = m[2] if len(m) > 2 else None
++            extra = m[3] if len(m) > 3 else {}
++            if kind == "f":
++                data = arg if isinstance(arg, bytes) else b"data\n"
++                t.addfile(_info(name, size=len(data), **extra), io.BytesIO(data))
++            elif kind == "d":
++                t.addfile(_info(name, tarfile.DIRTYPE, **{"mode": 0o755, **extra}))
++            elif kind == "l":
++                t.addfile(_info(name, tarfile.SYMTYPE, mode=0o777, linkname=arg, **extra))
++            elif kind == "h":
++                t.addfile(_info(name, tarfile.LNKTYPE, linkname=arg, **extra))
++            elif kind == "c":
++                i = _info(name, tarfile.CHRTYPE, **extra)
++                i.devmajor, i.devminor = 1, 3
++                t.addfile(i)
++            elif kind == "p":
++                t.addfile(_info(name, tarfile.FIFOTYPE, **extra))
++    return gzip.compress(buf.getvalue(), compresslevel=1, mtime=0)
++
++
++def pax_file(name, data, pax_headers):
++    """gzip(tar) with one regular file carrying extra pax headers (e.g. SCHILY.xattr.*)."""
++    buf = io.BytesIO()
++    with tarfile.open(fileobj=buf, mode="w", format=tarfile.PAX_FORMAT) as t:
++        t.addfile(_info(".", tarfile.DIRTYPE, mode=0o750))
++        i = _info(name, size=len(data))
++        i.pax_headers = dict(pax_headers)
++        t.addfile(i, io.BytesIO(data))
++    return gzip.compress(buf.getvalue(), compresslevel=1, mtime=0)
++
++
++@pytest.fixture
++def board(tmp_path):
++    return Board(tmp_path)
++
++
++@pytest.fixture
++def ident(tmp_path):
++    return Identity(tmp_path)
++
++
++# ---- arguments and refusals before age (no age needed) ------------------------------------------
++
++def test_refuses_to_read_s_unless_root(board):
++    board.ct.write_bytes(b"sealed")
++    os.chmod(board.ct, 0o600)
++    r = board.run(S_CANARY.encode() + b"\n", nonroot=False)
++    if os.geteuid() == 0:
++        pytest.skip("running as root")
++    assert r.doc == {"status": "refused", "reason": "not_root", "files": 0}
++    assert r.rc == 1
++
++
++@pytest.mark.parametrize("over", [
++    {"compression": "zstd"}, {"compression": "none"}, {"compression": "GZIP"}])
++def test_any_compression_other_than_gzip_is_refused(board, over):
++    board.ct.write_bytes(b"sealed")
++    os.chmod(board.ct, 0o600)
++    r = board.run(S_CANARY.encode() + b"\n", **over)
++    assert r.doc["status"] == "refused"
++    assert r.doc["reason"] in ("bad_compression", "bad_args")
++    if over["compression"] in ("zstd", "none"):
++        assert r.doc["reason"] == "bad_compression"
++    assert board.tree() == tree(board.skel)
++
++
++@pytest.mark.parametrize("argv_mut", [
++    lambda a: a + ["--home", "/tmp/x"],                 # repeated option
++    lambda a: [x for x in a if x != "--age"][:-1],      # missing option
++    lambda a: a + ["--bogus", "1"],
++])
++def test_bad_arguments_are_refused(board, argv_mut):
++    r = board.run(b"", argv=argv_mut(board.args()))
++    assert r.doc == {"status": "refused", "reason": "bad_args", "files": 0}
++
++
++def test_unsafe_paths_are_refused(board):
++    board.ct.write_bytes(b"sealed")
++    os.chmod(board.ct, 0o600)
++    r = board.run(S_CANARY.encode() + b"\n", home="/home")
++    assert r.doc["reason"] == "path_unsafe"
++
++
++def test_a_ciphertext_with_the_wrong_name_or_mode_is_refused(board):
++    os.chmod(board.ct.parent, 0o755)
++    board.ct.write_bytes(b"sealed")
++    os.chmod(board.ct, 0o600)
++    r = board.run(S_CANARY.encode() + b"\n")
++    assert r.doc["reason"] == "ciphertext_unsafe"
++
++
++def test_a_mount_under_the_home_is_refused(board):
++    board.ct.write_bytes(b"sealed")
++    os.chmod(board.ct, 0o600)
++    with open(board.mountinfo, "a") as fh:
++        fh.write(f"90 22 8:2 / {board.home}/sub rw - ext4 /dev/sda2 rw\n")
++    r = board.run(S_CANARY.encode() + b"\n")
++    assert r.doc["reason"] == "mount_under_home"
++
++
++def test_a_home_with_more_than_skel_is_refused_and_untouched(board):
++    board.ct.write_bytes(b"sealed")
++    os.chmod(board.ct, 0o600)
++    (board.home / f"work-{PLANT}.txt").write_text("mine\n")
++    before = board.tree()
++    r = board.run(S_CANARY.encode() + b"\n")
++    assert r.doc["reason"] == "home_not_empty"
++    assert board.tree() == before
++
++
++def test_a_missing_home_is_refused(board):
++    board.ct.write_bytes(b"sealed")
++    os.chmod(board.ct, 0o600)
++    shutil.rmtree(board.home)
++    assert board.run(S_CANARY.encode() + b"\n").doc["reason"] == "home_missing"
++
++
++def test_a_home_owned_by_someone_else_is_refused(board):
++    board.ct.write_bytes(b"sealed")
++    os.chmod(board.ct, 0o600)
++    r = board.run(S_CANARY.encode() + b"\n", owner_uid=str(os.geteuid() + 1))
++    assert r.doc["reason"] == "home_owner"
++
++
++@pytest.mark.parametrize("stdin", [b"", b"not a key\n", S_CANARY.lower().encode() + b"\n",
++                                   (S_CANARY + "\n" + S_CANARY + "\n").encode(),
++                                   b"X" * 100000])
++def test_stdin_must_be_exactly_one_identity_line(board, stdin):
++    board.ct.write_bytes(b"sealed")
++    os.chmod(board.ct, 0o600)
++    r = board.run(stdin)
++    assert r.doc == {"status": "refused", "reason": "bad_identity", "files": 0}
++    assert board.tree() == tree(board.skel)
++
++
++# ---- with the real age ----------------------------------------------------------------------------
++
++def _decrypted_listing(ident, ct):
++    """(name, uid, gid, mode) of every member of a sealed snapshot, decrypted in the test."""
++    plain = subprocess.run([AGE, "-d", "-i", str(ident.path), str(ct)], check=True,
++                           capture_output=True).stdout
++    with tarfile.open(fileobj=io.BytesIO(gzip.decompress(plain)), mode="r:") as t:
++        return [(m.name, m.uid, m.gid, m.mode) for m in t.getmembers()]
++
++
++@requires_age
++def test_round_trip_from_the_b109a_capture(board, ident, tmp_path):
++    """capture (B-109a) -> wipe back to skel -> restore: the same tree, setuid cleared; the
++    numeric owners are the ones in the archive (checked through a listing, as non-root)."""
++    h = board.home
++    (h / f"notes-{PLANT}.txt").write_text("my work\n")
++    (h / "proj" / "src").mkdir(parents=True)
++    (h / "proj" / "src" / "main.c").write_text("int main(){}\n")
++    os.symlink("proj/src", h / "srclink")
++    os.link(h / "proj" / "src" / "main.c", h / "proj" / "hard.c")
++    (h / "tool").write_bytes(b"#!/bin/sh\n")
++    os.chmod(h / "tool", 0o4755)
++    (h / ".bashrc").write_text("# changed\n")
++    sysroot = tmp_path / "sys"
++    (sysroot / "fs").mkdir(parents=True)
++    for n in ("protected_hardlinks", "protected_symlinks"):
++        (sysroot / "fs" / n).write_text("1\n")
++    expect = board.tree()
++    cap = subprocess.run([sys.executable, "-I", CAPTURE, "--home", str(h), "--skel",
++                          str(board.skel), "--recipient", ident.recipient, "--out", str(board.ct),
++                          "--cap-bytes", "536870912", "--age", AGE, "--owner-uid",
++                          str(os.geteuid()), "--mountinfo", str(board.mountinfo),
++                          "--sysctl-root", str(sysroot)], capture_output=True, timeout=120)
++    assert json.loads(cap.stdout)["status"] == "saved", cap.stdout
++    listing = _decrypted_listing(ident, board.ct)
++    assert {(uid, gid) for _n, uid, gid, _m in listing} == {(os.geteuid(), os.getegid())}
++    board.reset_home()
++    r = board.run(ident.s + b"\n")
++    assert r.doc == {"status": "restored", "reason": "ok", "files": len(listing) - 1}
++    got = board.tree()
++    expect["tool"] = ("f", 0o755, expect["tool"][2])           # setuid cleared (Q-MEMBERS)
++    assert got == expect
++    st = os.lstat(h / "proj" / "hard.c")
++    assert st.st_nlink == 2 and st.st_ino == os.lstat(h / "proj" / "src" / "main.c").st_ino
++
++
++@requires_age
++def test_root_owned_members_keep_their_numeric_owner_in_the_archive(board, ident):
++    """E-6: restore preserves ownership. As non-root tar can't chown to 0, so the listing is
++    what proves the uid travels, and the run itself is a partial (tar rc 2)."""
++    payload = archive([("./mine.txt", "f", b"a\n"), ("./root-out.txt", "f", b"b\n", {"uid": 0})])
++    with tarfile.open(fileobj=io.BytesIO(gzip.decompress(payload)), mode="r:") as t:
++        assert {m.name: m.uid for m in t.getmembers()}["./root-out.txt"] == 0
++    board.seal(ident.recipient, payload)
++    r = board.run(ident.s + b"\n")
++    if os.geteuid() == 0:
++        assert r.doc["status"] == "restored"
++        assert os.lstat(board.home / "root-out.txt").st_uid == 0
++    else:
++        assert r.doc == {"status": "partial", "reason": "tar_failed", "files": 2}
++
++
++@requires_age
++def test_setuid_and_setgid_are_cleared_on_restore(board, ident):
++    payload = archive([("./suid", "f", b"x\n", {"mode": 0o4755}),
++                       ("./sgid", "f", b"y\n", {"mode": 0o2755}),
++                       ("./sgdir", "d", None, {"mode": 0o2775})])
++    board.seal(ident.recipient, payload)
++    r = board.run(ident.s + b"\n")
++    assert r.doc == {"status": "restored", "reason": "ok", "files": 3}
++    for name in ("suid", "sgid", "sgdir"):
++        assert stat.S_IMODE(os.lstat(board.home / name).st_mode) & 0o6000 == 0, name
++
++
++@requires_age
++def test_a_partial_extraction_still_clears_setuid(board, ident):
++    if os.geteuid() == 0:
++        pytest.skip("root can chown, so the uid-0 member does not fail tar")
++    payload = archive([("./suid", "f", b"x\n", {"mode": 0o4755}),
++                       ("./root-out.txt", "f", b"b\n", {"uid": 0})])
++    board.seal(ident.recipient, payload)
++    r = board.run(ident.s + b"\n")
++    assert r.doc["status"] == "partial"
++    assert stat.S_IMODE(os.lstat(board.home / "suid").st_mode) & 0o6000 == 0
++
++
++HOSTILE = {
++    "absolute path": ([("/abs-" + PLANT, "f")], "name_unsafe"),
++    "dot-dot": ([("../" + PLANT, "f")], "name_unsafe"),
++    "dot-dot inside": ([("./a/../../" + PLANT, "f")], "name_unsafe"),
++    "control char": ([("./a\n" + PLANT, "f")], "name_unsafe"),
++    "symlink escape": ([("./lnk-" + PLANT, "l", "../../outside")], "symlink_escape"),
++    "absolute symlink": ([("./lnk-" + PLANT, "l", "/etc")], "symlink_escape"),
++    "member through a symlink": ([("./sub", "d"), ("./d-" + PLANT, "l", "sub"),
++                                  ("./d-" + PLANT + "/x", "f")], "through_symlink"),
++    "member through a later symlink": ([("./d-" + PLANT + "/x", "f"),
++                                        ("./d-" + PLANT, "l", "sub")], "through_symlink"),
++    "symlink target through a symlink": ([("./p", "d"), ("./q", "d"), ("./p/x", "l", "../q"),
++                                          ("./a-" + PLANT, "l", "p/x/../..")], "symlink_escape"),
++    "hardlink outside": ([("./h-" + PLANT, "h", "../../outside/keep.txt")], "hardlink_unsafe"),
++    "hardlink to a non-member": ([("./h-" + PLANT, "h", "./nope")], "hardlink_unsafe"),
++    "hardlink to a symlink": ([("./l", "l", "x"), ("./h-" + PLANT, "h", "./l")],
++                              "hardlink_unsafe"),
++    "device node": ([("./dev-" + PLANT, "c")], "type_unsafe"),
++    "fifo": ([("./fifo-" + PLANT, "p")], "type_unsafe"),
++    "duplicate": ([("./dup-" + PLANT, "f"), ("./dup-" + PLANT, "f")], "duplicate_member"),
++}
++
++
++@requires_age
++@pytest.mark.parametrize("case", sorted(HOSTILE))
++def test_hostile_archives_are_refused_and_nothing_is_written(board, ident, case):
++    members, reason = HOSTILE[case]
++    payload = archive([("./first-ok.txt", "f", b"would be written\n")] + members)
++    board.seal(ident.recipient, payload)
++    r = board.run(ident.s + b"\n")
++    assert r.doc == {"status": "refused", "reason": reason, "files": 0}, case
++    assert board.tree() == tree(board.skel), "pass 1 must write nothing"
++
++
++@requires_age
++def test_over_the_cap_is_refused_and_nothing_is_written(board, ident):
++    payload = archive([("./big-" + PLANT, "f", os.urandom(64 << 10))])
++    board.seal(ident.recipient, payload)
++    r = board.run(ident.s + b"\n", cap_bytes="16384")
++    assert r.doc == {"status": "refused", "reason": "cap_exceeded", "files": 0}
++    assert board.tree() == tree(board.skel)
++
++
++@requires_age
++def test_a_wrong_s_is_refused_by_age_and_nothing_is_written(board, ident, tmp_path):
++    other = Identity(tmp_path, "other")
++    board.seal(ident.recipient, archive([("./x-" + PLANT, "f")]))
++    r = board.run(other.s + b"\n")
++    assert r.doc == {"status": "refused", "reason": "age_failed", "files": 0}
++    assert board.tree() == tree(board.skel)
++
++
++@requires_age
++def test_the_canary_s_is_refused_by_age(board, ident):
++    board.seal(ident.recipient, archive([("./x-" + PLANT, "f")]))
++    r = board.run(S_CANARY.encode() + b"\n")
++    assert r.doc == {"status": "refused", "reason": "age_failed", "files": 0}
++
++
++@requires_age
++def test_a_payload_that_is_not_gzip_is_refused(board, ident):
++    board.seal(ident.recipient, b"plain tar would be here")
++    r = board.run(ident.s + b"\n")
++    assert r.doc["status"] == "refused" and r.doc["reason"] in ("gzip_failed", "tar_format")
++
++
++@requires_age
++def test_trailing_garbage_after_the_gzip_stream_is_refused(board, ident):
++    board.seal(ident.recipient, archive([("./x", "f")]) + b"garbage")
++    r = board.run(ident.s + b"\n")
++    assert r.doc == {"status": "refused", "reason": "gzip_failed", "files": 0}
++
++
++@requires_age
++def test_xattrs_in_the_archive_are_not_restored(board, ident):
++    """Q-6: no --xattrs/--acls on extract. A security.capability (file capabilities, as strong
++    as setuid) or a user xattr in the archive's pax headers is ignored. Setting
++    security.capability for real needs CAP_SETFCAP, which an ordinary test user lacks, so the
++    archive is built with tarfile; what is asserted is that GNU tar does not apply it and still
++    exits 0."""
++    payload = pax_file("./cap-" + PLANT, b"bin\n", {
++        "SCHILY.xattr.security.capability": "\x01\x00\x00\x02\x00\x20\x00\x00" + "\x00" * 12,
++        "SCHILY.xattr.user.daolab": "planted"})
++    board.seal(ident.recipient, payload)
++    r = board.run(ident.s + b"\n")
++    assert r.doc == {"status": "restored", "reason": "ok", "files": 1}
++    names = os.listxattr(board.home / ("cap-" + PLANT), follow_symlinks=False)
++    assert "security.capability" not in names and "user.daolab" not in names
++
++
++@requires_age
++def test_a_restored_home_keeps_its_own_metadata(board, ident):
++    """--no-overwrite-dir: the archive's `.` entry (mode 0750 here) does not change the home."""
++    os.chmod(board.home, 0o711)
++    board.seal(ident.recipient, archive([("./x", "f")]))
++    assert board.run(ident.s + b"\n").doc["status"] == "restored"
++    assert stat.S_IMODE(os.lstat(board.home).st_mode) == 0o711
+diff --git a/tests/test_dputransport.py b/tests/test_dputransport.py
+new file mode 100644
+index 0000000..0e3c990
+--- /dev/null
++++ b/tests/test_dputransport.py
+@@ -0,0 +1,311 @@
++"""B-110: service/dputransport.py, how the engine runs one root script on a setup's DPU with S
++on stdin (errata E-5; task list Q-SSH; FINDINGS §5 and Q-4).
++
++  SshTransport    resolves the DPU from the inventory with yaml.safe_load (no templating),
++                  then runs exactly
++                  ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=<f>
++                      -l <user> <host> sudo -n /usr/bin/python3 -I <script> <args...>
++                  with S as the process's stdin, captured output and a timeout. No shell on the
++                  controller; ssh joins the remote command into one string for the DPU's login
++                  shell, so every argument must pass a strict allowlist first (Q-4).
++  LocalTransport  runs the same script and arguments locally with the same stdin (tests).
++
++No test here runs ssh: the SSH transport is tested by recording the argv it WOULD run.
++"""
++import json
++import logging
++import os
++import subprocess
++import sys
++
++import pytest
++import yaml
++
++from service import dputransport
++from service.dputransport import LocalTransport, SshTransport, TransportError
++
++REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
++S = ("AGE-SECRET-KEY-1" + "Q" * 58).encode()       # the S-shaped canary, built at run time
++SCRIPT = "/var/lib/daolab/restore/daolab-restore.py"
++ARGS = ["--home", "/home/lab", "--skel", "/etc/skel", "--owner-uid", "1001",
++        "--ciphertext", "/var/lib/daolab/restore/0123456789abcdef0123456789abcdef.age",
++        "--compression", "gzip", "--cap-bytes", "536870912", "--age", "/usr/local/bin/age"]
++REPORT = {"status": "restored", "reason": "ok", "files": 3}
++PLANT = "PLANTED-b110-tr2"
++
++
++class Recorder:
++    """Stands in for subprocess.run: records argv, stdin, env and timeout; answers `out`."""
++
++    def __init__(self, stdout=None, rc=0, stderr=b"", raise_=None):
++        self.calls = []
++        self.stdout = (json.dumps(REPORT) + "\n").encode() if stdout is None else stdout
++        self.rc, self.stderr, self.raise_ = rc, stderr, raise_
++
++    def __call__(self, argv, **kw):
++        self.calls.append({"argv": list(argv), **kw})
++        if self.raise_ is not None:
++            raise self.raise_
++        return subprocess.CompletedProcess(argv, self.rc, self.stdout, self.stderr)
++
++
++@pytest.fixture
++def known_hosts(tmp_path):
++    p = tmp_path / "known_hosts"
++    p.write_text("10.68.0.190 ssh-ed25519 AAAAtest\n")
++    return str(p)
++
++
++def ssh(known_hosts, rec, host="10.68.0.190", user="dao-test"):
++    return SshTransport(host, user, known_hosts, run=rec)
++
++
++# ---- the argv ---------------------------------------------------------------------------------
++
++def test_the_ssh_argv_is_exactly_the_contract(known_hosts):
++    rec = Recorder()
++    rc, report = ssh(known_hosts, rec).run_root(SCRIPT, ARGS, stdin=S, timeout=900)
++    assert (rc, report) == (0, REPORT)
++    [call] = rec.calls
++    assert call["argv"] == ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
++                            "-o", f"UserKnownHostsFile={known_hosts}", "-l", "dao-test",
++                            "10.68.0.190", "sudo", "-n", "/usr/bin/python3", "-I", SCRIPT] + ARGS
++    assert call["input"] == S
++    assert call["capture_output"] is True and call["timeout"] == 900
++    assert "shell" not in call or call["shell"] is False
++
++
++def test_s_is_only_on_stdin_never_in_argv_or_env(known_hosts, monkeypatch):
++    monkeypatch.setenv("DAOLAB_UNRELATED", "x")
++    rec = Recorder()
++    ssh(known_hosts, rec).run_root(SCRIPT, ARGS, stdin=S, timeout=60)
++    [call] = rec.calls
++    assert not any(S.decode() in a for a in call["argv"])
++    env = call["env"]
++    assert set(env) <= {"PATH", "HOME", "LC_ALL", "SSH_AUTH_SOCK"}
++    assert S.decode() not in json.dumps(env)
++    assert "DAOLAB_UNRELATED" not in env
++
++
++def test_logs_carry_rc_and_status_only_never_stdin_or_stderr(known_hosts, caplog):
++    caplog.set_level(logging.DEBUG)
++    rec = Recorder(stderr=f"Warning: {PLANT} {S.decode()}".encode())
++    ssh(known_hosts, rec).run_root(SCRIPT, ARGS, stdin=S, timeout=60)
++    assert "status=restored" in caplog.text and "rc=0" in caplog.text
++    assert PLANT not in caplog.text and S.decode() not in caplog.text
++
++
++@pytest.mark.parametrize("bad", ["; rm -rf /", "$(id)", "`id`", "a b", "x'y", 'x"y', "a|b",
++                                 "a&b", "a>b", "~root", "*", "a\nb", "", "--test-nonroot"])
++def test_a_hostile_argument_is_refused_before_ssh_runs(known_hosts, bad):
++    rec = Recorder()
++    with pytest.raises(TransportError) as e:
++        ssh(known_hosts, rec).run_root(SCRIPT, ARGS[:-1] + [bad], stdin=S, timeout=60)
++    assert str(e.value) == "dputransport:bad_args"
++    assert rec.calls == []
++
++
++@pytest.mark.parametrize("script", ["relative.py", "/var/lib/daolab/x.sh", "/a b/x.py",
++                                    "/var/lib/../etc/x.py"])
++def test_a_bad_script_path_is_refused(known_hosts, script):
++    rec = Recorder()
++    with pytest.raises(TransportError, match="dputransport:bad_args"):
++        ssh(known_hosts, rec).run_root(script, ARGS, stdin=S, timeout=60)
++    assert rec.calls == []
++
++
++@pytest.mark.parametrize("host,user", [("10.68.0.190; id", "dao-test"), ("-oProxyCommand=x", "u"),
++                                       ("10.68.0.190", "root;id"), ("10.68.0.190", "-l")])
++def test_a_bad_host_or_user_is_refused(known_hosts, host, user):
++    with pytest.raises(TransportError, match="dputransport:inventory"):
++        SshTransport(host, user, known_hosts, run=Recorder())
++
++
++def test_a_missing_known_hosts_file_is_refused(tmp_path):
++    rec = Recorder()
++    t = SshTransport("10.68.0.190", "dao-test", str(tmp_path / "nope"), run=rec)
++    with pytest.raises(TransportError, match="dputransport:known_hosts"):
++        t.run_root(SCRIPT, ARGS, stdin=S, timeout=60)
++    assert rec.calls == []
++
++
++def test_a_relative_known_hosts_path_is_refused():
++    with pytest.raises(TransportError, match="dputransport:known_hosts"):
++        SshTransport("10.68.0.190", "dao-test", "known_hosts", run=Recorder())
++
++
++# ---- timeout and the report ---------------------------------------------------------------------
++
++def test_a_timeout_is_a_fixed_error(known_hosts):
++    rec = Recorder(raise_=subprocess.TimeoutExpired(["ssh"], 5, output=S, stderr=S))
++    with pytest.raises(TransportError) as e:
++        ssh(known_hosts, rec).run_root(SCRIPT, ARGS, stdin=S, timeout=5)
++    assert str(e.value) == "dputransport:timeout"
++    assert e.value.__cause__ is None and e.value.__suppress_context__
++
++
++def test_ssh_that_cannot_start_is_a_fixed_error(known_hosts):
++    rec = Recorder(raise_=FileNotFoundError(2, "No such file", "ssh"))
++    with pytest.raises(TransportError, match="dputransport:exec"):
++        ssh(known_hosts, rec).run_root(SCRIPT, ARGS, stdin=S, timeout=5)
++
++
++@pytest.mark.parametrize("stdout", [
++    b"", b"not json\n", b'{"status": "restored"}\n',
++    b'{"status": "restored", "reason": "ok", "files": 1, "extra": 1}\n',
++    b'{"status": "weird", "reason": "ok", "files": 1}\n',
++    b'{"status": "restored", "reason": "Bad Reason!", "files": 1}\n',
++    b'{"status": "restored", "reason": "ok", "files": -1}\n',
++    b'{"status": "restored", "reason": "ok", "files": true}\n',
++    b'{"status": "restored", "reason": "ok", "files": 1}\n{"status": "refused", "reason": "x", "files": 0}\n',
++    b'["restored"]\n',
++])
++def test_anything_but_one_report_line_is_bad_report(known_hosts, stdout):
++    with pytest.raises(TransportError) as e:
++        ssh(known_hosts, Recorder(stdout=stdout)).run_root(SCRIPT, ARGS, stdin=S, timeout=5)
++    assert str(e.value) == "dputransport:bad_report"
++
++
++def test_a_refused_report_comes_back_with_its_rc(known_hosts):
++    out = b'{"status": "refused", "reason": "home_not_empty", "files": 0}\n'
++    rc, report = ssh(known_hosts, Recorder(stdout=out, rc=1)).run_root(SCRIPT, ARGS, stdin=S,
++                                                                       timeout=5)
++    assert (rc, report["status"], report["reason"]) == (1, "refused", "home_not_empty")
++
++
++# ---- the inventory (yaml.safe_load) -------------------------------------------------------------
++
++def write_inv(tmp_path, doc, host_vars=None, group_vars=None):
++    inv = tmp_path / "inv"
++    inv.mkdir(exist_ok=True)
++    (inv / "hosts.yml").write_text(yaml.safe_dump(doc))
++    for d, files in (("host_vars", host_vars or {}), ("group_vars", group_vars or {})):
++        if files:
++            (inv / d).mkdir(exist_ok=True)
++            for name, data in files.items():
++                (inv / d / f"{name}.yml").write_text(yaml.safe_dump(data))
++    return str(inv / "hosts.yml")
++
++
++def inv_doc(**dpu_vars):
++    return {"all": {"children": {
++        "xcp_hosts": {"vars": {"ansible_connection": "local"},
++                      "hosts": {"tg-01-xcp": {"ansible_host": "10.68.0.52"}}},
++        "dpus": {"hosts": {"dpu-01": {"ansible_host": "10.68.0.190", "ansible_user": "dao-test",
++                                      "ansible_become": True, **dpu_vars}}}}}}
++
++
++def test_the_repo_inventory_resolves_dpu_01():
++    host, user = dputransport.resolve_dpu(os.path.join(REPO, "inventory", "hosts.yml"), "dpu-01")
++    assert (host, user) == ("10.68.0.190", "dao-test")
++
++
++def test_from_inventory_builds_the_transport(tmp_path, known_hosts):
++    rec = Recorder()
++    t = SshTransport.from_inventory(write_inv(tmp_path, inv_doc()), "dpu-01", known_hosts, run=rec)
++    t.run_root(SCRIPT, ARGS, stdin=S, timeout=5)
++    assert rec.calls[0]["argv"][7:10] == ["-l", "dao-test", "10.68.0.190"]
++
++
++def test_group_vars_in_the_inventory_and_a_host_vars_file_are_read(tmp_path):
++    doc = inv_doc()
++    del doc["all"]["children"]["dpus"]["hosts"]["dpu-01"]["ansible_user"]
++    doc["all"]["children"]["dpus"]["vars"] = {"ansible_user": "ops"}
++    path = write_inv(tmp_path, doc, host_vars={"dpu-01": {"ansible_host": "10.0.0.9"}})
++    assert dputransport.resolve_dpu(path, "dpu-01") == ("10.0.0.9", "ops")
++
++
++@pytest.mark.parametrize("extra", [
++    {"ansible_port": 2222}, {"ansible_ssh_common_args": "-o ProxyCommand=x"},
++    {"ansible_ssh_private_key_file": "/k"}, {"ansible_connection": "local"},
++    {"ansible_host_key_checking": False}, {"ansible_host": "{{ lookup('pipe','id') }}"},
++    {"ansible_user": "{{ x }}"}, {"ansible_host": "10.68.0.190 -oX"},
++])
++def test_anything_that_would_make_ssh_differ_from_ansible_is_refused(tmp_path, extra):
++    with pytest.raises(TransportError, match="dputransport:inventory"):
++        dputransport.resolve_dpu(write_inv(tmp_path, inv_doc(**extra)), "dpu-01")
++
++
++@pytest.mark.parametrize("where", ["host_vars", "group_vars_all", "group_vars_dpus"])
++def test_a_port_override_in_a_vars_file_is_refused(tmp_path, where):
++    hv = {"dpu-01": {"ansible_port": 2222}} if where == "host_vars" else None
++    gv = None
++    if where == "group_vars_all":
++        gv = {"all": {"ansible_port": 2222}}
++    elif where == "group_vars_dpus":
++        gv = {"dpus": {"ansible_ssh_extra_args": "-v"}}
++    with pytest.raises(TransportError, match="dputransport:inventory"):
++        dputransport.resolve_dpu(write_inv(tmp_path, inv_doc(), hv, gv), "dpu-01")
++
++
++def test_an_unknown_host_or_a_missing_user_is_refused(tmp_path):
++    with pytest.raises(TransportError, match="dputransport:inventory"):
++        dputransport.resolve_dpu(write_inv(tmp_path, inv_doc()), "dpu-99")
++    doc = inv_doc()
++    del doc["all"]["children"]["dpus"]["hosts"]["dpu-01"]["ansible_user"]
++    with pytest.raises(TransportError, match="dputransport:inventory"):
++        dputransport.resolve_dpu(write_inv(tmp_path, doc), "dpu-01")
++
++
++def test_a_host_listed_twice_with_different_addresses_is_refused(tmp_path):
++    doc = inv_doc()
++    doc["all"]["children"]["more"] = {"hosts": {"dpu-01": {"ansible_host": "10.9.9.9"}}}
++    with pytest.raises(TransportError, match="dputransport:inventory"):
++        dputransport.resolve_dpu(write_inv(tmp_path, doc), "dpu-01")
++
++
++def test_yaml_tags_are_not_executed(tmp_path):
++    inv = tmp_path / "hosts.yml"
++    inv.write_text("all: !!python/object/apply:os.system ['true']\n")
++    with pytest.raises(TransportError, match="dputransport:inventory"):
++        dputransport.resolve_dpu(str(inv), "dpu-01")
++
++
++# ---- LocalTransport -----------------------------------------------------------------------------
++
++ECHO = """import hashlib, json, sys
++data = sys.stdin.buffer.read()
++json.dump({"status": "restored", "reason": "ok", "files": len(sys.argv) - 1}, sys.stdout)
++sys.stdout.write("\\n")
++open(sys.argv[sys.argv.index("--note") + 1], "w").write(
++    json.dumps({"argv": sys.argv[1:], "sha": hashlib.sha256(data).hexdigest()}))
++"""
++
++
++def test_local_transport_runs_the_script_with_the_same_stdin(tmp_path):
++    import hashlib
++    root = tmp_path / "dpu"
++    script = root / "var" / "lib" / "daolab" / "restore" / "daolab-restore.py"
++    script.parent.mkdir(parents=True)
++    script.write_text(ECHO)
++    note = tmp_path / "note.json"
++    t = LocalTransport(prefix=str(root), extra_args=["--note", str(note)])
++    rc, report = t.run_root(SCRIPT, ["--home", "/home/lab"], stdin=S, timeout=30)
++    assert rc == 0 and report["status"] == "restored"
++    seen = json.loads(note.read_text())
++    assert seen["sha"] == hashlib.sha256(S).hexdigest()
++    assert seen["argv"][:2] == ["--home", str(root) + "/home/lab"]
++    assert t.calls[0]["args"] == ["--home", "/home/lab"]          # what the engine passed
++    assert not any(S.decode() in a for a in t.calls[0]["argv"])
++
++
++def test_local_transport_applies_the_same_allowlist(tmp_path):
++    t = LocalTransport(prefix=str(tmp_path))
++    with pytest.raises(TransportError, match="dputransport:bad_args"):
++        t.run_root(SCRIPT, ["--home", "$(id)"], stdin=S, timeout=5)
++    with pytest.raises(TransportError, match="dputransport:bad_args"):
++        t.run_root(SCRIPT, ["--test-nonroot"], stdin=S, timeout=5)
++
++
++def test_local_transport_timeout(tmp_path):
++    root = tmp_path / "dpu"
++    script = root / "var" / "lib" / "daolab" / "restore" / "daolab-restore.py"
++    script.parent.mkdir(parents=True)
++    script.write_text("import time\ntime.sleep(30)\n")
++    with pytest.raises(TransportError, match="dputransport:timeout"):
++        LocalTransport(prefix=str(root)).run_root(SCRIPT, [], stdin=S, timeout=1)
++
++
++def test_the_module_never_imports_a_shell_helper():
++    src = open(os.path.join(REPO, "service", "dputransport.py")).read()
++    assert "shell=True" not in src and "os.system" not in src and "os.popen" not in src
+diff --git a/tests/test_engine_restore.py b/tests/test_engine_restore.py
+new file mode 100644
+index 0000000..f04916b
+--- /dev/null
++++ b/tests/test_engine_restore.py
+@@ -0,0 +1,875 @@
++"""B-110: the engine's restore job (design §6 Restore; errata E-5/E-6; DDL v4.1 §4.1-§4.4;
++task list Q-SSH/Q-RESTORE/Q-MEMBERS; FINDINGS §9.1 for the review decisions).
++
++A `restore` job (jobs.snapshot_id set; B-108b creates it after writing the ticket) runs, for the
++reservation's OWNER and only while the reservation is `active`:
++
++  checks (setup snapshot-enabled, the snapshot is the owner's, on this setup, saved, unheld,
++  three files, a strict hdr.json)  ->  swap check  ->  tickets.take with the real clock (S into
++  memory; the ticket is gone)  ->  agecli.recipient_of(S) == hdr s_recipient  ->  stage
++  (snapshot_stage.yml: ciphertext only)  ->  step `restore_started`  ->  transport.run_root(...,
++  stdin=S)  ->  restored: audit | refused: failed, no residue | partial or transport failure:
++  restore_incomplete:<public_id> + the SETUP quarantined (not the slot's IPs).
++
++A replayed job (crash recovery) that finds `restore_started` goes to restore_incomplete +
++quarantine without touching the DPU again. The snapshot row is never modified.
++
++The mock runner stands in for the playbooks and a recording transport for ssh; the requires_age
++tests at the end run the real daolab-restore.py through LocalTransport with the real age.
++"""
++import dataclasses
++import gzip
++import hashlib
++import io
++import json
++import logging
++import os
++import shutil
++import subprocess
++import sys
++import tarfile
++from datetime import datetime, timedelta, timezone
++
++import pytest
++
++from service import (agecli, config, dputransport, engine, hostcheck, ipam, models, runner,
++                     snapshots, tickets)
++from service.dputransport import LocalTransport, TransportError
++from service.runner import AnsibleRunner, MockRunner, RunResult
++from service.scheduler import SchedConfig
++from tests.conftest import NOW, T
++from tests.test_snapshots import FAKE_S, S_RECIPIENT, World, mk_key, recipient  # noqa: F401
++
++CANARY = FAKE_S.strip()                       # "AGE-SECRET-KEY-1" + 58 * "Q", built at run time
++OTHER_RECIPIENT = recipient(5)
++REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
++FAR = "2099-01-01T00:00:00Z"
++
++
++class Crash(BaseException):
++    """A crash: not an Exception, so nothing in the engine turns it into a result."""
++
++
++class FakeTransport:
++    """Records every run_root call (script, args, stdin, timeout); answers `answer`."""
++
++    def __init__(self, answer=(0, {"status": "restored", "reason": "ok", "files": 4}), raise_=None):
++        self.answer, self.raise_, self.calls = answer, raise_, []
++
++    def run_root(self, script_path, args, stdin, timeout):
++        self.calls.append({"script": script_path, "args": list(args), "stdin": stdin,
++                           "timeout": timeout})
++        if self.raise_ is not None:
++            raise self.raise_
++        return self.answer
++
++
++class Rn(MockRunner):
++    """MockRunner with a transport and an order log."""
++
++    def __init__(self, transport=None, dpu_root=None, **kw):
++        super().__init__(**kw)
++        self.transport = transport
++        self.dpu_root = dpu_root
++        self.order = []
++
++    def stage(self, res, step, **kw):
++        self.order.append("stage")
++        return super().stage(res, step, **kw)
++
++    def unstage(self, res, step, **kw):
++        self.order.append("unstage")
++        return super().unstage(res, step, **kw)
++
++
++@pytest.fixture
++def settings(tmp_path, monkeypatch):
++    tdir = tmp_path / "tickets"
++    tdir.mkdir(mode=0o700)
++    os.chmod(tdir, 0o700)
++    s = dataclasses.replace(config.settings, snapshot_root=str(tmp_path / "snaps"),
++                            snapshot_cap_bytes=1 << 20, ticket_dir=str(tdir),
++                            artifacts_dir=str(tmp_path / "jobs"), restore_timeout_sec=600)
++    monkeypatch.setattr(config, "settings", s)
++    mi = tmp_path / "mountinfo"
++    mi.write_text(f"30 1 0:40 / {tmp_path} rw,nosuid - tmpfs tmpfs rw\n")
++    monkeypatch.setattr(engine, "TICKET_MOUNTINFO", str(mi))
++    monkeypatch.setattr(hostcheck, "require_safe_swap", lambda *a, **k: None)
++    return s
++
++
++@pytest.fixture
++def fake_recipient(monkeypatch):
++    """agecli.recipient_of without age-keygen: the canary maps to S_RECIPIENT, anything else to
++    another recipient. Records only that it was called (never the identity)."""
++    calls = []
++
++    def recipient_of(identity):
++        calls.append(len(identity))
++        return S_RECIPIENT if identity.strip() == CANARY else OTHER_RECIPIENT
++
++    monkeypatch.setattr(agecli, "recipient_of", recipient_of)
++    return calls
++
++
++class RW:
++    """A world for one restore: an active reservation (ends far in the future), its owner's key,
++    a saved snapshot of that owner on that setup with its three files and a real hdr.json, the
++    ticket written with S, and a pending restore job."""
++
++    def __init__(self, db, s, enabled=1, s_recipient=S_RECIPIENT, payload=b"sealed-payload"):
++        self.db, self.s = db, s
++        self.w = World(db, s.snapshot_root, enabled=enabled, state="active")
++        db.execute("UPDATE reservations SET end_at = ? WHERE id = ?", (FAR, self.w.rid))
++        models.insert(db, "ip_pools", {"name": ipam.DEFAULT_POOL, "range_start": "10.30.0.100",
++                                       "range_end": "10.30.0.109"}) \
++            if models.ip_pool_by_name(db, ipam.DEFAULT_POOL) is None else None
++        ipam.lease(db, self.w.rid, "backend")
++        self.sid, self.pid = self.saved(payload=payload, s_recipient=s_recipient)
++
++    def saved(self, user_id=None, setup_id=None, state="saved", held=False, payload=b"x",
++              s_recipient=S_RECIPIENT, hdr_over=None):
++        uid = user_id or self.w.uid
++        pid = hashlib.md5(f"{uid}{setup_id}{state}{held}{os.urandom(4)}".encode()).hexdigest()
++        key = mk_key(self.db, uid, self.w.admin) if uid != self.w.uid else self.w.key_id
++        row = {"public_id": pid, "user_id": uid, "setup_id": setup_id or self.w.sid,
++               "key_id": key, "state": state}
++        if held:
++            row.update(delete_after=FAR, delete_requested_by=uid)
++        sid = models.insert(self.db, "snapshots", row)
++        root = self.s.snapshot_root
++        snapshots.ensure_dirs(root, uid)
++        p = snapshots.paths(root, uid, pid)
++        with open(p["age"], "wb") as fh:
++            fh.write(payload)
++        with open(p["key"], "wb") as fh:
++            fh.write(b"key.age stand-in")
++        snap = models.reservation_context(self.db, self.w.rid)
++        hdr = {"format": snapshots.FORMAT, "compression": "gzip", "public_id": pid,
++               "user_id": uid, "setup": snap["setup"], "hw_class": "c", "usecase": "uc",
++               "created_at": models.utcnow(), "raw_bytes": 10240,
++               "age_sha256": hashlib.sha256(payload).hexdigest(), "s_recipient": s_recipient,
++               "profile": None}
++        hdr.update(hdr_over or {})
++        with open(p["hdr"], "w") as fh:
++            json.dump(hdr, fh)
++        return sid, pid
++
++    def ticket(self, s=CANARY, pid=None):
++        tickets.write(self.w.uid, pid or self.pid, s, mountinfo=engine.TICKET_MOUNTINFO)
++
++    def ticket_files(self):
++        return os.listdir(self.s.ticket_dir)
++
++    def job(self, sid=None):
++        return models.create_job(self.db, self.w.rid, "restore",
++                                 snapshot_id=self.sid if sid is None else sid)
++
++    def row(self, sid=None):
++        return dict(self.db.execute("SELECT * FROM snapshots WHERE id = ?",
++                                    (self.sid if sid is None else sid,)).fetchone())
++
++    def jobrow(self, jid):
++        return models.job_by_id(self.db, jid)
++
++    def availability(self):
++        return self.db.execute("SELECT availability FROM setups WHERE id = ?",
++                               (self.w.sid,)).fetchone()[0]
++
++    def lease_states(self):
++        return [r["state"] for r in models.ip_leases_for_reservation(self.db, self.w.rid)]
++
++
++def tick(db, rn, now=NOW):
++    return engine.tick(db, now, rn, SchedConfig())
++
++
++def audits(db, action):
++    return [json.loads(a["detail"]) for a in reversed(models.list_audit_events(db, 500))
++            if a["action"] == action]
++
++
++def db_dump(db):
++    return "\n".join(db.iterdump())
++
++
++def steps(job):
++    return [s["name"] for s in models.job_steps(job)]
++
++
++@pytest.fixture
++def rw(db, settings):
++    return RW(db, settings)
++
++
++# ---- the wiring: kinds, states, dispatch (flag-off parity) ------------------------------------
++
++def test_restore_is_a_mutating_job_kind_and_create_job_stores_the_snapshot(rw):
++    assert "restore" in models.JOB_KINDS and "restore" in models.MUTATING_JOB_KINDS
++    jid = rw.job()
++    assert rw.jobrow(jid)["snapshot_id"] == rw.sid
++    other = models.create_job(rw.db, rw.w.rid, "health_probe")
++    assert rw.jobrow(other)["snapshot_id"] is None
++    assert "snapshot_restore" in models.AUDIT_ACTIONS
++
++
++def test_no_existing_job_kind_changed_its_states_or_its_runner_function():
++    assert {k: v for k, v in engine.EXPECTED_STATES.items() if k != "restore"} == {
++        "deploy": ("provisioning", "ready", "active"), "cleanup": ("cleaning", "failed"),
++        "health_probe": ("ready", "active"), "reconcile": ("quarantined", "failed")}
++    assert engine.EXPECTED_STATES["restore"] == ("active",)
++    rn = MockRunner()
++    assert runner.method_for(rn, "deploy") == rn.deploy
++    assert runner.method_for(rn, "cleanup") == rn.cleanup
++    assert runner.method_for(rn, "health_probe") == rn.probe
++    assert runner.method_for(rn, "reconcile") == rn.reconcile
++    assert runner.method_for(rn, "restore") == rn.stage
++    assert models.JOB_KINDS[:4] == ("deploy", "cleanup", "health_probe", "reconcile")
++    assert models.MUTATING_JOB_KINDS[:3] == ("deploy", "cleanup", "reconcile")
++
++
++def test_a_runner_that_cannot_stage_fails_the_job_before_the_ticket(rw, fake_recipient):
++    class NoStage:
++        def __getattr__(self, name):
++            if name in ("stage", "unstage", "transport_for", "log_path_for", "tagged_vms",
++                        "destroy_vms", "close"):
++                raise AttributeError(name)
++            return getattr(MockRunner(), name)
++    rw.ticket()
++    jid = rw.job()
++    tick(rw.db, NoStage())
++    assert rw.jobrow(jid)["state"] == "failed"
++    assert len(rw.ticket_files()) == 1                     # never taken
++
++
++def test_a_restore_on_a_reservation_that_is_not_active_is_refused(rw, fake_recipient):
++    rw.db.execute("UPDATE reservations SET state = 'ready' WHERE id = ?", (rw.w.rid,))
++    rw.ticket()
++    t = FakeTransport()
++    rn = Rn(t)
++    jid = rw.job()
++    tick(rw.db, rn, now=T(6))                              # before start_at: stays ready
++    j = rw.jobrow(jid)
++    assert (j["state"], j["error"]) == ("failed", "reservation is ready, expected active")
++    assert rn.staged == [] and t.calls == [] and len(rw.ticket_files()) == 1
++
++
++# ---- refusals before anything runs ------------------------------------------------------------
++
++def _refused_before_anything(rw, jid, code, rn, t, before=None):
++    j = rw.jobrow(jid)
++    assert (j["state"], j["error"]) == ("failed", code)
++    assert rn.staged == [] and rn.order == [] and t.calls == []
++    assert len(rw.ticket_files()) == 1                     # the ticket was not taken
++    assert rw.availability() == "available"
++    if before is not None:
++        assert rw.row() == before
++
++
++def test_snapshots_off_on_the_setup_refuses_before_anything(db, settings, fake_recipient):
++    rw = RW(db, settings, enabled=0)
++    rw.ticket()
++    before = rw.row()
++    t = FakeTransport()
++    rn = Rn(t)
++    jid = rw.job()
++    tick(db, rn)
++    _refused_before_anything(rw, jid, "restore:snapshots_off", rn, t, before)
++    assert fake_recipient == []
++
++
++def test_another_users_snapshot_is_refused(rw, fake_recipient):
++    from tests.conftest import mk_user
++    bob = mk_user(rw.db, "bob")[0]
++    sid, pid = rw.saved(user_id=bob)
++    tickets.write(rw.w.uid, pid, CANARY, mountinfo=engine.TICKET_MOUNTINFO)
++    before = rw.row(sid)
++    t = FakeTransport()
++    rn = Rn(t)
++    jid = rw.job(sid)
++    tick(rw.db, rn)
++    _refused_before_anything(rw, jid, "restore:wrong_owner", rn, t)
++    assert rw.row(sid) == before
++
++
++def test_a_snapshot_of_another_setup_is_refused(rw, fake_recipient):
++    from tests.conftest import mk_setup
++    other = mk_setup(rw.db, "tb2", ["wire"], dpu_hw_class="c")
++    sid, pid = rw.saved(setup_id=other)
++    rw.ticket(pid=pid)
++    t = FakeTransport()
++    rn = Rn(t)
++    jid = rw.job(sid)
++    tick(rw.db, rn)
++    _refused_before_anything(rw, jid, "restore:wrong_setup", rn, t)
++
++
++@pytest.mark.parametrize("state", ["capturing", "failed"])
++def test_a_snapshot_that_is_not_saved_is_refused(rw, fake_recipient, state):
++    sid, pid = rw.saved(state=state)
++    rw.ticket(pid=pid)
++    t = FakeTransport()
++    rn = Rn(t)
++    jid = rw.job(sid)
++    tick(rw.db, rn)
++    _refused_before_anything(rw, jid, "restore:not_saved", rn, t)
++
++
++def test_a_held_snapshot_is_refused(rw, fake_recipient):
++    sid, pid = rw.saved(held=True)
++    rw.ticket(pid=pid)
++    before = rw.row(sid)
++    t = FakeTransport()
++    rn = Rn(t)
++    jid = rw.job(sid)
++    tick(rw.db, rn)
++    _refused_before_anything(rw, jid, "restore:snapshot_held", rn, t)
++    assert rw.row(sid) == before
++
++
++@pytest.mark.parametrize("over,code", [
++    ({"compression": "zstd"}, "restore:bad_compression"),
++    ({"format": "other/1"}, "restore:bad_header"),
++    ({"s_recipient": "AGE-SECRET-KEY-1"}, "restore:bad_header"),
++    ({"age_sha256": "x"}, "restore:bad_header"),
++    ({"setup": "elsewhere"}, "restore:bad_header"),
++])
++def test_a_bad_header_is_refused(rw, fake_recipient, over, code):
++    sid, pid = rw.saved(hdr_over=over)
++    rw.ticket(pid=pid)
++    t = FakeTransport()
++    rn = Rn(t)
++    jid = rw.job(sid)
++    tick(rw.db, rn)
++    _refused_before_anything(rw, jid, code, rn, t)
++
++
++def test_a_missing_snapshot_file_is_refused(rw, fake_recipient):
++    os.unlink(snapshots.paths(rw.s.snapshot_root, rw.w.uid, rw.pid)["age"])
++    rw.ticket()
++    t = FakeTransport()
++    rn = Rn(t)
++    jid = rw.job()
++    tick(rw.db, rn)
++    _refused_before_anything(rw, jid, "restore:files_missing", rn, t)
++
++
++def test_unsafe_swap_refuses_before_the_ticket_is_taken(rw, fake_recipient, monkeypatch):
++    def unsafe(*a, **k):
++        raise hostcheck.HostCheckError(hostcheck.UNSAFE)
++    rw.ticket()
++    monkeypatch.setattr(hostcheck, "require_safe_swap", unsafe)
++    t = FakeTransport()
++    rn = Rn(t)
++    jid = rw.job()
++    tick(rw.db, rn)
++    _refused_before_anything(rw, jid, "restore:swap_unsafe", rn, t)
++
++
++def test_no_transport_refuses_before_the_ticket_is_taken(rw, fake_recipient):
++    rw.ticket()
++    rn = Rn(None)
++    jid = rw.job()
++    tick(rw.db, rn)
++    _refused_before_anything(rw, jid, "restore:transport", rn, FakeTransport())
++
++
++# ---- the ticket ---------------------------------------------------------------------------------
++
++def test_a_missing_ticket_fails_with_ticket_missing_and_nothing_is_staged(rw, fake_recipient):
++    t = FakeTransport()
++    rn = Rn(t)
++    before = rw.row()
++    jid = rw.job()
++    tick(rw.db, rn)
++    j = rw.jobrow(jid)
++    assert (j["state"], j["error"]) == ("failed", "ticket:missing")
++    assert rn.staged == [] and t.calls == [] and fake_recipient == []
++    assert rw.row() == before and rw.availability() == "available"
++
++
++def test_an_expired_ticket_fails_with_ticket_invalid_and_is_removed(rw, fake_recipient):
++    rw.ticket()
++    [name] = rw.ticket_files()
++    old = datetime.now(timezone.utc).timestamp() - 400
++    os.utime(os.path.join(rw.s.ticket_dir, name), (old, old))
++    t = FakeTransport()
++    rn = Rn(t)
++    jid = rw.job()
++    tick(rw.db, rn)
++    j = rw.jobrow(jid)
++    assert (j["state"], j["error"]) == ("failed", "ticket:invalid")
++    assert rn.staged == [] and t.calls == [] and rw.ticket_files() == []
++
++
++def test_the_ticket_is_checked_against_the_real_clock_not_the_ticks(rw, fake_recipient):
++    """DECISION 1: the tick's `now` (NOW, months before the ticket's mtime here) is not used for
++    the TTL; the wall clock at the moment of take is."""
++    rw.ticket()
++    t = FakeTransport()
++    rn = Rn(t)
++    jid = rw.job()
++    tick(rw.db, rn, now=NOW)
++    assert rw.jobrow(jid)["state"] == "succeeded", rw.jobrow(jid)["error"]
++    assert rw.ticket_files() == []
++
++
++def test_a_wrong_s_never_reaches_the_dpu(rw, fake_recipient):
++    rw.ticket(s=("AGE-SECRET-KEY-1" + "Z" * 58).encode())
++    t = FakeTransport()
++    rn = Rn(t)
++    before = rw.row()
++    jid = rw.job()
++    tick(rw.db, rn)
++    j = rw.jobrow(jid)
++    assert (j["state"], j["error"]) == ("failed", "snapshot_key_mismatch")
++    assert rn.staged == [] and t.calls == [] and rw.ticket_files() == []
++    assert rw.row() == before
++
++
++def test_an_age_error_on_the_recipient_check_is_a_fixed_code(rw, monkeypatch):
++    def broken(identity):
++        raise agecli.AgeError(agecli.RECIPIENT_FAILED)
++    monkeypatch.setattr(agecli, "recipient_of", broken)
++    rw.ticket()
++    t = FakeTransport()
++    rn = Rn(t)
++    jid = rw.job()
++    tick(rw.db, rn)
++    assert rw.jobrow(jid)["error"] == "restore:age_error"
++    assert rn.staged == [] and t.calls == []
++
++
++# ---- the happy path and its order ----------------------------------------------------------------
++
++def test_restored_stages_then_marks_then_runs_with_s_on_stdin_and_audits(rw, fake_recipient):
++    rw.ticket()
++    before = rw.row()
++    t = FakeTransport()
++    rn = Rn(t, dpu_root=None)
++    jid = rw.job()
++    tick(rw.db, rn)
++    j = rw.jobrow(jid)
++    assert j["state"] == "succeeded", j["error"]
++    assert rn.order == ["stage"]
++    names = steps(j)
++    assert names.index("restore_started") > names.index("stage_snapshot")
++    [call] = t.calls
++    assert call["stdin"].strip() == CANARY
++    assert call["script"] == "/var/lib/daolab/restore/daolab-restore.py"
++    ct = f"/var/lib/daolab/restore/{rw.pid}.age"
++    assert call["args"] == ["--home", "/home/lab", "--skel", "/etc/skel", "--owner-uid",
++                            str(os.getuid()), "--ciphertext", ct, "--compression", "gzip",
++                            "--cap-bytes", str(1 << 20), "--age", "/usr/local/bin/age"]
++    assert "--test-nonroot" not in call["args"]
++    assert call["timeout"] == 600
++    assert rw.row() == before
++    [a] = audits(rw.db, "snapshot_restore")
++    assert a == {"job": jid, "attempt": 1, "snapshot_id": rw.sid, "public_id": rw.pid,
++                 "status": "restored", "reason": "ok", "files": 4}
++    assert rw.availability() == "available" and rw.lease_states() == ["leased"]
++    assert rw.ticket_files() == []
++
++
++def test_the_stage_gets_the_snapshot_file_and_its_sha_only(rw, fake_recipient):
++    rw.ticket()
++    seen = []
++
++    class Rec(Rn):
++        def stage(self, res, step, **kw):
++            seen.append(kw)
++            return super().stage(res, step, **kw)
++    rn = Rec(FakeTransport())
++    rw.job()
++    tick(rw.db, rn)
++    [kw] = seen
++    p = snapshots.paths(os.path.abspath(rw.s.snapshot_root), rw.w.uid, rw.pid)
++    hdr = json.load(open(p["hdr"]))
++    assert kw == {"public_id": rw.pid, "src": p["age"], "age_sha256": hdr["age_sha256"]}
++
++
++def test_the_profile_replay_hook_is_skipped_by_default(rw, fake_recipient):
++    rw.ticket()
++    called = []
++
++    class WithReplay(Rn):
++        def replay(self, *a, **k):
++            called.append(True)
++            return RunResult(ok=True)
++    rn = WithReplay(FakeTransport())
++    jid = rw.job()
++    tick(rw.db, rn)
++    assert rw.jobrow(jid)["state"] == "succeeded" and called == []
++    assert engine.RESTORE_REPLAY_ENABLED is False
++
++
++# ---- refused / partial / transport failure ----------------------------------------------------
++
++def test_refused_fails_the_job_with_no_residue_and_no_quarantine(rw, fake_recipient):
++    rw.ticket()
++    t = FakeTransport((1, {"status": "refused", "reason": "home_not_empty", "files": 0}))
++    rn = Rn(t)
++    before = rw.row()
++    jid = rw.job()
++    tick(rw.db, rn)
++    j = rw.jobrow(jid)
++    assert (j["state"], j["error"]) == ("failed", "restore_refused:home_not_empty")
++    assert rw.availability() == "available" and rw.lease_states() == ["leased"]
++    assert "unstage" not in rn.order
++    assert rw.row() == before
++    assert audits(rw.db, "snapshot_restore")[-1]["status"] == "refused"
++
++
++@pytest.mark.parametrize("answer", [
++    (1, {"status": "partial", "reason": "tar_failed", "files": 3}),
++    (1, {"status": "restored", "reason": "ok", "files": 3}),          # inconsistent rc
++    (0, {"status": "refused", "reason": "x", "files": 0}),            # inconsistent rc
++])
++def test_partial_quarantines_the_setup_only_and_raises_restore_incomplete(rw, fake_recipient,
++                                                                          answer):
++    rw.ticket()
++    rn = Rn(FakeTransport(answer))
++    before = rw.row()
++    jid = rw.job()
++    tick(rw.db, rn)
++    j = rw.jobrow(jid)
++    assert j["state"] == "failed"
++    assert j["error"] == f"residue after restore: restore_incomplete:{rw.pid}"
++    assert rw.availability() == "quarantined"
++    assert rw.lease_states() == ["leased"]                 # Q-5: the slot's IPs are not touched
++    assert rw.w.res()["state"] == "active"
++    assert rw.row() == before
++    assert audits(rw.db, "snapshot_restore")[-1]["status"] == "partial"
++
++
++@pytest.mark.parametrize("err", ["dputransport:timeout", "dputransport:exec",
++                                 "dputransport:bad_report"])
++def test_a_transport_failure_is_restore_incomplete_and_unstages(rw, fake_recipient, err):
++    rw.ticket()
++    rn = Rn(FakeTransport(raise_=TransportError(err)))
++    jid = rw.job()
++    tick(rw.db, rn)
++    j = rw.jobrow(jid)
++    assert j["error"] == f"residue after restore: restore_incomplete:{rw.pid}"
++    assert rn.order == ["stage", "unstage"]
++    assert rw.availability() == "quarantined" and rw.lease_states() == ["leased"]
++
++
++def test_a_stage_failure_unstages_and_never_runs_the_transport(rw, fake_recipient):
++    rw.ticket()
++    t = FakeTransport()
++    rn = Rn(t)
++    rn.fail_stage = True
++    before = rw.row()
++    jid = rw.job()
++    tick(rw.db, rn)
++    j = rw.jobrow(jid)
++    assert (j["state"], j["error"]) == ("failed", "restore:stage_failed")
++    assert rn.order == ["stage", "unstage"] and t.calls == []
++    assert rw.availability() == "available"
++    assert "restore_started" not in steps(j)
++    assert rw.row() == before
++
++
++def test_a_bad_stage_report_unstages(rw, fake_recipient):
++    rw.ticket()
++    t = FakeTransport()
++
++    class Bad(Rn):
++        def stage(self, res, step, **kw):
++            self.order.append("stage")
++            return RunResult(ok=True), {"staged": True, "owner_uid": "0; id"}
++    rn = Bad(t)
++    jid = rw.job()
++    tick(rw.db, rn)
++    assert rw.jobrow(jid)["error"] == "restore:bad_stage_report"
++    assert rn.order == ["stage", "unstage"] and t.calls == []
++
++
++# ---- Q-2: a replay after the DPU run started -------------------------------------------------
++
++def test_a_replayed_job_that_had_started_is_restore_incomplete_not_ticket_missing(rw,
++                                                                                  fake_recipient):
++    rw.ticket()
++    t = FakeTransport(raise_=Crash())
++    rn = Rn(t)
++    before = rw.row()
++    jid = rw.job()
++    with pytest.raises(Crash):
++        tick(rw.db, rn)
++    j = rw.jobrow(jid)
++    assert j["state"] == "running" and "restore_started" in steps(j)
++    later = datetime.now(timezone.utc) + timedelta(hours=2)
++    t.raise_ = None
++    tick(rw.db, rn, now=later)                              # crash recovery requeues, then runs
++    j = rw.jobrow(jid)
++    assert j["state"] == "failed"
++    assert j["error"] == f"residue after restore: restore_incomplete:{rw.pid}"
++    assert len(t.calls) == 1                                # the DPU is not contacted again
++    assert rw.availability() == "quarantined" and rw.lease_states() == ["leased"]
++    assert rw.row() == before
++
++
++def test_a_replayed_job_that_had_not_started_fails_on_the_spent_ticket(rw, fake_recipient):
++    rw.ticket()
++
++    class CrashStage(Rn):
++        def stage(self, res, step, **kw):
++            raise Crash
++    rn = CrashStage(FakeTransport())
++    jid = rw.job()
++    with pytest.raises(Crash):
++        tick(rw.db, rn)
++    later = datetime.now(timezone.utc) + timedelta(hours=2)
++    tick(rw.db, Rn(FakeTransport()), now=later)
++    j = rw.jobrow(jid)
++    assert (j["state"], j["error"]) == ("failed", "ticket:missing")
++    assert rw.availability() == "available"
++
++
++# ---- Q-5: quarantine semantics --------------------------------------------------------------------
++
++def test_other_callers_of_quarantine_setup_still_quarantine_the_leases(db, settings):
++    """A cleanup with residue (flag off) quarantines the setup AND the reservation's leases."""
++    w = World(db, settings.snapshot_root, enabled=0, state="cleaning")
++    if models.ip_pool_by_name(db, ipam.DEFAULT_POOL) is None:
++        models.insert(db, "ip_pools", {"name": ipam.DEFAULT_POOL, "range_start": "10.30.0.100",
++                                       "range_end": "10.30.0.109"})
++    ipam.lease(db, w.rid, "backend")
++    models.create_job(db, w.rid, "cleanup")
++    tick(db, MockRunner(fail=frozenset({"cleanup"})))
++    assert [r["state"] for r in models.ip_leases_for_reservation(db, w.rid)] == ["quarantined"]
++    assert db.execute("SELECT availability FROM setups WHERE id = ?",
++                      (w.sid,)).fetchone()[0] == "quarantined"
++
++
++def test_partial_then_a_clean_end_of_slot_cleanup_frees_the_setup_and_the_ips(rw, fake_recipient,
++                                                                              monkeypatch):
++    monkeypatch.setattr(agecli, "keygen", lambda: (FAKE_S, S_RECIPIENT))
++    monkeypatch.setattr(agecli, "encrypt_to",
++                        lambda r, d: b"wrapped:" + hashlib.sha256(d).hexdigest().encode())
++    rw.ticket()
++    rn = Rn(FakeTransport((1, {"status": "partial", "reason": "tar_failed", "files": 1})))
++    rw.job()
++    tick(rw.db, rn)
++    assert rw.availability() == "quarantined" and rw.lease_states() == ["leased"]
++    end = datetime.now(timezone.utc) + timedelta(minutes=1)
++    rw.db.execute("UPDATE reservations SET end_at = ? WHERE id = ?",
++                  (models.format_ts(end - timedelta(minutes=2)), rw.w.rid))
++    tick(rw.db, rn, now=end)                                 # active -> cleaning + cleanup
++    assert rw.w.res()["state"] == "released"
++    assert rw.availability() == "available"
++    assert rw.lease_states() == ["released"]
++
++
++# ---- rule 8: the canary --------------------------------------------------------------------------
++
++def _search(root, needle: bytes, skip=()):
++    hits = []
++    for dirpath, _dirs, files in os.walk(root):
++        for name in files:
++            p = os.path.join(dirpath, name)
++            if p in skip or os.path.islink(p):
++                continue
++            try:
++                with open(p, "rb") as fh:
++                    if needle in fh.read():
++                        hits.append(os.path.relpath(p, root))
++            except OSError:
++                pass
++    return hits
++
++
++def test_canary_s_appears_nowhere_but_the_transports_stdin(rw, fake_recipient, caplog, tmp_path):
++    caplog.set_level(logging.DEBUG)
++    rw.ticket()
++    t = FakeTransport((1, {"status": "partial", "reason": "tar_failed", "files": 1}))
++    rn = Rn(t)
++    jid = rw.job()
++    tick(rw.db, rn)
++    assert t.calls[0]["stdin"].strip() == CANARY
++    assert not any(CANARY.decode() in a for a in t.calls[0]["args"] + [t.calls[0]["script"]])
++    assert CANARY.decode() not in caplog.text
++    assert CANARY.decode() not in db_dump(rw.db)
++    assert CANARY.decode() not in json.dumps(dict(rw.jobrow(jid)))
++    assert _search(str(tmp_path), CANARY) == []
++    assert not any(CANARY.decode() in v for v in os.environ.values())
++
++
++def test_the_ansible_stage_gets_no_s_in_extravars_or_env(rw, tmp_path):
++    seen = []
++
++    def run(**kw):
++        seen.append(kw)
++        os.makedirs(kw["private_data_dir"], exist_ok=True)
++        with open(os.path.join(kw["private_data_dir"], "output.json"), "w") as fh:
++            json.dump({"staged": True, "owner_uid": 1001}, fh)
++        return type("R", (), {"status": "successful", "rc": 0})()
++    ar = AnsibleRunner(rw.s, run=run)
++    ctx = {**models.reservation_context(rw.db, rw.w.rid), "job_id": 99, "job_created_at": "x"}
++    p = snapshots.paths(rw.s.snapshot_root, rw.w.uid, rw.pid)
++    result, report = ar.stage(ctx, lambda *a, **k: None, public_id=rw.pid, src=p["age"],
++                              age_sha256="a" * 64)
++    assert result.ok and report == {"staged": True, "owner_uid": 1001}
++    [kw] = seen
++    assert kw["playbook"] == "snapshot_stage.yml"
++    ev = kw["extravars"]
++    assert (ev["daolab_restore_public_id"], ev["daolab_restore_src"],
++            ev["daolab_restore_sha256"]) == (rw.pid, p["age"], "a" * 64)
++    assert CANARY.decode() not in json.dumps(ev) + json.dumps(kw["envvars"])
++    result = ar.unstage(ctx, lambda *a, **k: None, public_id=rw.pid)
++    assert seen[-1]["extravars"]["daolab_restore_unstage"] is True
++    assert "daolab_restore_src" not in seen[-1]["extravars"]
++
++
++@pytest.mark.parametrize("kw", [{"public_id": "X" * 32}, {"src": "relative.age"},
++                                {"age_sha256": "z" * 64}])
++def test_bad_stage_inputs_never_start_a_playbook(rw, kw):
++    seen = []
++    ar = AnsibleRunner(rw.s, run=lambda **k: seen.append(k))
++    args = {"public_id": rw.pid, "src": f"/x/{rw.pid}.age", "age_sha256": "a" * 64, **kw}
++    result, report = ar.stage({"id": 1, "job_id": 1}, lambda *a, **k: None, **args)
++    assert not result.ok and report is None and seen == []
++
++
++def test_the_ansible_runner_builds_an_ssh_transport_from_the_inventory(rw, tmp_path):
++    kh = tmp_path / "kh"
++    kh.write_text("x\n")
++    s = dataclasses.replace(rw.s, inventory=os.path.join(REPO, "inventory", "hosts.yml"),
++                            ssh_known_hosts=str(kh))
++    ar = AnsibleRunner(s, run=lambda **k: None)
++    t = ar.transport_for({"members": [{"name": "dpu-01", "kind": "dpu", "host": "dpu-01-xcp"},
++                                      {"name": "tg-01", "kind": "nic", "host": "tg-01-xcp"}]})
++    assert isinstance(t, dputransport.SshTransport)
++    assert (t.host, t.user, t.known_hosts) == ("10.68.0.190", "dao-test", str(kh))
++    with pytest.raises(TransportError, match="dputransport:inventory"):
++        ar.transport_for({"members": [{"name": "nope", "kind": "dpu", "host": "x"}]})
++    with pytest.raises(TransportError, match="dputransport:inventory"):
++        ar.transport_for({"members": []})
++
++
++# ---- end to end: the real script and the real age through LocalTransport --------------------------
++
++def _age(var, default):
++    return shutil.which(os.environ.get(var) or default)
++
++
++class Board:
++    """The fake DPU root LocalTransport maps /home, /etc/skel, /var/lib/daolab and
++    /usr/local/bin/age into; the MockRunner stages into the same root."""
++
++    def __init__(self, tmp_path):
++        self.root = tmp_path / "dpu"
++        self.home = self.root / "home" / "lab"
++        self.skel = self.root / "etc" / "skel"
++        self.skel.mkdir(parents=True)
++        (self.skel / ".bashrc").write_text("# skel\n")
++        self.home.mkdir(parents=True)
++        shutil.copy2(self.skel / ".bashrc", self.home / ".bashrc")
++        bindir = self.root / "usr" / "local" / "bin"
++        bindir.mkdir(parents=True)
++        os.symlink(_age("DAOLAB_AGE_BIN", "age"), bindir / "age")
++        self.mountinfo = tmp_path / "dpu-mountinfo"
++        self.mountinfo.write_text("22 1 8:2 / / rw - ext4 /dev/sda2 rw\n")
++
++    def transport(self):
++        return LocalTransport(prefix=str(self.root), python=sys.executable,
++                              extra_args=["--test-nonroot", "--mountinfo", str(self.mountinfo)])
++
++
++def _payload():
++    buf = io.BytesIO()
++    with tarfile.open(fileobj=buf, mode="w", format=tarfile.PAX_FORMAT) as t:
++        d = tarfile.TarInfo(".")
++        d.type, d.mode, d.uid, d.gid = tarfile.DIRTYPE, 0o750, os.getuid(), os.getgid()
++        t.addfile(d)
++        for name, data in (("./notes.txt", b"my work\n"), ("./proj/main.c", b"int main(){}\n")):
++            i = tarfile.TarInfo(name)
++            i.size, i.mode, i.uid, i.gid = len(data), 0o644, os.getuid(), os.getgid()
++            t.addfile(i, io.BytesIO(data))
++    return gzip.compress(buf.getvalue(), compresslevel=1, mtime=0)
++
++
++def _seal(recipient_, payload):
++    return subprocess.run([_age("DAOLAB_AGE_BIN", "age"), "-r", recipient_], input=payload,
++                          check=True, capture_output=True).stdout
++
++
++@pytest.mark.requires_age
++def test_end_to_end_a_real_s_restores_and_appears_nowhere(db, settings, tmp_path, caplog,
++                                                          monkeypatch):
++    caplog.set_level(logging.DEBUG)
++    idf = tmp_path / "s-identity.txt"
++    subprocess.run([_age("DAOLAB_AGE_KEYGEN_BIN", "age-keygen"), "-o", str(idf)], check=True,
++                   capture_output=True)
++    s_line = next(l for l in idf.read_bytes().splitlines() if l.startswith(b"AGE-SECRET-KEY-1"))
++    s_rcpt = subprocess.run([_age("DAOLAB_AGE_KEYGEN_BIN", "age-keygen"), "-y", str(idf)],
++                            check=True, capture_output=True).stdout.decode().strip()
++    s_cfg = dataclasses.replace(config.settings, age_bin=_age("DAOLAB_AGE_BIN", "age"),
++                                age_keygen_bin=_age("DAOLAB_AGE_KEYGEN_BIN", "age-keygen"))
++    monkeypatch.setattr(config, "settings", s_cfg)
++    sealed = _seal(s_rcpt, _payload())
++    rw = RW(db, s_cfg, s_recipient=s_rcpt, payload=sealed)
++    rw.ticket(s=s_line)
++    board = Board(tmp_path)
++    t = board.transport()
++    rn = Rn(t, dpu_root=str(board.root))
++    before = rw.row()
++    jid = rw.job()
++    tick(db, rn)
++    j = rw.jobrow(jid)
++    assert j["state"] == "succeeded", (j["error"], j["steps"])
++    assert (board.home / "notes.txt").read_text() == "my work\n"
++    assert (board.home / "proj" / "main.c").exists()
++    assert not (board.root / "var" / "lib" / "daolab" / "restore" / f"{rw.pid}.age").exists()
++    assert audits(db, "snapshot_restore")[-1]["files"] == 2
++    assert rw.row() == before
++    # S reached only the transport's stdin
++    [call] = t.calls
++    assert call["stdin"].strip() == s_line
++    assert "--test-nonroot" not in call["args"]
++    for needle in (s_line, s_line.decode()):
++        n = needle if isinstance(needle, bytes) else needle.encode()
++        assert _search(str(tmp_path), n, skip=(str(idf),)) == []
++    text = s_line.decode()
++    assert text not in caplog.text and text not in db_dump(db)
++    assert not any(text in a for a in call["argv"])
++    assert text not in json.dumps(call["env"])
++
++
++@pytest.mark.requires_age
++def test_end_to_end_the_canary_s_is_refused_by_age_on_the_dpu(rw, fake_recipient, tmp_path,
++                                                              caplog):
++    """With the canary as S (recipient check faked to pass), the real script runs the real age,
++    which can't decrypt: refused age_failed, no residue, home untouched, and the canary is in no
++    file, log, DB row, argv or environment."""
++    caplog.set_level(logging.DEBUG)
++    p = snapshots.paths(rw.s.snapshot_root, rw.w.uid, rw.pid)
++    other = tmp_path / "other.txt"
++    subprocess.run([_age("DAOLAB_AGE_KEYGEN_BIN", "age-keygen"), "-o", str(other)], check=True,
++                   capture_output=True)
++    rcpt = subprocess.run([_age("DAOLAB_AGE_KEYGEN_BIN", "age-keygen"), "-y", str(other)],
++                          check=True, capture_output=True).stdout.decode().strip()
++    sealed = _seal(rcpt, _payload())
++    with open(p["age"], "wb") as fh:
++        fh.write(sealed)
++    hdr = json.load(open(p["hdr"]))
++    hdr["age_sha256"] = hashlib.sha256(sealed).hexdigest()
++    with open(p["hdr"], "w") as fh:
++        json.dump(hdr, fh)
++    rw.ticket()
++    board = Board(tmp_path)
++    t = board.transport()
++    rn = Rn(t, dpu_root=str(board.root))
++    jid = rw.job()
++    tick(rw.db, rn)
++    j = rw.jobrow(jid)
++    assert (j["state"], j["error"]) == ("failed", "restore_refused:age_failed")
++    assert rw.availability() == "available"
++    assert sorted(os.listdir(board.home)) == [".bashrc"]
++    assert not (board.root / "var" / "lib" / "daolab" / "restore" / f"{rw.pid}.age").exists()
++    assert t.calls[0]["stdin"].strip() == CANARY
++    assert _search(str(tmp_path), CANARY) == []
++    assert CANARY.decode() not in caplog.text and CANARY.decode() not in db_dump(rw.db)
++    assert not any(CANARY.decode() in a for a in t.calls[0]["argv"])
++    assert CANARY.decode() not in json.dumps(t.calls[0]["env"])
+diff --git a/tests/test_playbooks_restore.py b/tests/test_playbooks_restore.py
+new file mode 100644
+index 0000000..83cacf9
+--- /dev/null
++++ b/tests/test_playbooks_restore.py
+@@ -0,0 +1,220 @@
++"""B-110: snapshot_stage.yml (stage the sealed snapshot for a restore), run by real
++ansible-playbook on the fake lab; plus a repo scan that sudo I/O logging is never configured.
++
++  snapshot_stage.yml  strict input checks (public_id ^[0-9a-f]{32}$, the controller source path,
++                      the expected sha256) -> lab's uid -> the root-only restore dir (0700) with
++                      the leftovers of a dead run removed -> copy <public_id>.age (0600) and
++                      daolab-restore.py (0600) -> sha256 of the staged file == hdr.json's
++                      age_sha256, else it is removed and the play fails -> {"staged": true,
++                      "owner_uid": n} to daolab_output_file. Ciphertext only; S never comes here.
++                      With daolab_restore_unstage: true it only removes the staged files.
++
++Same harness as tests/test_playbooks.py (local connection, fakes on PATH, path prefixes, become
++off). The DPU paths live under daolab_dpu_root; the controller side is a temp dir.
++"""
++import hashlib
++import json
++import os
++import re
++import stat
++
++import pytest
++import yaml
++
++from tests.test_playbooks import ANSIBLE, REPO, Lab, clean_state
++
++pytestmark = pytest.mark.skipif(not ANSIBLE, reason="ansible-playbook not installed "
++                                                    "(pip install -e .[ansible])")
++
++PID = "0123456789abcdef0123456789abcdef"
++MISSING = object()
++
++
++class Stage:
++    def __init__(self, lab, uid=None):
++        self.lab = lab
++        self.root = lab.dir / "root"
++        self.restdir = self.root / "var" / "lib" / "daolab" / "restore"
++        self.ctrl = lab.dir / "ctrl" / "u1"
++        self.ctrl.mkdir(parents=True)
++        self.src = self.ctrl / f"{PID}.age"
++        self.data = b"age-encryption.org/v1 stand-in " + os.urandom(64)
++        self.src.write_bytes(self.data)
++        os.chmod(self.src, 0o600)
++        self.sha = hashlib.sha256(self.data).hexdigest()
++        state = clean_state()
++        state["users"] = {"lab": {"password": None, "locked": False, "expires": None,
++                                  "uid": os.getuid() if uid is None else uid}}
++        lab.set(state)
++
++    @property
++    def staged(self):
++        return self.restdir / f"{PID}.age"
++
++    @property
++    def script(self):
++        return self.restdir / "daolab-restore.py"
++
++    def run(self, **over):
++        ev = {"daolab_dpu_root": str(self.root), "ansible_become": False,
++              "daolab_restore_public_id": PID, "daolab_restore_src": str(self.src),
++              "daolab_restore_sha256": self.sha}
++        ev.update(over)
++        return self.lab.run("snapshot_stage.yml",
++                            **{k: v for k, v in ev.items() if v is not MISSING})
++
++
++@pytest.fixture
++def lab(tmp_path):
++    return Lab(tmp_path)
++
++
++@pytest.fixture
++def stage(lab):
++    return Stage(lab)
++
++
++def mode(p):
++    return stat.S_IMODE(os.lstat(p).st_mode)
++
++
++def test_stage_copies_the_ciphertext_and_the_script_root_only(lab, stage):
++    assert os.path.isfile(os.path.join(REPO, "playbooks", "snapshot_stage.yml")), \
++        "playbooks/snapshot_stage.yml is not written yet"
++    assert stage.run() == 0, lab.stdout[-3000:]
++    assert mode(stage.restdir) == 0o700
++    assert stage.staged.read_bytes() == stage.data and mode(stage.staged) == 0o600
++    with open(os.path.join(REPO, "playbooks", "files", "daolab-restore.py"), "rb") as fh:
++        assert stage.script.read_bytes() == fh.read()
++    assert mode(stage.script) == 0o600
++    assert lab.output() == {"staged": True, "owner_uid": os.getuid()}
++    assert "step: stage_snapshot" in lab.stdout
++    assert sorted(os.listdir(stage.restdir)) == [f"{PID}.age", "daolab-restore.py"]
++
++
++def test_a_sha256_mismatch_removes_the_staged_file_and_fails(lab, stage):
++    assert stage.run(daolab_restore_sha256="0" * 64) != 0
++    assert "snapshot stage: sha256 mismatch" in lab.stdout
++    assert not stage.staged.exists()
++    assert not lab.out_path.exists()
++
++
++@pytest.mark.parametrize("over", [
++    {"daolab_restore_public_id": PID.upper()},
++    {"daolab_restore_public_id": PID[:31]},
++    {"daolab_restore_public_id": "../" + PID[3:]},
++    {"daolab_restore_public_id": "*"},
++    {"daolab_restore_public_id": MISSING},
++    {"daolab_restore_src": "relative/x.age"},
++    {"daolab_restore_src": "/tmp/other.age"},
++    {"daolab_restore_src": "/a/../" + PID + ".age"},
++    {"daolab_restore_src": MISSING},
++    {"daolab_restore_sha256": "AB" * 32},
++    {"daolab_restore_sha256": "0" * 63},
++    {"daolab_restore_sha256": MISSING},
++], ids=lambda o: next(iter(o)) + "=" + ("missing" if next(iter(o.values())) is MISSING
++                                        else str(next(iter(o.values())))[:12]))
++def test_bad_inputs_are_refused_before_anything_reaches_the_dpu(lab, stage, over):
++    assert stage.run(**over) != 0
++    assert "snapshot stage: bad input" in lab.stdout
++    assert not stage.restdir.exists()
++    assert not lab.out_path.exists()
++    assert not lab.calls("getent")
++
++
++def test_leftovers_of_a_dead_run_are_removed_first(lab, stage):
++    stage.restdir.mkdir(parents=True)
++    os.chmod(stage.restdir, 0o700)
++    (stage.restdir / ("f" * 32 + ".age")).write_bytes(b"old ciphertext")
++    assert stage.run() == 0, lab.stdout[-3000:]
++    assert sorted(os.listdir(stage.restdir)) == [f"{PID}.age", "daolab-restore.py"]
++    assert "restore dir leftovers removed: 1" in lab.stdout
++
++
++def test_unstage_removes_the_staged_files_only(lab, stage):
++    assert stage.run() == 0, lab.stdout[-3000:]
++    (stage.restdir / "unrelated").write_text("x")
++    assert stage.run(daolab_restore_unstage=True, daolab_restore_src=MISSING,
++                     daolab_restore_sha256=MISSING) == 0, lab.stdout[-3000:]
++    assert sorted(os.listdir(stage.restdir)) == ["unrelated"]
++
++
++def test_a_lab_login_without_a_uid_fails(lab):
++    stage = Stage(lab)
++    lab.set(clean_state())                         # no `lab` user on the fake DPU
++    assert stage.run() != 0
++    assert "snapshot stage: no uid for the lab login" in lab.stdout
++    assert not stage.staged.exists()
++
++
++def test_the_playbook_never_takes_s_or_a_secret():
++    text = open(os.path.join(REPO, "playbooks", "snapshot_stage.yml")).read()
++    vars_used = set(re.findall(r"\bdaolab_[a-z0-9_]+", text))
++    assert vars_used <= {"daolab_restore_public_id", "daolab_restore_src",
++                         "daolab_restore_sha256", "daolab_restore_unstage", "daolab_dpu_root",
++                         "daolab_output_file", "daolab_access_login", "daolab_members",
++                         "daolab_playbooks", "daolab_repo"}, vars_used
++    assert "AGE-SECRET-KEY" not in text and "_secret" not in text
++
++
++def test_every_failure_message_is_fixed():
++    plays = yaml.safe_load(open(os.path.join(REPO, "playbooks", "snapshot_stage.yml")))
++    msgs = []
++
++    def walk(obj):
++        if isinstance(obj, dict):
++            if isinstance(obj.get("ansible.builtin.assert"), dict):
++                msgs.append(obj["ansible.builtin.assert"].get("fail_msg"))
++            if isinstance(obj.get("ansible.builtin.fail"), dict):
++                msgs.append(obj["ansible.builtin.fail"].get("msg"))
++            for v in obj.values():
++                walk(v)
++        elif isinstance(obj, list):
++            for x in obj:
++                walk(x)
++    walk(plays)
++    assert msgs
++    for m in msgs:
++        assert isinstance(m, str) and m.startswith("snapshot stage: ") and "{{" not in m, m
++
++
++def test_the_copy_and_checksum_tasks_hide_their_output():
++    """Safe diagnostics: a failing copy's message would carry paths, so those tasks are no_log."""
++    plays = yaml.safe_load(open(os.path.join(REPO, "playbooks", "snapshot_stage.yml")))
++    found = []
++
++    def walk(obj):
++        if isinstance(obj, dict):
++            if any(k in obj for k in ("ansible.builtin.copy", "ansible.builtin.stat")) \
++                    and "delegate_to" not in obj:
++                found.append(obj)
++            for v in obj.values():
++                walk(v)
++        elif isinstance(obj, list):
++            for x in obj:
++                walk(x)
++    walk(plays)
++    assert found
++    for t in found:
++        assert t.get("no_log") is True, t.get("name")
++
++
++# ---- sudo I/O logging would record S (Akshay's review, 30 Nov) ------------------------------------
++
++def test_no_playbook_or_inventory_file_configures_sudo_io_logging():
++    """S travels on the stdin of `sudo -n /usr/bin/python3 -I daolab-restore.py`. sudo's
++    log_input / log_output (I/O logging, iolog_dir) would write that stdin to disk on the DPU.
++    The lab drop-in's exact text is pinned by tests/test_playbooks.py::test_deploy_access_with_a_key;
++    this catches any other file in the repo that would turn it on."""
++    hits = []
++    for top in ("playbooks", "inventory"):
++        for dirpath, _dirs, files in os.walk(os.path.join(REPO, top)):
++            for name in files:
++                path = os.path.join(dirpath, name)
++                try:
++                    text = open(path, encoding="utf-8", errors="replace").read()
++                except OSError:
++                    continue
++                if re.search(r"log_input|log_output|iolog", text, re.IGNORECASE):
++                    hits.append(os.path.relpath(path, REPO))
++    assert hits == []

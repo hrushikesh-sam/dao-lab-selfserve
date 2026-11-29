@@ -1,0 +1,169 @@
+Restore a saved snapshot into the owner's live home over SSH (B-110)
+
+What
+- A `restore` job kind (models.JOB_KINDS and MUTATING_JOB_KINDS;
+  migration 14 already allows it). create_job(..., snapshot_id=None)
+  writes jobs.snapshot_id only when given. Audit action
+  snapshot_restore. engine.EXPECTED_STATES["restore"] = ("active",);
+  runner.method_for maps restore to the runner's stage method.
+- The engine's restore job, built from the reservation's OWNER:
+  1. checks, before anything runs: the setup has snapshot_enabled = 1
+     (else restore:snapshots_off: on a flag-off setup the restored home
+     would never be wiped); the snapshot is the owner's, on this setup,
+     saved and unheld (DDL v4.1 4.3), with its three files and a strict
+     hdr.json (compression must be gzip); the runner can stage and
+     reach the DPU;
+  2. hostcheck.require_safe_swap() (E-2), then tickets.take() with the
+     wall clock at that moment; a ticket error fails the job with its
+     exact ticket:* code and nothing is staged;
+  3. agecli.recipient_of(S) == hdr.json s_recipient, else
+     snapshot_key_mismatch (a wrong S never reaches the DPU);
+  4. snapshot_stage.yml stages the ciphertext (sha256 checked against
+     hdr.json); a staging failure unstages and fails the job;
+  5. a `restore_started` step, then daolab-restore.py over
+     dputransport with S on its stdin; S is dropped afterwards;
+  6. restored: audited; refused: the job fails, no residue, the home
+     was not touched; partial, an inconsistent rc or a transport
+     failure: residue restore_incomplete:<public_id> and the SETUP is
+     quarantined. The slot's leased IPs are left alone (its VMs still
+     use them; the end-of-slot cleanup releases them as usual).
+     _quarantine_setup is unchanged for every other caller.
+  A job that crash recovery replays after `restore_started` goes to
+  restore_incomplete + quarantine without contacting the DPU again,
+  never to ticket:missing. The snapshot row is never written. A guarded
+  hook point for B-111's profile replay is off by default.
+- service/dputransport.py: SshTransport runs exactly
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=yes
+  -o UserKnownHostsFile=<setting> -l <user> <host>
+  sudo -n /usr/bin/python3 -I <script> <args>
+  with S as stdin, captured output and a timeout; no shell. ssh joins
+  the remote command into one string for the DPU's login shell, so
+  every argument must pass a strict allowlist first, and the script's
+  test-only flag is refused. The DPU comes from the inventory through
+  yaml.safe_load (no templating); a port, ssh args, a key file, another
+  connection type or host key checking off is refused. Exactly one JSON
+  report line is accepted. Logs carry rc and the fixed status only.
+  LocalTransport runs the same script locally for tests.
+- playbooks/files/daolab-restore.py (Python 3.10 stdlib, as root):
+  refuses to read S unless euid 0 (a test-only flag the engine never
+  passes); refuses unless the home is a real dir owned by --owner-uid,
+  has no mount under it and equals skel (daolab-capture.py's meaning,
+  copied), and refuses any compression but gzip. Pass 1 decrypts with
+  `age -d -i -` (S on its stdin), decompresses in-process and checks
+  every tar member in streaming mode without writing anything: names
+  (no absolute path, no "..", no control chars), no duplicates, types
+  (regular, dir, symlink, hardlink only), hardlinks to an earlier
+  regular member, no member below a symlink, symlink targets inside the
+  home and through no other symlink, the raw cap; it reads the stream
+  to its end and requires age to exit 0. Pass 2 decrypts again into
+  tar --numeric-owner --same-owner --same-permissions
+  --no-overwrite-dir -C home -xf -, checks it is the same file and the
+  same stream, then clears setuid/setgid (after a failure too). The
+  ciphertext is deleted in every case. One JSON line, never a name.
+- playbooks/snapshot_stage.yml: strict inputs, lab's uid, the
+  root-only restore dir (0700) cleared of dead runs' *.age, the
+  ciphertext and the script copied 0600, sha256 checked; no_log on the
+  copy and checksum tasks; fixed failure messages; an unstage mode.
+- Settings DAOLAB_SSH_KNOWN_HOSTS (default ~/.ssh/known_hosts, what
+  Ansible uses today) and DAOLAB_RESTORE_TIMEOUT_SEC (default 900, must
+  stay below DAOLAB_JOB_TIMEOUT_SEC). Paths and numbers; the G-3 rule
+  stays green.
+
+Why
+Design v1.1 6 "Restore" and errata E-5 (as decided by Rama): the
+controller reads S from the ticket and streams it over SSH stdin into
+`age -d -i -` on the DPU; ciphertext by file, no plaintext staging, no
+S in env, argv, extravars, job dirs or logs. Pipelining is off, so S
+can never be an Ansible argument. E-6: ownership is preserved. Task
+list Q-SSH, Q-RESTORE, Q-MEMBERS, Q-E15.
+The ticket is taken before staging: take() checks the TTL against the
+ticket file's mtime, so time spent copying 512 MiB (minutes on the
+measured link, E-8) would expire it.
+
+Known limitation: ACLs and xattrs are not restored in this version
+(no --acls/--xattrs on extract), which also keeps security.capability
+out. Capture still saves them, so a later version can restore them
+without new snapshots.
+
+Files
+- service/dputransport.py (new)
+- playbooks/files/daolab-restore.py (new, 100755)
+- playbooks/snapshot_stage.yml (new)
+- service/engine.py, service/runner.py, service/models.py,
+  service/config.py, .env.example
+- tests/dpu/test_restore.py, tests/test_dputransport.py,
+  tests/test_engine_restore.py, tests/test_playbooks_restore.py (new)
+No existing test was changed.
+
+Verified
+- Baseline at 90e2925, Python 3.12.13, ansible-core 2.21.6:
+  2356 passed, 4 skipped (playwright, 3x sshd).
+- Red (new tests on unchanged code): 63 failed, 2 passed, 2 collection
+  errors; the script and the playbook were missing and
+  service.dputransport could not be imported. One pass was the
+  sudoers scan, a guard that is green at the base by design.
+- Green, the four new files: 173 passed, 0 skipped (real age v1.1.1,
+  real ansible-playbook).
+- Full suite, Python 3.12.13 / ansible-core 2.21.6: 2532 passed,
+  4 skipped, 0 failed (2356 + 173 new + 3 existing tests that are
+  parametrized over the job kinds).
+- The 29 test files that mention ansible + tests/dpu/test_restore.py,
+  ansible-core 2.20.11: 1557 passed, 1 skipped (sshd).
+- tests/dpu on Python 3.10.12 (--confcutdir=tests/dpu): 357 passed.
+- Canary: a fake S and a real S, end to end through the real script
+  and the real age: present only on the transport's stdin; absent from
+  every file under the test dirs (fake DPU root, snapshot root, job
+  dirs, ticket dir), caplog, the DB dump, argv, env and extravars.
+- Flag-off parity: the existing suite is unchanged and green; a test
+  pins every existing kind's expected states and runner function.
+- Fresh worktree at 90e2925, git apply --index of the patch: TREE
+  MATCH; git diff --cached --check clean.
+
+Interface
+- engine: a restore job is models.create_job(conn, reservation_id,
+  "restore", snapshot_id=<id>), created after tickets.write (B-108b).
+  Job errors are fixed codes: restore:snapshots_off, no_snapshot,
+  wrong_owner, wrong_setup, not_saved, snapshot_held, files_missing,
+  bad_header, bad_compression, bad_login, bad_timeout, transport,
+  swap_unsafe, age_error, stage_failed, bad_stage_report (all with the
+  restore: prefix); ticket:missing|ambiguous|invalid;
+  snapshot_key_mismatch; restore_refused:<script reason>;
+  "residue after restore: restore_incomplete:<public_id>".
+- Audit snapshot_restore {job, attempt, snapshot_id, public_id, status,
+  reason, files} for every outcome after the checks.
+- Runner: stage(res, step, *, public_id, src, age_sha256) ->
+  (RunResult, {"staged": true, "owner_uid": n}); unstage(res, step, *,
+  public_id); transport_for(res) -> a dputransport transport.
+
+For Rama
+- Queue delay vs the 5-minute TTL: even taking the ticket first, a
+  restore job waits for the next tick (DAOLAB_ENGINE_INTERVAL_SEC),
+  for every job ahead of it in that tick (they run one after another),
+  and for another tick if its setup is busy. A busy engine can make a
+  restore fail with ticket:invalid; the user then retries. B-107/B-108b
+  may want to size the TTL or the API's busy check with this in mind.
+- A job that fails before the take (state, checks, swap) leaves the
+  ticket for the sweeper (up to 300 s): tickets.py has no "discard
+  without reading".
+- During the slot `lab` has passwordless sudo, so the owner is root on
+  the DPU while S is there. That only exposes the owner's own
+  snapshot; the script's checks protect the board from a bad archive,
+  not from the owner.
+
+Follow-ups
+- A ciphertext staged by an engine that died mid-staging stays on the
+  DPU until the next restore there (ciphertext only, root 0600): the
+  restore script and the engine's unstage cover every other case.
+  Closing it needs cleanup.yml (B-112b-2); the tripwire's daolab class
+  covers etc/daolab only.
+- A replay that comes after the slot ended is refused by the generic
+  state check before the restore_started marker is read, so it is not
+  quarantined; the end-of-slot cleanup then captures and wipes the
+  partial home as usual.
+- ACLs/xattrs on restore (see the known limitation).
+
+Patch
+B110-restore.patch, sha256
+52b24e6f3253205b060c3c7eb049d2c5d825ac382a2fe33ad8a19629c5b1ed7a,
+tree 1b84cabebf52f0e3fc81d30ebfc1677434c45a13.
+Evidence: branch akshay-p8-gate, plan/design/p8-impl/b110-akshay/.

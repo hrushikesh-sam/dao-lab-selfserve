@@ -1,0 +1,17 @@
+date: 2026-11-29T20:03:20Z
+workdir: /home/akshay/b110 (working tree, uncommitted)
+HEAD: 90e2925e57113c63f1dbc9adfe757b84071f2575
+venv: /home/akshay/.venvs/b109a-310
+python: Python 3.10.12
+ansible-core: none in this venv (tests/dpu needs none)
+command: python -m pytest --confcutdir=tests/dpu tests/dpu -q -p no:cacheprovider -rsf
+----
+........................................................................ [ 20%]
+..................................
+[B-109a timing] 64 MiB random tree: 2.27 s, 29.6 MB/s raw, python 3.10.12
+...................................... [ 40%]
+........................................................................ [ 60%]
+........................................................................ [ 80%]
+.....................................................................    [100%]
+357 passed in 24.72s
+exit=0

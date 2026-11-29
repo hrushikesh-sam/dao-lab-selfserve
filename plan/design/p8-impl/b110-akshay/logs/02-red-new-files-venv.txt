@@ -1,0 +1,1841 @@
+date: 2026-11-29T19:50:25Z
+workdir: /home/akshay/b110 (code unchanged; new test files only)
+HEAD: 90e2925e57113c63f1dbc9adfe757b84071f2575
+venv: /home/akshay/b110/.venv
+python: Python 3.12.13
+ansible-core: ansible-playbook [core 2.21.6]
+command: python -m pytest tests/dpu/test_restore.py tests/test_dputransport.py tests/test_engine_restore.py tests/test_playbooks_restore.py -q -p no:cacheprovider -rsf --continue-on-collection-errors
+----
+FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF.FFF.        [100%]
+==================================== ERRORS ====================================
+_________________ ERROR collecting tests/test_dputransport.py __________________
+ImportError while importing test module '/home/akshay/b110/tests/test_dputransport.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+../.local/share/uv/python/cpython-3.12.13-linux-x86_64-gnu/lib/python3.12/importlib/__init__.py:90: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_dputransport.py:24: in <module>
+    from service import dputransport
+E   ImportError: cannot import name 'dputransport' from 'service' (/home/akshay/b110/service/__init__.py)
+________________ ERROR collecting tests/test_engine_restore.py _________________
+ImportError while importing test module '/home/akshay/b110/tests/test_engine_restore.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+../.local/share/uv/python/cpython-3.12.13-linux-x86_64-gnu/lib/python3.12/importlib/__init__.py:90: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_engine_restore.py:35: in <module>
+    from service import (agecli, config, dputransport, engine, hostcheck, ipam, models, runner,
+E   ImportError: cannot import name 'dputransport' from 'service' (/home/akshay/b110/service/__init__.py)
+=================================== FAILURES ===================================
+______________________ test_refuses_to_read_s_unless_root ______________________
+
+board = <test_restore.Board object at 0x7d49693551f0>
+
+    def test_refuses_to_read_s_unless_root(board):
+        board.ct.write_bytes(b"sealed")
+        os.chmod(board.ct, 0o600)
+>       r = board.run(S_CANARY.encode() + b"\n", nonroot=False)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/dpu/test_restore.py:257: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_restore.Board object at 0x7d49693551f0>
+stdin = b'AGE-SECRET-KEY-1QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ\n'
+argv = None, nonroot = False, timeout = 120, over = {}
+
+    def run(self, stdin: bytes, argv=None, nonroot=True, timeout=120, **over):
+>       assert os.path.isfile(SCRIPT), "playbooks/files/daolab-restore.py is not written yet"
+E       AssertionError: playbooks/files/daolab-restore.py is not written yet
+E       assert False
+E        +  where False = <function isfile at 0x7d496aa0c540>('/home/akshay/b110/playbooks/files/daolab-restore.py')
+E        +    where <function isfile at 0x7d496aa0c540> = <module 'posixpath' (frozen)>.isfile
+E        +      where <module 'posixpath' (frozen)> = os.path
+
+tests/dpu/test_restore.py:140: AssertionError
+____________ test_any_compression_other_than_gzip_is_refused[over0] ____________
+
+board = <test_restore.Board object at 0x7d49692f4c20>
+over = {'compression': 'zstd'}
+
+    @pytest.mark.parametrize("over", [
+        {"compression": "zstd"}, {"compression": "none"}, {"compression": "GZIP"}])
+    def test_any_compression_other_than_gzip_is_refused(board, over):
+        board.ct.write_bytes(b"sealed")
+        os.chmod(board.ct, 0o600)
+>       r = board.run(S_CANARY.encode() + b"\n", **over)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/dpu/test_restore.py:269: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_restore.Board object at 0x7d49692f4c20>
+stdin = b'AGE-SECRET-KEY-1QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ\n'
+argv = None, nonroot = True, timeout = 120, over = {'compression': 'zstd'}
+
+    def run(self, stdin: bytes, argv=None, nonroot=True, timeout=120, **over):
+>       assert os.path.isfile(SCRIPT), "playbooks/files/daolab-restore.py is not written yet"
+E       AssertionError: playbooks/files/daolab-restore.py is not written yet
+E       assert False
+E        +  where False = <function isfile at 0x7d496aa0c540>('/home/akshay/b110/playbooks/files/daolab-restore.py')
+E        +    where <function isfile at 0x7d496aa0c540> = <module 'posixpath' (frozen)>.isfile
+E        +      where <module 'posixpath' (frozen)> = os.path
+
+tests/dpu/test_restore.py:140: AssertionError
+____________ test_any_compression_other_than_gzip_is_refused[over1] ____________
+
+board = <test_restore.Board object at 0x7d4969350860>
+over = {'compression': 'none'}
+
+    @pytest.mark.parametrize("over", [
+        {"compression": "zstd"}, {"compression": "none"}, {"compression": "GZIP"}])
+    def test_any_compression_other_than_gzip_is_refused(board, over):
+        board.ct.write_bytes(b"sealed")
+        os.chmod(board.ct, 0o600)
+>       r = board.run(S_CANARY.encode() + b"\n", **over)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/dpu/test_restore.py:269: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_restore.Board object at 0x7d4969350860>
+stdin = b'AGE-SECRET-KEY-1QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ\n'
+argv = None, nonroot = True, timeout = 120, over = {'compression': 'none'}
+
+    def run(self, stdin: bytes, argv=None, nonroot=True, timeout=120, **over):
+>       assert os.path.isfile(SCRIPT), "playbooks/files/daolab-restore.py is not written yet"
+E       AssertionError: playbooks/files/daolab-restore.py is not written yet
+E       assert False
+E        +  where False = <function isfile at 0x7d496aa0c540>('/home/akshay/b110/playbooks/files/daolab-restore.py')
+E        +    where <function isfile at 0x7d496aa0c540> = <module 'posixpath' (frozen)>.isfile
+E        +      where <module 'posixpath' (frozen)> = os.path
+
+tests/dpu/test_restore.py:140: AssertionError
+____________ test_any_compression_other_than_gzip_is_refused[over2] ____________
+
+board = <test_restore.Board object at 0x7d4969350800>
+over = {'compression': 'GZIP'}
+
+    @pytest.mark.parametrize("over", [
+        {"compression": "zstd"}, {"compression": "none"}, {"compression": "GZIP"}])
+    def test_any_compression_other_than_gzip_is_refused(board, over):
+        board.ct.write_bytes(b"sealed")
+        os.chmod(board.ct, 0o600)
+>       r = board.run(S_CANARY.encode() + b"\n", **over)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/dpu/test_restore.py:269: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_restore.Board object at 0x7d4969350800>
+stdin = b'AGE-SECRET-KEY-1QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ\n'
+argv = None, nonroot = True, timeout = 120, over = {'compression': 'GZIP'}
+
+    def run(self, stdin: bytes, argv=None, nonroot=True, timeout=120, **over):
+>       assert os.path.isfile(SCRIPT), "playbooks/files/daolab-restore.py is not written yet"
+E       AssertionError: playbooks/files/daolab-restore.py is not written yet
+E       assert False
+E        +  where False = <function isfile at 0x7d496aa0c540>('/home/akshay/b110/playbooks/files/daolab-restore.py')
+E        +    where <function isfile at 0x7d496aa0c540> = <module 'posixpath' (frozen)>.isfile
+E        +      where <module 'posixpath' (frozen)> = os.path
+
+tests/dpu/test_restore.py:140: AssertionError
+__________________ test_bad_arguments_are_refused[<lambda>0] ___________________
+
+board = <test_restore.Board object at 0x7d4969353740>
+argv_mut = <function <lambda> at 0x7d4969889a80>
+
+    @pytest.mark.parametrize("argv_mut", [
+        lambda a: a + ["--home", "/tmp/x"],                 # repeated option
+        lambda a: [x for x in a if x != "--age"][:-1],      # missing option
+        lambda a: a + ["--bogus", "1"],
+    ])
+    def test_bad_arguments_are_refused(board, argv_mut):
+>       r = board.run(b"", argv=argv_mut(board.args()))
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/dpu/test_restore.py:283: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_restore.Board object at 0x7d4969353740>, stdin = b''
+argv = ['--home', '/tmp/pytest-of-akshay/pytest-1/test_bad_arguments_are_refused0/dpu/home/lab', '--skel', '/tmp/pytest-of-akshay/pytest-1/test_bad_arguments_are_refused0/dpu/etc/skel', '--owner-uid', '1000', ...]
+nonroot = True, timeout = 120, over = {}
+
+    def run(self, stdin: bytes, argv=None, nonroot=True, timeout=120, **over):
+>       assert os.path.isfile(SCRIPT), "playbooks/files/daolab-restore.py is not written yet"
+E       AssertionError: playbooks/files/daolab-restore.py is not written yet
+E       assert False
+E        +  where False = <function isfile at 0x7d496aa0c540>('/home/akshay/b110/playbooks/files/daolab-restore.py')
+E        +    where <function isfile at 0x7d496aa0c540> = <module 'posixpath' (frozen)>.isfile
+E        +      where <module 'posixpath' (frozen)> = os.path
+
+tests/dpu/test_restore.py:140: AssertionError
+__________________ test_bad_arguments_are_refused[<lambda>1] ___________________
+
+board = <test_restore.Board object at 0x7d4969352870>
+argv_mut = <function <lambda> at 0x7d4969889b20>
+
+    @pytest.mark.parametrize("argv_mut", [
+        lambda a: a + ["--home", "/tmp/x"],                 # repeated option
+        lambda a: [x for x in a if x != "--age"][:-1],      # missing option
+        lambda a: a + ["--bogus", "1"],
+    ])
+    def test_bad_arguments_are_refused(board, argv_mut):
+>       r = board.run(b"", argv=argv_mut(board.args()))
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/dpu/test_restore.py:283: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_restore.Board object at 0x7d4969352870>, stdin = b''
+argv = ['--home', '/tmp/pytest-of-akshay/pytest-1/test_bad_arguments_are_refused1/dpu/home/lab', '--skel', '/tmp/pytest-of-akshay/pytest-1/test_bad_arguments_are_refused1/dpu/etc/skel', '--owner-uid', '1000', ...]
+nonroot = True, timeout = 120, over = {}
+
+    def run(self, stdin: bytes, argv=None, nonroot=True, timeout=120, **over):
+>       assert os.path.isfile(SCRIPT), "playbooks/files/daolab-restore.py is not written yet"
+E       AssertionError: playbooks/files/daolab-restore.py is not written yet
+E       assert False
+E        +  where False = <function isfile at 0x7d496aa0c540>('/home/akshay/b110/playbooks/files/daolab-restore.py')
+E        +    where <function isfile at 0x7d496aa0c540> = <module 'posixpath' (frozen)>.isfile
+E        +      where <module 'posixpath' (frozen)> = os.path
+
+tests/dpu/test_restore.py:140: AssertionError
+__________________ test_bad_arguments_are_refused[<lambda>2] ___________________
+
+board = <test_restore.Board object at 0x7d49693512e0>
+argv_mut = <function <lambda> at 0x7d4969889bc0>
+
+    @pytest.mark.parametrize("argv_mut", [
+        lambda a: a + ["--home", "/tmp/x"],                 # repeated option
+        lambda a: [x for x in a if x != "--age"][:-1],      # missing option
+        lambda a: a + ["--bogus", "1"],
+    ])
+    def test_bad_arguments_are_refused(board, argv_mut):
+>       r = board.run(b"", argv=argv_mut(board.args()))
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/dpu/test_restore.py:283: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_restore.Board object at 0x7d49693512e0>, stdin = b''
+argv = ['--home', '/tmp/pytest-of-akshay/pytest-1/test_bad_arguments_are_refused2/dpu/home/lab', '--skel', '/tmp/pytest-of-akshay/pytest-1/test_bad_arguments_are_refused2/dpu/etc/skel', '--owner-uid', '1000', ...]
+nonroot = True, timeout = 120, over = {}
+
+    def run(self, stdin: bytes, argv=None, nonroot=True, timeout=120, **over):
+>       assert os.path.isfile(SCRIPT), "playbooks/files/daolab-restore.py is not written yet"
+E       AssertionError: playbooks/files/daolab-restore.py is not written yet
+E       assert False
+E        +  where False = <function isfile at 0x7d496aa0c540>('/home/akshay/b110/playbooks/files/daolab-restore.py')
+E        +    where <function isfile at 0x7d496aa0c540> = <module 'posixpath' (frozen)>.isfile
+E        +      where <module 'posixpath' (frozen)> = os.path
+
+tests/dpu/test_restore.py:140: AssertionError
+________________________ test_unsafe_paths_are_refused _________________________
+
+board = <test_restore.Board object at 0x7d4969350560>
+
+    def test_unsafe_paths_are_refused(board):
+        board.ct.write_bytes(b"sealed")
+        os.chmod(board.ct, 0o600)
+>       r = board.run(S_CANARY.encode() + b"\n", home="/home")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/dpu/test_restore.py:290: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_restore.Board object at 0x7d4969350560>
+stdin = b'AGE-SECRET-KEY-1QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ\n'
+argv = None, nonroot = True, timeout = 120, over = {'home': '/home'}
+
+    def run(self, stdin: bytes, argv=None, nonroot=True, timeout=120, **over):
+>       assert os.path.isfile(SCRIPT), "playbooks/files/daolab-restore.py is not written yet"
+E       AssertionError: playbooks/files/daolab-restore.py is not written yet
+E       assert False
+E        +  where False = <function isfile at 0x7d496aa0c540>('/home/akshay/b110/playbooks/files/daolab-restore.py')
+E        +    where <function isfile at 0x7d496aa0c540> = <module 'posixpath' (frozen)>.isfile
+E        +      where <module 'posixpath' (frozen)> = os.path
+
+tests/dpu/test_restore.py:140: AssertionError
+___________ test_a_ciphertext_with_the_wrong_name_or_mode_is_refused ___________
+
+board = <test_restore.Board object at 0x7d4969a11160>
+
+    def test_a_ciphertext_with_the_wrong_name_or_mode_is_refused(board):
+        os.chmod(board.ct.parent, 0o755)
+        board.ct.write_bytes(b"sealed")
+        os.chmod(board.ct, 0o600)
+>       r = board.run(S_CANARY.encode() + b"\n")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/dpu/test_restore.py:298: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_restore.Board object at 0x7d4969a11160>
+stdin = b'AGE-SECRET-KEY-1QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ\n'
+argv = None, nonroot = True, timeout = 120, over = {}
+
+    def run(self, stdin: bytes, argv=None, nonroot=True, timeout=120, **over):
+>       assert os.path.isfile(SCRIPT), "playbooks/files/daolab-restore.py is not written yet"
+E       AssertionError: playbooks/files/daolab-restore.py is not written yet
+E       assert False
+E        +  where False = <function isfile at 0x7d496aa0c540>('/home/akshay/b110/playbooks/files/daolab-restore.py')
+E        +    where <function isfile at 0x7d496aa0c540> = <module 'posixpath' (frozen)>.isfile
+E        +      where <module 'posixpath' (frozen)> = os.path
+
+tests/dpu/test_restore.py:140: AssertionError
+____________________ test_a_mount_under_the_home_is_refused ____________________
+
+board = <test_restore.Board object at 0x7d4969a10860>
+
+    def test_a_mount_under_the_home_is_refused(board):
+        board.ct.write_bytes(b"sealed")
+        os.chmod(board.ct, 0o600)
+        with open(board.mountinfo, "a") as fh:
+            fh.write(f"90 22 8:2 / {board.home}/sub rw - ext4 /dev/sda2 rw\n")
+>       r = board.run(S_CANARY.encode() + b"\n")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/dpu/test_restore.py:307: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_restore.Board object at 0x7d4969a10860>
+stdin = b'AGE-SECRET-KEY-1QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ\n'
+argv = None, nonroot = True, timeout = 120, over = {}
+
+    def run(self, stdin: bytes, argv=None, nonroot=True, timeout=120, **over):
+>       assert os.path.isfile(SCRIPT), "playbooks/files/daolab-restore.py is not written yet"
+E       AssertionError: playbooks/files/daolab-restore.py is not written yet
+E       assert False
+E        +  where False = <function isfile at 0x7d496aa0c540>('/home/akshay/b110/playbooks/files/daolab-restore.py')
+E        +    where <function isfile at 0x7d496aa0c540> = <module 'posixpath' (frozen)>.isfile
+E        +      where <module 'posixpath' (frozen)> = os.path
+
+tests/dpu/test_restore.py:140: AssertionError
+___________ test_a_home_with_more_than_skel_is_refused_and_untouched ___________
+
+board = <test_restore.Board object at 0x7d4969a13020>
+
+    def test_a_home_with_more_than_skel_is_refused_and_untouched(board):
+        board.ct.write_bytes(b"sealed")
+        os.chmod(board.ct, 0o600)
+        (board.home / f"work-{PLANT}.txt").write_text("mine\n")
+        before = board.tree()
+>       r = board.run(S_CANARY.encode() + b"\n")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/dpu/test_restore.py:316: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_restore.Board object at 0x7d4969a13020>
+stdin = b'AGE-SECRET-KEY-1QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ\n'
+argv = None, nonroot = True, timeout = 120, over = {}
+
+    def run(self, stdin: bytes, argv=None, nonroot=True, timeout=120, **over):
+>       assert os.path.isfile(SCRIPT), "playbooks/files/daolab-restore.py is not written yet"
+E       AssertionError: playbooks/files/daolab-restore.py is not written yet
+E       assert False
+E        +  where False = <function isfile at 0x7d496aa0c540>('/home/akshay/b110/playbooks/files/daolab-restore.py')
+E        +    where <function isfile at 0x7d496aa0c540> = <module 'posixpath' (frozen)>.isfile
+E        +      where <module 'posixpath' (frozen)> = os.path
+
+tests/dpu/test_restore.py:140: AssertionError
+________________________ test_a_missing_home_is_refused ________________________
+
+board = <test_restore.Board object at 0x7d4969350d10>
+
+    def test_a_missing_home_is_refused(board):
+        board.ct.write_bytes(b"sealed")
+        os.chmod(board.ct, 0o600)
+        shutil.rmtree(board.home)
+>       assert board.run(S_CANARY.encode() + b"\n").doc["reason"] == "home_missing"
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/dpu/test_restore.py:325: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_restore.Board object at 0x7d4969350d10>
+stdin = b'AGE-SECRET-KEY-1QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ\n'
+argv = None, nonroot = True, timeout = 120, over = {}
+
+    def run(self, stdin: bytes, argv=None, nonroot=True, timeout=120, **over):
+>       assert os.path.isfile(SCRIPT), "playbooks/files/daolab-restore.py is not written yet"
+E       AssertionError: playbooks/files/daolab-restore.py is not written yet
+E       assert False
+E        +  where False = <function isfile at 0x7d496aa0c540>('/home/akshay/b110/playbooks/files/daolab-restore.py')
+E        +    where <function isfile at 0x7d496aa0c540> = <module 'posixpath' (frozen)>.isfile
+E        +      where <module 'posixpath' (frozen)> = os.path
+
+tests/dpu/test_restore.py:140: AssertionError
+_________________ test_a_home_owned_by_someone_else_is_refused _________________
+
+board = <test_restore.Board object at 0x7d4969352270>
+
+    def test_a_home_owned_by_someone_else_is_refused(board):
+        board.ct.write_bytes(b"sealed")
+        os.chmod(board.ct, 0o600)
+>       r = board.run(S_CANARY.encode() + b"\n", owner_uid=str(os.geteuid() + 1))
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/dpu/test_restore.py:331: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_restore.Board object at 0x7d4969352270>
+stdin = b'AGE-SECRET-KEY-1QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ\n'
+argv = None, nonroot = True, timeout = 120, over = {'owner_uid': '1001'}
+
+    def run(self, stdin: bytes, argv=None, nonroot=True, timeout=120, **over):
+>       assert os.path.isfile(SCRIPT), "playbooks/files/daolab-restore.py is not written yet"
+E       AssertionError: playbooks/files/daolab-restore.py is not written yet
+E       assert False
+E        +  where False = <function isfile at 0x7d496aa0c540>('/home/akshay/b110/playbooks/files/daolab-restore.py')
+E        +    where <function isfile at 0x7d496aa0c540> = <module 'posixpath' (frozen)>.isfile
+E        +      where <module 'posixpath' (frozen)> = os.path
+
+tests/dpu/test_restore.py:140: AssertionError
+________________ test_stdin_must_be_exactly_one_identity_line[] ________________
+
+board = <test_restore.Board object at 0x7d4969350470>, stdin = b''
+
+    @pytest.mark.parametrize("stdin", [b"", b"not a key\n", S_CANARY.lower().encode() + b"\n",
+                                       (S_CANARY + "\n" + S_CANARY + "\n").encode(),
+                                       b"X" * 100000])
+    def test_stdin_must_be_exactly_one_identity_line(board, stdin):
+        board.ct.write_bytes(b"sealed")
+        os.chmod(board.ct, 0o600)
+>       r = board.run(stdin)
+            ^^^^^^^^^^^^^^^^
+
+tests/dpu/test_restore.py:341: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_restore.Board object at 0x7d4969350470>, stdin = b'', argv = None
+nonroot = True, timeout = 120, over = {}
+
+    def run(self, stdin: bytes, argv=None, nonroot=True, timeout=120, **over):
+>       assert os.path.isfile(SCRIPT), "playbooks/files/daolab-restore.py is not written yet"
+E       AssertionError: playbooks/files/daolab-restore.py is not written yet
+E       assert False
+E        +  where False = <function isfile at 0x7d496aa0c540>('/home/akshay/b110/playbooks/files/daolab-restore.py')
+E        +    where <function isfile at 0x7d496aa0c540> = <module 'posixpath' (frozen)>.isfile
+E        +      where <module 'posixpath' (frozen)> = os.path
+
+tests/dpu/test_restore.py:140: AssertionError
+__________ test_stdin_must_be_exactly_one_identity_line[not a key\n] ___________
+
+board = <test_restore.Board object at 0x7d49692f4b60>, stdin = b'not a key\n'
+
+    @pytest.mark.parametrize("stdin", [b"", b"not a key\n", S_CANARY.lower().encode() + b"\n",
+                                       (S_CANARY + "\n" + S_CANARY + "\n").encode(),
+                                       b"X" * 100000])
+    def test_stdin_must_be_exactly_one_identity_line(board, stdin):
+        board.ct.write_bytes(b"sealed")
+        os.chmod(board.ct, 0o600)
+>       r = board.run(stdin)
+            ^^^^^^^^^^^^^^^^
+
+tests/dpu/test_restore.py:341: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_restore.Board object at 0x7d49692f4b60>, stdin = b'not a key\n'
+argv = None, nonroot = True, timeout = 120, over = {}
+
+    def run(self, stdin: bytes, argv=None, nonroot=True, timeout=120, **over):
+>       assert os.path.isfile(SCRIPT), "playbooks/files/daolab-restore.py is not written yet"
+E       AssertionError: playbooks/files/daolab-restore.py is not written yet
+E       assert False
+E        +  where False = <function isfile at 0x7d496aa0c540>('/home/akshay/b110/playbooks/files/daolab-restore.py')
+E        +    where <function isfile at 0x7d496aa0c540> = <module 'posixpath' (frozen)>.isfile
+E        +      where <module 'posixpath' (frozen)> = os.path
+
+tests/dpu/test_restore.py:140: AssertionError
+_ test_stdin_must_be_exactly_one_identity_line[age-secret-key-1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq\n] _
+
+board = <test_restore.Board object at 0x7d4969355850>
+stdin = b'age-secret-key-1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq\n'
+
+    @pytest.mark.parametrize("stdin", [b"", b"not a key\n", S_CANARY.lower().encode() + b"\n",
+                                       (S_CANARY + "\n" + S_CANARY + "\n").encode(),
+                                       b"X" * 100000])
+    def test_stdin_must_be_exactly_one_identity_line(board, stdin):
+        board.ct.write_bytes(b"sealed")
+        os.chmod(board.ct, 0o600)
+>       r = board.run(stdin)
+            ^^^^^^^^^^^^^^^^
+
+tests/dpu/test_restore.py:341: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_restore.Board object at 0x7d4969355850>
+stdin = b'age-secret-key-1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq\n'
+argv = None, nonroot = True, timeout = 120, over = {}
+
+    def run(self, stdin: bytes, argv=None, nonroot=True, timeout=120, **over):
+>       assert os.path.isfile(SCRIPT), "playbooks/files/daolab-restore.py is not written yet"
+E       AssertionError: playbooks/files/daolab-restore.py is not written yet
+E       assert False
+E        +  where False = <function isfile at 0x7d496aa0c540>('/home/akshay/b110/playbooks/files/daolab-restore.py')
+E        +    where <function isfile at 0x7d496aa0c540> = <module 'posixpath' (frozen)>.isfile
+E        +      where <module 'posixpath' (frozen)> = os.path
+
+tests/dpu/test_restore.py:140: AssertionError
+_____________ test_stdin_must_be_exactly_one_identity_line[stdin3] _____________
+
+board = <test_restore.Board object at 0x7d4969a11a90>
+stdin = b'AGE-SECRET-KEY-1QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ\nAGE-SECRET-KEY-1QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ\n'
+
+    @pytest.mark.parametrize("stdin", [b"", b"not a key\n", S_CANARY.lower().encode() + b"\n",
+                                       (S_CANARY + "\n" + S_CANARY + "\n").encode(),
+                                       b"X" * 100000])
+    def test_stdin_must_be_exactly_one_identity_line(board, stdin):
+        board.ct.write_bytes(b"sealed")
+        os.chmod(board.ct, 0o600)
+>       r = board.run(stdin)
+            ^^^^^^^^^^^^^^^^
+
+tests/dpu/test_restore.py:341: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_restore.Board object at 0x7d4969a11a90>
+stdin = b'AGE-SECRET-KEY-1QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ\nAGE-SECRET-KEY-1QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ\n'
+argv = None, nonroot = True, timeout = 120, over = {}
+
+    def run(self, stdin: bytes, argv=None, nonroot=True, timeout=120, **over):
+>       assert os.path.isfile(SCRIPT), "playbooks/files/daolab-restore.py is not written yet"
+E       AssertionError: playbooks/files/daolab-restore.py is not written yet
+E       assert False
+E        +  where False = <function isfile at 0x7d496aa0c540>('/home/akshay/b110/playbooks/files/daolab-restore.py')
+E        +    where <function isfile at 0x7d496aa0c540> = <module 'posixpath' (frozen)>.isfile
+E        +      where <module 'posixpath' (frozen)> = os.path
+
+tests/dpu/test_restore.py:140: AssertionError
+_____________ test_stdin_must_be_exactly_one_identity_line[stdin4] _____________
+
+board = <test_restore.Board object at 0x7d4969a109b0>
+stdin = b'XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX...XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX'
+
+    @pytest.mark.parametrize("stdin", [b"", b"not a key\n", S_CANARY.lower().encode() + b"\n",
+                                       (S_CANARY + "\n" + S_CANARY + "\n").encode(),
+                                       b"X" * 100000])
+    def test_stdin_must_be_exactly_one_identity_line(board, stdin):
+        board.ct.write_bytes(b"sealed")
+        os.chmod(board.ct, 0o600)
+>       r = board.run(stdin)
+            ^^^^^^^^^^^^^^^^
+
+tests/dpu/test_restore.py:341: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_restore.Board object at 0x7d4969a109b0>
+stdin = b'XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX...XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX'
+argv = None, nonroot = True, timeout = 120, over = {}
+
+    def run(self, stdin: bytes, argv=None, nonroot=True, timeout=120, **over):
+>       assert os.path.isfile(SCRIPT), "playbooks/files/daolab-restore.py is not written yet"
+E       AssertionError: playbooks/files/daolab-restore.py is not written yet
+E       assert False
+E        +  where False = <function isfile at 0x7d496aa0c540>('/home/akshay/b110/playbooks/files/daolab-restore.py')
+E        +    where <function isfile at 0x7d496aa0c540> = <module 'posixpath' (frozen)>.isfile
+E        +      where <module 'posixpath' (frozen)> = os.path
+
+tests/dpu/test_restore.py:140: AssertionError
+____________________ test_round_trip_from_the_b109a_capture ____________________
+
+board = <test_restore.Board object at 0x7d4969a104a0>
+ident = <test_restore.Identity object at 0x7d4969a13a70>
+tmp_path = PosixPath('/tmp/pytest-of-akshay/pytest-1/test_round_trip_from_the_b109a0')
+
+    @requires_age
+    def test_round_trip_from_the_b109a_capture(board, ident, tmp_path):
+        """capture (B-109a) -> wipe back to skel -> restore: the same tree, setuid cleared; the
+        numeric owners are the ones in the archive (checked through a listing, as non-root)."""
+        h = board.home
+        (h / f"notes-{PLANT}.txt").write_text("my work\n")
+        (h / "proj" / "src").mkdir(parents=True)
+        (h / "proj" / "src" / "main.c").write_text("int main(){}\n")
+        os.symlink("proj/src", h / "srclink")
+        os.link(h / "proj" / "src" / "main.c", h / "proj" / "hard.c")
+        (h / "tool").write_bytes(b"#!/bin/sh\n")
+        os.chmod(h / "tool", 0o4755)
+        (h / ".bashrc").write_text("# changed\n")
+        sysroot = tmp_path / "sys"
+        (sysroot / "fs").mkdir(parents=True)
+        for n in ("protected_hardlinks", "protected_symlinks"):
+            (sysroot / "fs" / n).write_text("1\n")
+        expect = board.tree()
+        cap = subprocess.run([sys.executable, "-I", CAPTURE, "--home", str(h), "--skel",
+                              str(board.skel), "--recipient", ident.recipient, "--out", str(board.ct),
+                              "--cap-bytes", "536870912", "--age", AGE, "--owner-uid",
+                              str(os.geteuid()), "--mountinfo", str(board.mountinfo),
+                              "--sysctl-root", str(sysroot)], capture_output=True, timeout=120)
+        assert json.loads(cap.stdout)["status"] == "saved", cap.stdout
+        listing = _decrypted_listing(ident, board.ct)
+        assert {(uid, gid) for _n, uid, gid, _m in listing} == {(os.geteuid(), os.getegid())}
+        board.reset_home()
+>       r = board.run(ident.s + b"\n")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/dpu/test_restore.py:383: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_restore.Board object at 0x7d4969a104a0>
+stdin = b'AGE-SECRET-KEY-183GD7G9486E7K07DGCCXDPWWK7FVALZ723VMGM0D23FHPEUVAN4SPGMQ7L\n'
+argv = None, nonroot = True, timeout = 120, over = {}
+
+    def run(self, stdin: bytes, argv=None, nonroot=True, timeout=120, **over):
+>       assert os.path.isfile(SCRIPT), "playbooks/files/daolab-restore.py is not written yet"
+E       AssertionError: playbooks/files/daolab-restore.py is not written yet
+E       assert False
+E        +  where False = <function isfile at 0x7d496aa0c540>('/home/akshay/b110/playbooks/files/daolab-restore.py')
+E        +    where <function isfile at 0x7d496aa0c540> = <module 'posixpath' (frozen)>.isfile
+E        +      where <module 'posixpath' (frozen)> = os.path
+
+tests/dpu/test_restore.py:140: AssertionError
+_______ test_root_owned_members_keep_their_numeric_owner_in_the_archive ________
+
+board = <test_restore.Board object at 0x7d4969a10980>
+ident = <test_restore.Identity object at 0x7d4969a101d0>
+
+    @requires_age
+    def test_root_owned_members_keep_their_numeric_owner_in_the_archive(board, ident):
+        """E-6: restore preserves ownership. As non-root tar can't chown to 0, so the listing is
+        what proves the uid travels, and the run itself is a partial (tar rc 2)."""
+        payload = archive([("./mine.txt", "f", b"a\n"), ("./root-out.txt", "f", b"b\n", {"uid": 0})])
+        with tarfile.open(fileobj=io.BytesIO(gzip.decompress(payload)), mode="r:") as t:
+            assert {m.name: m.uid for m in t.getmembers()}["./root-out.txt"] == 0
+        board.seal(ident.recipient, payload)
+>       r = board.run(ident.s + b"\n")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/dpu/test_restore.py:400: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_restore.Board object at 0x7d4969a10980>
+stdin = b'AGE-SECRET-KEY-13LVJ7FZ7ACKGH4X3EK5RRNP0GR2FWDUW9PF5KASXXRME8TYCX7YSG6UUSL\n'
+argv = None, nonroot = True, timeout = 120, over = {}
+
+    def run(self, stdin: bytes, argv=None, nonroot=True, timeout=120, **over):
+>       assert os.path.isfile(SCRIPT), "playbooks/files/daolab-restore.py is not written yet"
+E       AssertionError: playbooks/files/daolab-restore.py is not written yet
+E       assert False
+E        +  where False = <function isfile at 0x7d496aa0c540>('/home/akshay/b110/playbooks/files/daolab-restore.py')
+E        +    where <function isfile at 0x7d496aa0c540> = <module 'posixpath' (frozen)>.isfile
+E        +      where <module 'posixpath' (frozen)> = os.path
+
+tests/dpu/test_restore.py:140: AssertionError
+________________ test_setuid_and_setgid_are_cleared_on_restore _________________
+
+board = <test_restore.Board object at 0x7d4969423710>
+ident = <test_restore.Identity object at 0x7d4969bcf620>
+
+    @requires_age
+    def test_setuid_and_setgid_are_cleared_on_restore(board, ident):
+>       payload = archive([("./suid", "f", b"x\n", {"mode": 0o4755}),
+                           ("./sgid", "f", b"y\n", {"mode": 0o2755}),
+                           ("./sgdir", "d", None, {"mode": 0o2775})])
+
+tests/dpu/test_restore.py:410: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+members = [('./suid', 'f', b'x\n', {'mode': 2541}), ('./sgid', 'f', b'y\n', {'mode': 1517}), ('./sgdir', 'd', None, {'mode': 1533})]
+fmt = 2
+
+    def archive(members, fmt=tarfile.PAX_FORMAT):
+        """gzip(tar) of `members`: (name, kind, data/target, extra dict). kind: f d l h c b p."""
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w", format=fmt) as t:
+            t.addfile(_info(".", tarfile.DIRTYPE, mode=0o750))
+            for m in members:
+                name, kind = m[0], m[1]
+                arg = m[2] if len(m) > 2 else None
+                extra = m[3] if len(m) > 3 else {}
+                if kind == "f":
+                    data = arg if isinstance(arg, bytes) else b"data\n"
+                    t.addfile(_info(name, size=len(data), **extra), io.BytesIO(data))
+                elif kind == "d":
+>                   t.addfile(_info(name, tarfile.DIRTYPE, mode=0o755, **extra))
+                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E                   TypeError: test_restore._info() got multiple values for keyword argument 'mode'
+
+tests/dpu/test_restore.py:217: TypeError
+________________ test_a_partial_extraction_still_clears_setuid _________________
+
+board = <test_restore.Board object at 0x7d4969a1c590>
+ident = <test_restore.Identity object at 0x7d4969a1e840>
+
+    @requires_age
+    def test_a_partial_extraction_still_clears_setuid(board, ident):
+        if os.geteuid() == 0:
+            pytest.skip("root can chown, so the uid-0 member does not fail tar")
+        payload = archive([("./suid", "f", b"x\n", {"mode": 0o4755}),
+                           ("./root-out.txt", "f", b"b\n", {"uid": 0})])
+        board.seal(ident.recipient, payload)
+>       r = board.run(ident.s + b"\n")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/dpu/test_restore.py:427: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_restore.Board object at 0x7d4969a1c590>
+stdin = b'AGE-SECRET-KEY-1C6J9AC2AWHNWZR73WJ2D6JG5MLV75MU5A28WY05A949Z72C5GKNQWH4EFF\n'
+argv = None, nonroot = True, timeout = 120, over = {}
+
+    def run(self, stdin: bytes, argv=None, nonroot=True, timeout=120, **over):
+>       assert os.path.isfile(SCRIPT), "playbooks/files/daolab-restore.py is not written yet"
+E       AssertionError: playbooks/files/daolab-restore.py is not written yet
+E       assert False
+E        +  where False = <function isfile at 0x7d496aa0c540>('/home/akshay/b110/playbooks/files/daolab-restore.py')
+E        +    where <function isfile at 0x7d496aa0c540> = <module 'posixpath' (frozen)>.isfile
+E        +      where <module 'posixpath' (frozen)> = os.path
+
+tests/dpu/test_restore.py:140: AssertionError
+___ test_hostile_archives_are_refused_and_nothing_is_written[absolute path] ____
+
+board = <test_restore.Board object at 0x7d4969a1e9c0>
+ident = <test_restore.Identity object at 0x7d4969a1c740>, case = 'absolute path'
+
+    @requires_age
+    @pytest.mark.parametrize("case", sorted(HOSTILE))
+    def test_hostile_archives_are_refused_and_nothing_is_written(board, ident, case):
+        members, reason = HOSTILE[case]
+        payload = archive([("./first-ok.txt", "f", b"would be written\n")] + members)
+        board.seal(ident.recipient, payload)
+>       r = board.run(ident.s + b"\n")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/dpu/test_restore.py:461: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_restore.Board object at 0x7d4969a1e9c0>
+stdin = b'AGE-SECRET-KEY-19VLTWTEU94AM8E09WVGVT8YMX80WH0Y9WPJ7HLEYVYAYVHWRPNTS2HDDH0\n'
+argv = None, nonroot = True, timeout = 120, over = {}
+
+    def run(self, stdin: bytes, argv=None, nonroot=True, timeout=120, **over):
+>       assert os.path.isfile(SCRIPT), "playbooks/files/daolab-restore.py is not written yet"
+E       AssertionError: playbooks/files/daolab-restore.py is not written yet
+E       assert False
+E        +  where False = <function isfile at 0x7d496aa0c540>('/home/akshay/b110/playbooks/files/daolab-restore.py')
+E        +    where <function isfile at 0x7d496aa0c540> = <module 'posixpath' (frozen)>.isfile
+E        +      where <module 'posixpath' (frozen)> = os.path
+
+tests/dpu/test_restore.py:140: AssertionError
+__ test_hostile_archives_are_refused_and_nothing_is_written[absolute symlink] __
+
+board = <test_restore.Board object at 0x7d4969420590>
+ident = <test_restore.Identity object at 0x7d4969a10e60>
+case = 'absolute symlink'
+
+    @requires_age
+    @pytest.mark.parametrize("case", sorted(HOSTILE))
+    def test_hostile_archives_are_refused_and_nothing_is_written(board, ident, case):
+        members, reason = HOSTILE[case]
+        payload = archive([("./first-ok.txt", "f", b"would be written\n")] + members)
+        board.seal(ident.recipient, payload)
+>       r = board.run(ident.s + b"\n")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/dpu/test_restore.py:461: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_restore.Board object at 0x7d4969420590>
+stdin = b'AGE-SECRET-KEY-1YD23AGSD80ZAJNJ57LVYF4SY8NQLNPJ6F63K2KJKNTE9N6MXY7FSQG6XW7\n'
+argv = None, nonroot = True, timeout = 120, over = {}
+
+    def run(self, stdin: bytes, argv=None, nonroot=True, timeout=120, **over):
+>       assert os.path.isfile(SCRIPT), "playbooks/files/daolab-restore.py is not written yet"
+E       AssertionError: playbooks/files/daolab-restore.py is not written yet
+E       assert False
+E        +  where False = <function isfile at 0x7d496aa0c540>('/home/akshay/b110/playbooks/files/daolab-restore.py')
+E        +    where <function isfile at 0x7d496aa0c540> = <module 'posixpath' (frozen)>.isfile
+E        +      where <module 'posixpath' (frozen)> = os.path
+
+tests/dpu/test_restore.py:140: AssertionError
+____ test_hostile_archives_are_refused_and_nothing_is_written[control char] ____
+
+board = <test_restore.Board object at 0x7d4969a122d0>
+ident = <test_restore.Identity object at 0x7d4969a12240>, case = 'control char'
+
+    @requires_age
+    @pytest.mark.parametrize("case", sorted(HOSTILE))
+    def test_hostile_archives_are_refused_and_nothing_is_written(board, ident, case):
+        members, reason = HOSTILE[case]
+        payload = archive([("./first-ok.txt", "f", b"would be written\n")] + members)
+        board.seal(ident.recipient, payload)
+>       r = board.run(ident.s + b"\n")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/dpu/test_restore.py:461: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_restore.Board object at 0x7d4969a122d0>
+stdin = b'AGE-SECRET-KEY-1373PD7PV8A2028QM3PUHHV8F5GE52GJN60JU9JK2WQM3YH0LWYQS56J6PA\n'
+argv = None, nonroot = True, timeout = 120, over = {}
+
+    def run(self, stdin: bytes, argv=None, nonroot=True, timeout=120, **over):
+>       assert os.path.isfile(SCRIPT), "playbooks/files/daolab-restore.py is not written yet"
+E       AssertionError: playbooks/files/daolab-restore.py is not written yet
+E       assert False
+E        +  where False = <function isfile at 0x7d496aa0c540>('/home/akshay/b110/playbooks/files/daolab-restore.py')
+E        +    where <function isfile at 0x7d496aa0c540> = <module 'posixpath' (frozen)>.isfile
+E        +      where <module 'posixpath' (frozen)> = os.path
+
+tests/dpu/test_restore.py:140: AssertionError
+____ test_hostile_archives_are_refused_and_nothing_is_written[device node] _____
+
+board = <test_restore.Board object at 0x7d4969a11250>
+ident = <test_restore.Identity object at 0x7d4969a10c80>, case = 'device node'
+
+    @requires_age
+    @pytest.mark.parametrize("case", sorted(HOSTILE))
+    def test_hostile_archives_are_refused_and_nothing_is_written(board, ident, case):
+        members, reason = HOSTILE[case]
+        payload = archive([("./first-ok.txt", "f", b"would be written\n")] + members)
+        board.seal(ident.recipient, payload)
+>       r = board.run(ident.s + b"\n")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/dpu/test_restore.py:461: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_restore.Board object at 0x7d4969a11250>
+stdin = b'AGE-SECRET-KEY-1L4G4VM4E4QJ94HEAPVT3WEUW2K4E8AK8VJ87M2CG7N28AVE5KC0QE9QM0F\n'
+argv = None, nonroot = True, timeout = 120, over = {}
+
+    def run(self, stdin: bytes, argv=None, nonroot=True, timeout=120, **over):
+>       assert os.path.isfile(SCRIPT), "playbooks/files/daolab-restore.py is not written yet"
+E       AssertionError: playbooks/files/daolab-restore.py is not written yet
+E       assert False
+E        +  where False = <function isfile at 0x7d496aa0c540>('/home/akshay/b110/playbooks/files/daolab-restore.py')
+E        +    where <function isfile at 0x7d496aa0c540> = <module 'posixpath' (frozen)>.isfile
+E        +      where <module 'posixpath' (frozen)> = os.path
+
+tests/dpu/test_restore.py:140: AssertionError
+______ test_hostile_archives_are_refused_and_nothing_is_written[dot-dot] _______
+
+board = <test_restore.Board object at 0x7d49693552b0>
+ident = <test_restore.Identity object at 0x7d49692fd880>, case = 'dot-dot'
+
+    @requires_age
+    @pytest.mark.parametrize("case", sorted(HOSTILE))
+    def test_hostile_archives_are_refused_and_nothing_is_written(board, ident, case):
+        members, reason = HOSTILE[case]
+        payload = archive([("./first-ok.txt", "f", b"would be written\n")] + members)
+        board.seal(ident.recipient, payload)
+>       r = board.run(ident.s + b"\n")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/dpu/test_restore.py:461: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_restore.Board object at 0x7d49693552b0>
+stdin = b'AGE-SECRET-KEY-187WFD6HFDX3ZRH8PAN5ZED89S4CUEK97KX05X7UU93VUKXFA8Q6Q3TWR4J\n'
+argv = None, nonroot = True, timeout = 120, over = {}
+
+    def run(self, stdin: bytes, argv=None, nonroot=True, timeout=120, **over):
+>       assert os.path.isfile(SCRIPT), "playbooks/files/daolab-restore.py is not written yet"
+E       AssertionError: playbooks/files/daolab-restore.py is not written yet
+E       assert False
+E        +  where False = <function isfile at 0x7d496aa0c540>('/home/akshay/b110/playbooks/files/daolab-restore.py')
+E        +    where <function isfile at 0x7d496aa0c540> = <module 'posixpath' (frozen)>.isfile
+E        +      where <module 'posixpath' (frozen)> = os.path
+
+tests/dpu/test_restore.py:140: AssertionError
+___ test_hostile_archives_are_refused_and_nothing_is_written[dot-dot inside] ___
+
+board = <test_restore.Board object at 0x7d4969350620>
+ident = <test_restore.Identity object at 0x7d4969351100>
+case = 'dot-dot inside'
+
+    @requires_age
+    @pytest.mark.parametrize("case", sorted(HOSTILE))
+    def test_hostile_archives_are_refused_and_nothing_is_written(board, ident, case):
+        members, reason = HOSTILE[case]
+        payload = archive([("./first-ok.txt", "f", b"would be written\n")] + members)
+        board.seal(ident.recipient, payload)
+>       r = board.run(ident.s + b"\n")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/dpu/test_restore.py:461: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_restore.Board object at 0x7d4969350620>
+stdin = b'AGE-SECRET-KEY-18GA6RFWXKL5S6D6UN5YQVK5KK20MAHFM3PZ0F00EGM9EYMPVM5VS4ACN6V\n'
+argv = None, nonroot = True, timeout = 120, over = {}
+
+    def run(self, stdin: bytes, argv=None, nonroot=True, timeout=120, **over):
+>       assert os.path.isfile(SCRIPT), "playbooks/files/daolab-restore.py is not written yet"
+E       AssertionError: playbooks/files/daolab-restore.py is not written yet
+E       assert False
+E        +  where False = <function isfile at 0x7d496aa0c540>('/home/akshay/b110/playbooks/files/daolab-restore.py')
+E        +    where <function isfile at 0x7d496aa0c540> = <module 'posixpath' (frozen)>.isfile
+E        +      where <module 'posixpath' (frozen)> = os.path
+
+tests/dpu/test_restore.py:140: AssertionError
+_____ test_hostile_archives_are_refused_and_nothing_is_written[duplicate] ______
+
+board = <test_restore.Board object at 0x7d4969350530>
+ident = <test_restore.Identity object at 0x7d49693507a0>, case = 'duplicate'
+
+    @requires_age
+    @pytest.mark.parametrize("case", sorted(HOSTILE))
+    def test_hostile_archives_are_refused_and_nothing_is_written(board, ident, case):
+        members, reason = HOSTILE[case]
+        payload = archive([("./first-ok.txt", "f", b"would be written\n")] + members)
+        board.seal(ident.recipient, payload)
+>       r = board.run(ident.s + b"\n")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/dpu/test_restore.py:461: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_restore.Board object at 0x7d4969350530>
+stdin = b'AGE-SECRET-KEY-1D5V2GECGYPMRDNWSMGK2AQ88W448TSU923CCP9FQ6MTR64UC2S2QN6Y3W9\n'
+argv = None, nonroot = True, timeout = 120, over = {}
+
+    def run(self, stdin: bytes, argv=None, nonroot=True, timeout=120, **over):
+>       assert os.path.isfile(SCRIPT), "playbooks/files/daolab-restore.py is not written yet"
+E       AssertionError: playbooks/files/daolab-restore.py is not written yet
+E       assert False
+E        +  where False = <function isfile at 0x7d496aa0c540>('/home/akshay/b110/playbooks/files/daolab-restore.py')
+E        +    where <function isfile at 0x7d496aa0c540> = <module 'posixpath' (frozen)>.isfile
+E        +      where <module 'posixpath' (frozen)> = os.path
+
+tests/dpu/test_restore.py:140: AssertionError
+________ test_hostile_archives_are_refused_and_nothing_is_written[fifo] ________
+
+board = <test_restore.Board object at 0x7d4969a1cf80>
+ident = <test_restore.Identity object at 0x7d4969a1f200>, case = 'fifo'
+
+    @requires_age
+    @pytest.mark.parametrize("case", sorted(HOSTILE))
+    def test_hostile_archives_are_refused_and_nothing_is_written(board, ident, case):
+        members, reason = HOSTILE[case]
+        payload = archive([("./first-ok.txt", "f", b"would be written\n")] + members)
+        board.seal(ident.recipient, payload)
+>       r = board.run(ident.s + b"\n")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/dpu/test_restore.py:461: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_restore.Board object at 0x7d4969a1cf80>
+stdin = b'AGE-SECRET-KEY-19QFDQKYP8V490CZ865P0A7CYZQDZE9GQAYRP22ELJY7GNMPMH7AQRDXCH2\n'
+argv = None, nonroot = True, timeout = 120, over = {}
+
+    def run(self, stdin: bytes, argv=None, nonroot=True, timeout=120, **over):
+>       assert os.path.isfile(SCRIPT), "playbooks/files/daolab-restore.py is not written yet"
+E       AssertionError: playbooks/files/daolab-restore.py is not written yet
+E       assert False
+E        +  where False = <function isfile at 0x7d496aa0c540>('/home/akshay/b110/playbooks/files/daolab-restore.py')
+E        +    where <function isfile at 0x7d496aa0c540> = <module 'posixpath' (frozen)>.isfile
+E        +      where <module 'posixpath' (frozen)> = os.path
+
+tests/dpu/test_restore.py:140: AssertionError
+__ test_hostile_archives_are_refused_and_nothing_is_written[hardlink outside] __
+
+board = <test_restore.Board object at 0x7d4969a1f020>
+ident = <test_restore.Identity object at 0x7d4969a1e780>
+case = 'hardlink outside'
+
+    @requires_age
+    @pytest.mark.parametrize("case", sorted(HOSTILE))
+    def test_hostile_archives_are_refused_and_nothing_is_written(board, ident, case):
+        members, reason = HOSTILE[case]
+        payload = archive([("./first-ok.txt", "f", b"would be written\n")] + members)
+        board.seal(ident.recipient, payload)
+>       r = board.run(ident.s + b"\n")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/dpu/test_restore.py:461: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_restore.Board object at 0x7d4969a1f020>
+stdin = b'AGE-SECRET-KEY-1V4SF0HZMDM8HTWSXPNK9HUFCDGGDE60960DSN75MC4V2RG4D5GESAJHRGK\n'
+argv = None, nonroot = True, timeout = 120, over = {}
+
+    def run(self, stdin: bytes, argv=None, nonroot=True, timeout=120, **over):
+>       assert os.path.isfile(SCRIPT), "playbooks/files/daolab-restore.py is not written yet"
+E       AssertionError: playbooks/files/daolab-restore.py is not written yet
+E       assert False
+E        +  where False = <function isfile at 0x7d496aa0c540>('/home/akshay/b110/playbooks/files/daolab-restore.py')
+E        +    where <function isfile at 0x7d496aa0c540> = <module 'posixpath' (frozen)>.isfile
+E        +      where <module 'posixpath' (frozen)> = os.path
+
+tests/dpu/test_restore.py:140: AssertionError
+_ test_hostile_archives_are_refused_and_nothing_is_written[hardlink to a non-member] _
+
+board = <test_restore.Board object at 0x7d4969a1d160>
+ident = <test_restore.Identity object at 0x7d4969a1c2f0>
+case = 'hardlink to a non-member'
+
+    @requires_age
+    @pytest.mark.parametrize("case", sorted(HOSTILE))
+    def test_hostile_archives_are_refused_and_nothing_is_written(board, ident, case):
+        members, reason = HOSTILE[case]
+        payload = archive([("./first-ok.txt", "f", b"would be written\n")] + members)
+        board.seal(ident.recipient, payload)
+>       r = board.run(ident.s + b"\n")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/dpu/test_restore.py:461: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_restore.Board object at 0x7d4969a1d160>
+stdin = b'AGE-SECRET-KEY-15CZVLHRYNNQC5EYJSGC3V23CY4C8MCNXD8WV276W53HFERUJG20SSF9NGH\n'
+argv = None, nonroot = True, timeout = 120, over = {}
+
+    def run(self, stdin: bytes, argv=None, nonroot=True, timeout=120, **over):
+>       assert os.path.isfile(SCRIPT), "playbooks/files/daolab-restore.py is not written yet"
+E       AssertionError: playbooks/files/daolab-restore.py is not written yet
+E       assert False
+E        +  where False = <function isfile at 0x7d496aa0c540>('/home/akshay/b110/playbooks/files/daolab-restore.py')
+E        +    where <function isfile at 0x7d496aa0c540> = <module 'posixpath' (frozen)>.isfile
+E        +      where <module 'posixpath' (frozen)> = os.path
+
+tests/dpu/test_restore.py:140: AssertionError
+_ test_hostile_archives_are_refused_and_nothing_is_written[hardlink to a symlink] _
+
+board = <test_restore.Board object at 0x7d4969a07ef0>
+ident = <test_restore.Identity object at 0x7d4969a22210>
+case = 'hardlink to a symlink'
+
+    @requires_age
+    @pytest.mark.parametrize("case", sorted(HOSTILE))
+    def test_hostile_archives_are_refused_and_nothing_is_written(board, ident, case):
+        members, reason = HOSTILE[case]
+        payload = archive([("./first-ok.txt", "f", b"would be written\n")] + members)
+        board.seal(ident.recipient, payload)
+>       r = board.run(ident.s + b"\n")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/dpu/test_restore.py:461: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_restore.Board object at 0x7d4969a07ef0>
+stdin = b'AGE-SECRET-KEY-1A8GSZ8GN77UZRAV3LN0DJHWYL7C5XPKZJ78MMWW8PLJWQF6HYZNQK9V2VW\n'
+argv = None, nonroot = True, timeout = 120, over = {}
+
+    def run(self, stdin: bytes, argv=None, nonroot=True, timeout=120, **over):
+>       assert os.path.isfile(SCRIPT), "playbooks/files/daolab-restore.py is not written yet"
+E       AssertionError: playbooks/files/daolab-restore.py is not written yet
+E       assert False
+E        +  where False = <function isfile at 0x7d496aa0c540>('/home/akshay/b110/playbooks/files/daolab-restore.py')
+E        +    where <function isfile at 0x7d496aa0c540> = <module 'posixpath' (frozen)>.isfile
+E        +      where <module 'posixpath' (frozen)> = os.path
+
+tests/dpu/test_restore.py:140: AssertionError
+_ test_hostile_archives_are_refused_and_nothing_is_written[member through a later symlink] _
+
+board = <test_restore.Board object at 0x7d4969a22870>
+ident = <test_restore.Identity object at 0x7d4969a20fb0>
+case = 'member through a later symlink'
+
+    @requires_age
+    @pytest.mark.parametrize("case", sorted(HOSTILE))
+    def test_hostile_archives_are_refused_and_nothing_is_written(board, ident, case):
+        members, reason = HOSTILE[case]
+        payload = archive([("./first-ok.txt", "f", b"would be written\n")] + members)
+        board.seal(ident.recipient, payload)
+>       r = board.run(ident.s + b"\n")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/dpu/test_restore.py:461: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_restore.Board object at 0x7d4969a22870>
+stdin = b'AGE-SECRET-KEY-10TU3SF449H7WS6ZLZMRECT2F74CWULCWZMJ840WX2292NEMNG22SHQ7ZR2\n'
+argv = None, nonroot = True, timeout = 120, over = {}
+
+    def run(self, stdin: bytes, argv=None, nonroot=True, timeout=120, **over):
+>       assert os.path.isfile(SCRIPT), "playbooks/files/daolab-restore.py is not written yet"
+E       AssertionError: playbooks/files/daolab-restore.py is not written yet
+E       assert False
+E        +  where False = <function isfile at 0x7d496aa0c540>('/home/akshay/b110/playbooks/files/daolab-restore.py')
+E        +    where <function isfile at 0x7d496aa0c540> = <module 'posixpath' (frozen)>.isfile
+E        +      where <module 'posixpath' (frozen)> = os.path
+
+tests/dpu/test_restore.py:140: AssertionError
+_ test_hostile_archives_are_refused_and_nothing_is_written[member through a symlink] _
+
+board = <test_restore.Board object at 0x7d4969a23860>
+ident = <test_restore.Identity object at 0x7d4969a23800>
+case = 'member through a symlink'
+
+    @requires_age
+    @pytest.mark.parametrize("case", sorted(HOSTILE))
+    def test_hostile_archives_are_refused_and_nothing_is_written(board, ident, case):
+        members, reason = HOSTILE[case]
+        payload = archive([("./first-ok.txt", "f", b"would be written\n")] + members)
+        board.seal(ident.recipient, payload)
+>       r = board.run(ident.s + b"\n")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/dpu/test_restore.py:461: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_restore.Board object at 0x7d4969a23860>
+stdin = b'AGE-SECRET-KEY-16CZ3LF4CC7A0VQA9K232H8PPSGR47TEEQRFH2YFZ906K34F4X5VSUH5RQY\n'
+argv = None, nonroot = True, timeout = 120, over = {}
+
+    def run(self, stdin: bytes, argv=None, nonroot=True, timeout=120, **over):
+>       assert os.path.isfile(SCRIPT), "playbooks/files/daolab-restore.py is not written yet"
+E       AssertionError: playbooks/files/daolab-restore.py is not written yet
+E       assert False
+E        +  where False = <function isfile at 0x7d496aa0c540>('/home/akshay/b110/playbooks/files/daolab-restore.py')
+E        +    where <function isfile at 0x7d496aa0c540> = <module 'posixpath' (frozen)>.isfile
+E        +      where <module 'posixpath' (frozen)> = os.path
+
+tests/dpu/test_restore.py:140: AssertionError
+___ test_hostile_archives_are_refused_and_nothing_is_written[symlink escape] ___
+
+board = <test_restore.Board object at 0x7d4969a1e3c0>
+ident = <test_restore.Identity object at 0x7d4969a1e390>
+case = 'symlink escape'
+
+    @requires_age
+    @pytest.mark.parametrize("case", sorted(HOSTILE))
+    def test_hostile_archives_are_refused_and_nothing_is_written(board, ident, case):
+        members, reason = HOSTILE[case]
+        payload = archive([("./first-ok.txt", "f", b"would be written\n")] + members)
+        board.seal(ident.recipient, payload)
+>       r = board.run(ident.s + b"\n")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/dpu/test_restore.py:461: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_restore.Board object at 0x7d4969a1e3c0>
+stdin = b'AGE-SECRET-KEY-19WR7QQPK50RFJFWKGF2ZFFZZKUHSZ3FR4ES660YPUWGJL2KCLSVSR3UYAC\n'
+argv = None, nonroot = True, timeout = 120, over = {}
+
+    def run(self, stdin: bytes, argv=None, nonroot=True, timeout=120, **over):
+>       assert os.path.isfile(SCRIPT), "playbooks/files/daolab-restore.py is not written yet"
+E       AssertionError: playbooks/files/daolab-restore.py is not written yet
+E       assert False
+E        +  where False = <function isfile at 0x7d496aa0c540>('/home/akshay/b110/playbooks/files/daolab-restore.py')
+E        +    where <function isfile at 0x7d496aa0c540> = <module 'posixpath' (frozen)>.isfile
+E        +      where <module 'posixpath' (frozen)> = os.path
+
+tests/dpu/test_restore.py:140: AssertionError
+_ test_hostile_archives_are_refused_and_nothing_is_written[symlink target through a symlink] _
+
+board = <test_restore.Board object at 0x7d4969a1cad0>
+ident = <test_restore.Identity object at 0x7d4969a1e0f0>
+case = 'symlink target through a symlink'
+
+    @requires_age
+    @pytest.mark.parametrize("case", sorted(HOSTILE))
+    def test_hostile_archives_are_refused_and_nothing_is_written(board, ident, case):
+        members, reason = HOSTILE[case]
+        payload = archive([("./first-ok.txt", "f", b"would be written\n")] + members)
+        board.seal(ident.recipient, payload)
+>       r = board.run(ident.s + b"\n")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/dpu/test_restore.py:461: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_restore.Board object at 0x7d4969a1cad0>
+stdin = b'AGE-SECRET-KEY-1F8T8MX5LPE0HH62LPC2MR8S05VN3QK7SQ4P86MDLMRKDU6J40HJQXC89NV\n'
+argv = None, nonroot = True, timeout = 120, over = {}
+
+    def run(self, stdin: bytes, argv=None, nonroot=True, timeout=120, **over):
+>       assert os.path.isfile(SCRIPT), "playbooks/files/daolab-restore.py is not written yet"
+E       AssertionError: playbooks/files/daolab-restore.py is not written yet
+E       assert False
+E        +  where False = <function isfile at 0x7d496aa0c540>('/home/akshay/b110/playbooks/files/daolab-restore.py')
+E        +    where <function isfile at 0x7d496aa0c540> = <module 'posixpath' (frozen)>.isfile
+E        +      where <module 'posixpath' (frozen)> = os.path
+
+tests/dpu/test_restore.py:140: AssertionError
+_____________ test_over_the_cap_is_refused_and_nothing_is_written ______________
+
+board = <test_restore.Board object at 0x7d4969352d20>
+ident = <test_restore.Identity object at 0x7d4969352690>
+
+    @requires_age
+    def test_over_the_cap_is_refused_and_nothing_is_written(board, ident):
+        payload = archive([("./big-" + PLANT, "f", os.urandom(64 << 10))])
+        board.seal(ident.recipient, payload)
+>       r = board.run(ident.s + b"\n", cap_bytes="16384")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/dpu/test_restore.py:470: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_restore.Board object at 0x7d4969352d20>
+stdin = b'AGE-SECRET-KEY-1QN6WLH9VNWAY76JSL9ZV5W4S2WPKLZN532FN7AY6AV9A5KAAVHDQPXEQ7C\n'
+argv = None, nonroot = True, timeout = 120, over = {'cap_bytes': '16384'}
+
+    def run(self, stdin: bytes, argv=None, nonroot=True, timeout=120, **over):
+>       assert os.path.isfile(SCRIPT), "playbooks/files/daolab-restore.py is not written yet"
+E       AssertionError: playbooks/files/daolab-restore.py is not written yet
+E       assert False
+E        +  where False = <function isfile at 0x7d496aa0c540>('/home/akshay/b110/playbooks/files/daolab-restore.py')
+E        +    where <function isfile at 0x7d496aa0c540> = <module 'posixpath' (frozen)>.isfile
+E        +      where <module 'posixpath' (frozen)> = os.path
+
+tests/dpu/test_restore.py:140: AssertionError
+___________ test_a_wrong_s_is_refused_by_age_and_nothing_is_written ____________
+
+board = <test_restore.Board object at 0x7d49692fca70>
+ident = <test_restore.Identity object at 0x7d4969bcffe0>
+tmp_path = PosixPath('/tmp/pytest-of-akshay/pytest-1/test_a_wrong_s_is_refused_by_a0')
+
+    @requires_age
+    def test_a_wrong_s_is_refused_by_age_and_nothing_is_written(board, ident, tmp_path):
+        other = Identity(tmp_path, "other")
+        board.seal(ident.recipient, archive([("./x-" + PLANT, "f")]))
+>       r = board.run(other.s + b"\n")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/dpu/test_restore.py:479: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_restore.Board object at 0x7d49692fca70>
+stdin = b'AGE-SECRET-KEY-1Z5ZC3STP6XDCTG6JRT6V3GTZ4XN9TMEY9TW6Z2U8PFV5TKV2KRGQAS2HRU\n'
+argv = None, nonroot = True, timeout = 120, over = {}
+
+    def run(self, stdin: bytes, argv=None, nonroot=True, timeout=120, **over):
+>       assert os.path.isfile(SCRIPT), "playbooks/files/daolab-restore.py is not written yet"
+E       AssertionError: playbooks/files/daolab-restore.py is not written yet
+E       assert False
+E        +  where False = <function isfile at 0x7d496aa0c540>('/home/akshay/b110/playbooks/files/daolab-restore.py')
+E        +    where <function isfile at 0x7d496aa0c540> = <module 'posixpath' (frozen)>.isfile
+E        +      where <module 'posixpath' (frozen)> = os.path
+
+tests/dpu/test_restore.py:140: AssertionError
+_____________________ test_the_canary_s_is_refused_by_age ______________________
+
+board = <test_restore.Board object at 0x7d4969a11a90>
+ident = <test_restore.Identity object at 0x7d4969a11010>
+
+    @requires_age
+    def test_the_canary_s_is_refused_by_age(board, ident):
+        board.seal(ident.recipient, archive([("./x-" + PLANT, "f")]))
+>       r = board.run(S_CANARY.encode() + b"\n")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/dpu/test_restore.py:487: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_restore.Board object at 0x7d4969a11a90>
+stdin = b'AGE-SECRET-KEY-1QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ\n'
+argv = None, nonroot = True, timeout = 120, over = {}
+
+    def run(self, stdin: bytes, argv=None, nonroot=True, timeout=120, **over):
+>       assert os.path.isfile(SCRIPT), "playbooks/files/daolab-restore.py is not written yet"
+E       AssertionError: playbooks/files/daolab-restore.py is not written yet
+E       assert False
+E        +  where False = <function isfile at 0x7d496aa0c540>('/home/akshay/b110/playbooks/files/daolab-restore.py')
+E        +    where <function isfile at 0x7d496aa0c540> = <module 'posixpath' (frozen)>.isfile
+E        +      where <module 'posixpath' (frozen)> = os.path
+
+tests/dpu/test_restore.py:140: AssertionError
+__________________ test_a_payload_that_is_not_gzip_is_refused __________________
+
+board = <test_restore.Board object at 0x7d4969421010>
+ident = <test_restore.Identity object at 0x7d4969421640>
+
+    @requires_age
+    def test_a_payload_that_is_not_gzip_is_refused(board, ident):
+        board.seal(ident.recipient, b"plain tar would be here")
+>       r = board.run(ident.s + b"\n")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/dpu/test_restore.py:494: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_restore.Board object at 0x7d4969421010>
+stdin = b'AGE-SECRET-KEY-1AQ5V7C5QX28ZA739PM9JGFXCVSNUN8Y4RY5Q4PKS7LHS0MVUA2VQXXZT9J\n'
+argv = None, nonroot = True, timeout = 120, over = {}
+
+    def run(self, stdin: bytes, argv=None, nonroot=True, timeout=120, **over):
+>       assert os.path.isfile(SCRIPT), "playbooks/files/daolab-restore.py is not written yet"
+E       AssertionError: playbooks/files/daolab-restore.py is not written yet
+E       assert False
+E        +  where False = <function isfile at 0x7d496aa0c540>('/home/akshay/b110/playbooks/files/daolab-restore.py')
+E        +    where <function isfile at 0x7d496aa0c540> = <module 'posixpath' (frozen)>.isfile
+E        +      where <module 'posixpath' (frozen)> = os.path
+
+tests/dpu/test_restore.py:140: AssertionError
+____________ test_trailing_garbage_after_the_gzip_stream_is_refused ____________
+
+board = <test_restore.Board object at 0x7d4969a207a0>
+ident = <test_restore.Identity object at 0x7d4969a21190>
+
+    @requires_age
+    def test_trailing_garbage_after_the_gzip_stream_is_refused(board, ident):
+        board.seal(ident.recipient, archive([("./x", "f")]) + b"garbage")
+>       r = board.run(ident.s + b"\n")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/dpu/test_restore.py:501: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_restore.Board object at 0x7d4969a207a0>
+stdin = b'AGE-SECRET-KEY-1H9008HCU3MC5QK83X6UE8M95X9EJ764HAJZN68TQEU0536FPWV5SN8UG02\n'
+argv = None, nonroot = True, timeout = 120, over = {}
+
+    def run(self, stdin: bytes, argv=None, nonroot=True, timeout=120, **over):
+>       assert os.path.isfile(SCRIPT), "playbooks/files/daolab-restore.py is not written yet"
+E       AssertionError: playbooks/files/daolab-restore.py is not written yet
+E       assert False
+E        +  where False = <function isfile at 0x7d496aa0c540>('/home/akshay/b110/playbooks/files/daolab-restore.py')
+E        +    where <function isfile at 0x7d496aa0c540> = <module 'posixpath' (frozen)>.isfile
+E        +      where <module 'posixpath' (frozen)> = os.path
+
+tests/dpu/test_restore.py:140: AssertionError
+_________________ test_xattrs_in_the_archive_are_not_restored __________________
+
+board = <test_restore.Board object at 0x7d4969a21a30>
+ident = <test_restore.Identity object at 0x7d4969a21220>
+
+    @requires_age
+    def test_xattrs_in_the_archive_are_not_restored(board, ident):
+        """Q-6: no --xattrs/--acls on extract. A security.capability (file capabilities, as strong
+        as setuid) or a user xattr in the archive's pax headers is ignored. Setting
+        security.capability for real needs CAP_SETFCAP, which an ordinary test user lacks, so the
+        archive is built with tarfile; what is asserted is that GNU tar does not apply it and still
+        exits 0."""
+        payload = pax_file("./cap-" + PLANT, b"bin\n", {
+            "SCHILY.xattr.security.capability": "\x01\x00\x00\x02\x00\x20\x00\x00" + "\x00" * 12,
+            "SCHILY.xattr.user.daolab": "planted"})
+        board.seal(ident.recipient, payload)
+>       r = board.run(ident.s + b"\n")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/dpu/test_restore.py:516: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_restore.Board object at 0x7d4969a21a30>
+stdin = b'AGE-SECRET-KEY-1USQQ0U4RDWC4WC4WVRRY3JYRGA9RL9XVLZKU5AX64CNMLTA25SHSHAQ0EL\n'
+argv = None, nonroot = True, timeout = 120, over = {}
+
+    def run(self, stdin: bytes, argv=None, nonroot=True, timeout=120, **over):
+>       assert os.path.isfile(SCRIPT), "playbooks/files/daolab-restore.py is not written yet"
+E       AssertionError: playbooks/files/daolab-restore.py is not written yet
+E       assert False
+E        +  where False = <function isfile at 0x7d496aa0c540>('/home/akshay/b110/playbooks/files/daolab-restore.py')
+E        +    where <function isfile at 0x7d496aa0c540> = <module 'posixpath' (frozen)>.isfile
+E        +      where <module 'posixpath' (frozen)> = os.path
+
+tests/dpu/test_restore.py:140: AssertionError
+_________________ test_a_restored_home_keeps_its_own_metadata __________________
+
+board = <test_restore.Board object at 0x7d4969a20350>
+ident = <test_restore.Identity object at 0x7d4969a22000>
+
+    @requires_age
+    def test_a_restored_home_keeps_its_own_metadata(board, ident):
+        """--no-overwrite-dir: the archive's `.` entry (mode 0750 here) does not change the home."""
+        os.chmod(board.home, 0o711)
+        board.seal(ident.recipient, archive([("./x", "f")]))
+>       assert board.run(ident.s + b"\n").doc["status"] == "restored"
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/dpu/test_restore.py:527: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_restore.Board object at 0x7d4969a20350>
+stdin = b'AGE-SECRET-KEY-1WAHCWUSH6DVKM2QW732KEMQJN7XJVCU8D9W3LY6XCWQMPLDS8VASY5NY0R\n'
+argv = None, nonroot = True, timeout = 120, over = {}
+
+    def run(self, stdin: bytes, argv=None, nonroot=True, timeout=120, **over):
+>       assert os.path.isfile(SCRIPT), "playbooks/files/daolab-restore.py is not written yet"
+E       AssertionError: playbooks/files/daolab-restore.py is not written yet
+E       assert False
+E        +  where False = <function isfile at 0x7d496aa0c540>('/home/akshay/b110/playbooks/files/daolab-restore.py')
+E        +    where <function isfile at 0x7d496aa0c540> = <module 'posixpath' (frozen)>.isfile
+E        +      where <module 'posixpath' (frozen)> = os.path
+
+tests/dpu/test_restore.py:140: AssertionError
+__________ test_stage_copies_the_ciphertext_and_the_script_root_only ___________
+
+lab = <tests.test_playbooks.Lab object at 0x7d4969a949b0>
+stage = <tests.test_playbooks_restore.Stage object at 0x7d4969a94f50>
+
+    def test_stage_copies_the_ciphertext_and_the_script_root_only(lab, stage):
+>       assert os.path.isfile(os.path.join(REPO, "playbooks", "snapshot_stage.yml")), \
+            "playbooks/snapshot_stage.yml is not written yet"
+E       AssertionError: playbooks/snapshot_stage.yml is not written yet
+E       assert False
+E        +  where False = <function isfile at 0x7d496aa0c540>('/home/akshay/b110/playbooks/snapshot_stage.yml')
+E        +    where <function isfile at 0x7d496aa0c540> = <module 'posixpath' (frozen)>.isfile
+E        +      where <module 'posixpath' (frozen)> = os.path
+E        +    and   '/home/akshay/b110/playbooks/snapshot_stage.yml' = <function join at 0x7d496aa0cf40>('/home/akshay/b110', 'playbooks', 'snapshot_stage.yml')
+E        +      where <function join at 0x7d496aa0cf40> = <module 'posixpath' (frozen)>.join
+E        +        where <module 'posixpath' (frozen)> = os.path
+
+tests/test_playbooks_restore.py:82: AssertionError
+___________ test_a_sha256_mismatch_removes_the_staged_file_and_fails ___________
+
+lab = <tests.test_playbooks.Lab object at 0x7d4969a94170>
+stage = <tests.test_playbooks_restore.Stage object at 0x7d4969a95160>
+
+    def test_a_sha256_mismatch_removes_the_staged_file_and_fails(lab, stage):
+        assert stage.run(daolab_restore_sha256="0" * 64) != 0
+>       assert "snapshot stage: sha256 mismatch" in lab.stdout
+E       AssertionError: assert 'snapshot stage: sha256 mismatch' in '[ERROR]: the playbook: /home/akshay/b110/playbooks/snapshot_stage.yml could not be found\n'
+E        +  where '[ERROR]: the playbook: /home/akshay/b110/playbooks/snapshot_stage.yml could not be found\n' = <tests.test_playbooks.Lab object at 0x7d4969a94170>.stdout
+
+tests/test_playbooks_restore.py:97: AssertionError
+_ test_bad_inputs_are_refused_before_anything_reaches_the_dpu[daolab_restore_public_id=0123456789AB] _
+
+lab = <tests.test_playbooks.Lab object at 0x7d4969a959a0>
+stage = <tests.test_playbooks_restore.Stage object at 0x7d4969a97bf0>
+over = {'daolab_restore_public_id': '0123456789ABCDEF0123456789ABCDEF'}
+
+    @pytest.mark.parametrize("over", [
+        {"daolab_restore_public_id": PID.upper()},
+        {"daolab_restore_public_id": PID[:31]},
+        {"daolab_restore_public_id": "../" + PID[3:]},
+        {"daolab_restore_public_id": "*"},
+        {"daolab_restore_public_id": MISSING},
+        {"daolab_restore_src": "relative/x.age"},
+        {"daolab_restore_src": "/tmp/other.age"},
+        {"daolab_restore_src": "/a/../" + PID + ".age"},
+        {"daolab_restore_src": MISSING},
+        {"daolab_restore_sha256": "AB" * 32},
+        {"daolab_restore_sha256": "0" * 63},
+        {"daolab_restore_sha256": MISSING},
+    ], ids=lambda o: next(iter(o)) + "=" + ("missing" if next(iter(o.values())) is MISSING
+                                            else str(next(iter(o.values())))[:12]))
+    def test_bad_inputs_are_refused_before_anything_reaches_the_dpu(lab, stage, over):
+        assert stage.run(**over) != 0
+>       assert "snapshot stage: bad input" in lab.stdout
+E       AssertionError: assert 'snapshot stage: bad input' in '[ERROR]: the playbook: /home/akshay/b110/playbooks/snapshot_stage.yml could not be found\n'
+E        +  where '[ERROR]: the playbook: /home/akshay/b110/playbooks/snapshot_stage.yml could not be found\n' = <tests.test_playbooks.Lab object at 0x7d4969a959a0>.stdout
+
+tests/test_playbooks_restore.py:119: AssertionError
+_ test_bad_inputs_are_refused_before_anything_reaches_the_dpu[daolab_restore_public_id=0123456789ab] _
+
+lab = <tests.test_playbooks.Lab object at 0x7d4969a21040>
+stage = <tests.test_playbooks_restore.Stage object at 0x7d4969a20e00>
+over = {'daolab_restore_public_id': '0123456789abcdef0123456789abcde'}
+
+    @pytest.mark.parametrize("over", [
+        {"daolab_restore_public_id": PID.upper()},
+        {"daolab_restore_public_id": PID[:31]},
+        {"daolab_restore_public_id": "../" + PID[3:]},
+        {"daolab_restore_public_id": "*"},
+        {"daolab_restore_public_id": MISSING},
+        {"daolab_restore_src": "relative/x.age"},
+        {"daolab_restore_src": "/tmp/other.age"},
+        {"daolab_restore_src": "/a/../" + PID + ".age"},
+        {"daolab_restore_src": MISSING},
+        {"daolab_restore_sha256": "AB" * 32},
+        {"daolab_restore_sha256": "0" * 63},
+        {"daolab_restore_sha256": MISSING},
+    ], ids=lambda o: next(iter(o)) + "=" + ("missing" if next(iter(o.values())) is MISSING
+                                            else str(next(iter(o.values())))[:12]))
+    def test_bad_inputs_are_refused_before_anything_reaches_the_dpu(lab, stage, over):
+        assert stage.run(**over) != 0
+>       assert "snapshot stage: bad input" in lab.stdout
+E       AssertionError: assert 'snapshot stage: bad input' in '[ERROR]: the playbook: /home/akshay/b110/playbooks/snapshot_stage.yml could not be found\n'
+E        +  where '[ERROR]: the playbook: /home/akshay/b110/playbooks/snapshot_stage.yml could not be found\n' = <tests.test_playbooks.Lab object at 0x7d4969a21040>.stdout
+
+tests/test_playbooks_restore.py:119: AssertionError
+_ test_bad_inputs_are_refused_before_anything_reaches_the_dpu[daolab_restore_public_id=../3456789ab] _
+
+lab = <tests.test_playbooks.Lab object at 0x7d4969a22600>
+stage = <tests.test_playbooks_restore.Stage object at 0x7d4969a230e0>
+over = {'daolab_restore_public_id': '../3456789abcdef0123456789abcdef'}
+
+    @pytest.mark.parametrize("over", [
+        {"daolab_restore_public_id": PID.upper()},
+        {"daolab_restore_public_id": PID[:31]},
+        {"daolab_restore_public_id": "../" + PID[3:]},
+        {"daolab_restore_public_id": "*"},
+        {"daolab_restore_public_id": MISSING},
+        {"daolab_restore_src": "relative/x.age"},
+        {"daolab_restore_src": "/tmp/other.age"},
+        {"daolab_restore_src": "/a/../" + PID + ".age"},
+        {"daolab_restore_src": MISSING},
+        {"daolab_restore_sha256": "AB" * 32},
+        {"daolab_restore_sha256": "0" * 63},
+        {"daolab_restore_sha256": MISSING},
+    ], ids=lambda o: next(iter(o)) + "=" + ("missing" if next(iter(o.values())) is MISSING
+                                            else str(next(iter(o.values())))[:12]))
+    def test_bad_inputs_are_refused_before_anything_reaches_the_dpu(lab, stage, over):
+        assert stage.run(**over) != 0
+>       assert "snapshot stage: bad input" in lab.stdout
+E       AssertionError: assert 'snapshot stage: bad input' in '[ERROR]: the playbook: /home/akshay/b110/playbooks/snapshot_stage.yml could not be found\n'
+E        +  where '[ERROR]: the playbook: /home/akshay/b110/playbooks/snapshot_stage.yml could not be found\n' = <tests.test_playbooks.Lab object at 0x7d4969a22600>.stdout
+
+tests/test_playbooks_restore.py:119: AssertionError
+_ test_bad_inputs_are_refused_before_anything_reaches_the_dpu[daolab_restore_public_id=*] _
+
+lab = <tests.test_playbooks.Lab object at 0x7d49692f5400>
+stage = <tests.test_playbooks_restore.Stage object at 0x7d4969420590>
+over = {'daolab_restore_public_id': '*'}
+
+    @pytest.mark.parametrize("over", [
+        {"daolab_restore_public_id": PID.upper()},
+        {"daolab_restore_public_id": PID[:31]},
+        {"daolab_restore_public_id": "../" + PID[3:]},
+        {"daolab_restore_public_id": "*"},
+        {"daolab_restore_public_id": MISSING},
+        {"daolab_restore_src": "relative/x.age"},
+        {"daolab_restore_src": "/tmp/other.age"},
+        {"daolab_restore_src": "/a/../" + PID + ".age"},
+        {"daolab_restore_src": MISSING},
+        {"daolab_restore_sha256": "AB" * 32},
+        {"daolab_restore_sha256": "0" * 63},
+        {"daolab_restore_sha256": MISSING},
+    ], ids=lambda o: next(iter(o)) + "=" + ("missing" if next(iter(o.values())) is MISSING
+                                            else str(next(iter(o.values())))[:12]))
+    def test_bad_inputs_are_refused_before_anything_reaches_the_dpu(lab, stage, over):
+        assert stage.run(**over) != 0
+>       assert "snapshot stage: bad input" in lab.stdout
+E       AssertionError: assert 'snapshot stage: bad input' in '[ERROR]: the playbook: /home/akshay/b110/playbooks/snapshot_stage.yml could not be found\n'
+E        +  where '[ERROR]: the playbook: /home/akshay/b110/playbooks/snapshot_stage.yml could not be found\n' = <tests.test_playbooks.Lab object at 0x7d49692f5400>.stdout
+
+tests/test_playbooks_restore.py:119: AssertionError
+_ test_bad_inputs_are_refused_before_anything_reaches_the_dpu[daolab_restore_public_id=missing] _
+
+lab = <tests.test_playbooks.Lab object at 0x7d4969a10aa0>
+stage = <tests.test_playbooks_restore.Stage object at 0x7d4969a122d0>
+over = {'daolab_restore_public_id': <object object at 0x7d496ab7b8a0>}
+
+    @pytest.mark.parametrize("over", [
+        {"daolab_restore_public_id": PID.upper()},
+        {"daolab_restore_public_id": PID[:31]},
+        {"daolab_restore_public_id": "../" + PID[3:]},
+        {"daolab_restore_public_id": "*"},
+        {"daolab_restore_public_id": MISSING},
+        {"daolab_restore_src": "relative/x.age"},
+        {"daolab_restore_src": "/tmp/other.age"},
+        {"daolab_restore_src": "/a/../" + PID + ".age"},
+        {"daolab_restore_src": MISSING},
+        {"daolab_restore_sha256": "AB" * 32},
+        {"daolab_restore_sha256": "0" * 63},
+        {"daolab_restore_sha256": MISSING},
+    ], ids=lambda o: next(iter(o)) + "=" + ("missing" if next(iter(o.values())) is MISSING
+                                            else str(next(iter(o.values())))[:12]))
+    def test_bad_inputs_are_refused_before_anything_reaches_the_dpu(lab, stage, over):
+        assert stage.run(**over) != 0
+>       assert "snapshot stage: bad input" in lab.stdout
+E       AssertionError: assert 'snapshot stage: bad input' in '[ERROR]: the playbook: /home/akshay/b110/playbooks/snapshot_stage.yml could not be found\n'
+E        +  where '[ERROR]: the playbook: /home/akshay/b110/playbooks/snapshot_stage.yml could not be found\n' = <tests.test_playbooks.Lab object at 0x7d4969a10aa0>.stdout
+
+tests/test_playbooks_restore.py:119: AssertionError
+_ test_bad_inputs_are_refused_before_anything_reaches_the_dpu[daolab_restore_src=relative/x.a] _
+
+lab = <tests.test_playbooks.Lab object at 0x7d4969350110>
+stage = <tests.test_playbooks_restore.Stage object at 0x7d4969353650>
+over = {'daolab_restore_src': 'relative/x.age'}
+
+    @pytest.mark.parametrize("over", [
+        {"daolab_restore_public_id": PID.upper()},
+        {"daolab_restore_public_id": PID[:31]},
+        {"daolab_restore_public_id": "../" + PID[3:]},
+        {"daolab_restore_public_id": "*"},
+        {"daolab_restore_public_id": MISSING},
+        {"daolab_restore_src": "relative/x.age"},
+        {"daolab_restore_src": "/tmp/other.age"},
+        {"daolab_restore_src": "/a/../" + PID + ".age"},
+        {"daolab_restore_src": MISSING},
+        {"daolab_restore_sha256": "AB" * 32},
+        {"daolab_restore_sha256": "0" * 63},
+        {"daolab_restore_sha256": MISSING},
+    ], ids=lambda o: next(iter(o)) + "=" + ("missing" if next(iter(o.values())) is MISSING
+                                            else str(next(iter(o.values())))[:12]))
+    def test_bad_inputs_are_refused_before_anything_reaches_the_dpu(lab, stage, over):
+        assert stage.run(**over) != 0
+>       assert "snapshot stage: bad input" in lab.stdout
+E       AssertionError: assert 'snapshot stage: bad input' in '[ERROR]: the playbook: /home/akshay/b110/playbooks/snapshot_stage.yml could not be found\n'
+E        +  where '[ERROR]: the playbook: /home/akshay/b110/playbooks/snapshot_stage.yml could not be found\n' = <tests.test_playbooks.Lab object at 0x7d4969350110>.stdout
+
+tests/test_playbooks_restore.py:119: AssertionError
+_ test_bad_inputs_are_refused_before_anything_reaches_the_dpu[daolab_restore_src=/tmp/other.a] _
+
+lab = <tests.test_playbooks.Lab object at 0x7d4969a1ce60>
+stage = <tests.test_playbooks_restore.Stage object at 0x7d4969a1edb0>
+over = {'daolab_restore_src': '/tmp/other.age'}
+
+    @pytest.mark.parametrize("over", [
+        {"daolab_restore_public_id": PID.upper()},
+        {"daolab_restore_public_id": PID[:31]},
+        {"daolab_restore_public_id": "../" + PID[3:]},
+        {"daolab_restore_public_id": "*"},
+        {"daolab_restore_public_id": MISSING},
+        {"daolab_restore_src": "relative/x.age"},
+        {"daolab_restore_src": "/tmp/other.age"},
+        {"daolab_restore_src": "/a/../" + PID + ".age"},
+        {"daolab_restore_src": MISSING},
+        {"daolab_restore_sha256": "AB" * 32},
+        {"daolab_restore_sha256": "0" * 63},
+        {"daolab_restore_sha256": MISSING},
+    ], ids=lambda o: next(iter(o)) + "=" + ("missing" if next(iter(o.values())) is MISSING
+                                            else str(next(iter(o.values())))[:12]))
+    def test_bad_inputs_are_refused_before_anything_reaches_the_dpu(lab, stage, over):
+        assert stage.run(**over) != 0
+>       assert "snapshot stage: bad input" in lab.stdout
+E       AssertionError: assert 'snapshot stage: bad input' in '[ERROR]: the playbook: /home/akshay/b110/playbooks/snapshot_stage.yml could not be found\n'
+E        +  where '[ERROR]: the playbook: /home/akshay/b110/playbooks/snapshot_stage.yml could not be found\n' = <tests.test_playbooks.Lab object at 0x7d4969a1ce60>.stdout
+
+tests/test_playbooks_restore.py:119: AssertionError
+_ test_bad_inputs_are_refused_before_anything_reaches_the_dpu[daolab_restore_src=/a/../012345] _
+
+lab = <tests.test_playbooks.Lab object at 0x7d4969a94920>
+stage = <tests.test_playbooks_restore.Stage object at 0x7d4969a95430>
+over = {'daolab_restore_src': '/a/../0123456789abcdef0123456789abcdef.age'}
+
+    @pytest.mark.parametrize("over", [
+        {"daolab_restore_public_id": PID.upper()},
+        {"daolab_restore_public_id": PID[:31]},
+        {"daolab_restore_public_id": "../" + PID[3:]},
+        {"daolab_restore_public_id": "*"},
+        {"daolab_restore_public_id": MISSING},
+        {"daolab_restore_src": "relative/x.age"},
+        {"daolab_restore_src": "/tmp/other.age"},
+        {"daolab_restore_src": "/a/../" + PID + ".age"},
+        {"daolab_restore_src": MISSING},
+        {"daolab_restore_sha256": "AB" * 32},
+        {"daolab_restore_sha256": "0" * 63},
+        {"daolab_restore_sha256": MISSING},
+    ], ids=lambda o: next(iter(o)) + "=" + ("missing" if next(iter(o.values())) is MISSING
+                                            else str(next(iter(o.values())))[:12]))
+    def test_bad_inputs_are_refused_before_anything_reaches_the_dpu(lab, stage, over):
+        assert stage.run(**over) != 0
+>       assert "snapshot stage: bad input" in lab.stdout
+E       AssertionError: assert 'snapshot stage: bad input' in '[ERROR]: the playbook: /home/akshay/b110/playbooks/snapshot_stage.yml could not be found\n'
+E        +  where '[ERROR]: the playbook: /home/akshay/b110/playbooks/snapshot_stage.yml could not be found\n' = <tests.test_playbooks.Lab object at 0x7d4969a94920>.stdout
+
+tests/test_playbooks_restore.py:119: AssertionError
+_ test_bad_inputs_are_refused_before_anything_reaches_the_dpu[daolab_restore_src=missing] _
+
+lab = <tests.test_playbooks.Lab object at 0x7d4969a979b0>
+stage = <tests.test_playbooks_restore.Stage object at 0x7d4969a96360>
+over = {'daolab_restore_src': <object object at 0x7d496ab7b8a0>}
+
+    @pytest.mark.parametrize("over", [
+        {"daolab_restore_public_id": PID.upper()},
+        {"daolab_restore_public_id": PID[:31]},
+        {"daolab_restore_public_id": "../" + PID[3:]},
+        {"daolab_restore_public_id": "*"},
+        {"daolab_restore_public_id": MISSING},
+        {"daolab_restore_src": "relative/x.age"},
+        {"daolab_restore_src": "/tmp/other.age"},
+        {"daolab_restore_src": "/a/../" + PID + ".age"},
+        {"daolab_restore_src": MISSING},
+        {"daolab_restore_sha256": "AB" * 32},
+        {"daolab_restore_sha256": "0" * 63},
+        {"daolab_restore_sha256": MISSING},
+    ], ids=lambda o: next(iter(o)) + "=" + ("missing" if next(iter(o.values())) is MISSING
+                                            else str(next(iter(o.values())))[:12]))
+    def test_bad_inputs_are_refused_before_anything_reaches_the_dpu(lab, stage, over):
+        assert stage.run(**over) != 0
+>       assert "snapshot stage: bad input" in lab.stdout
+E       AssertionError: assert 'snapshot stage: bad input' in '[ERROR]: the playbook: /home/akshay/b110/playbooks/snapshot_stage.yml could not be found\n'
+E        +  where '[ERROR]: the playbook: /home/akshay/b110/playbooks/snapshot_stage.yml could not be found\n' = <tests.test_playbooks.Lab object at 0x7d4969a979b0>.stdout
+
+tests/test_playbooks_restore.py:119: AssertionError
+_ test_bad_inputs_are_refused_before_anything_reaches_the_dpu[daolab_restore_sha256=ABABABABABAB] _
+
+lab = <tests.test_playbooks.Lab object at 0x7d4969a97590>
+stage = <tests.test_playbooks_restore.Stage object at 0x7d4969a966c0>
+over = {'daolab_restore_sha256': 'ABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABAB'}
+
+    @pytest.mark.parametrize("over", [
+        {"daolab_restore_public_id": PID.upper()},
+        {"daolab_restore_public_id": PID[:31]},
+        {"daolab_restore_public_id": "../" + PID[3:]},
+        {"daolab_restore_public_id": "*"},
+        {"daolab_restore_public_id": MISSING},
+        {"daolab_restore_src": "relative/x.age"},
+        {"daolab_restore_src": "/tmp/other.age"},
+        {"daolab_restore_src": "/a/../" + PID + ".age"},
+        {"daolab_restore_src": MISSING},
+        {"daolab_restore_sha256": "AB" * 32},
+        {"daolab_restore_sha256": "0" * 63},
+        {"daolab_restore_sha256": MISSING},
+    ], ids=lambda o: next(iter(o)) + "=" + ("missing" if next(iter(o.values())) is MISSING
+                                            else str(next(iter(o.values())))[:12]))
+    def test_bad_inputs_are_refused_before_anything_reaches_the_dpu(lab, stage, over):
+        assert stage.run(**over) != 0
+>       assert "snapshot stage: bad input" in lab.stdout
+E       AssertionError: assert 'snapshot stage: bad input' in '[ERROR]: the playbook: /home/akshay/b110/playbooks/snapshot_stage.yml could not be found\n'
+E        +  where '[ERROR]: the playbook: /home/akshay/b110/playbooks/snapshot_stage.yml could not be found\n' = <tests.test_playbooks.Lab object at 0x7d4969a97590>.stdout
+
+tests/test_playbooks_restore.py:119: AssertionError
+_ test_bad_inputs_are_refused_before_anything_reaches_the_dpu[daolab_restore_sha256=000000000000] _
+
+lab = <tests.test_playbooks.Lab object at 0x7d4969a97f80>
+stage = <tests.test_playbooks_restore.Stage object at 0x7d4969a96600>
+over = {'daolab_restore_sha256': '000000000000000000000000000000000000000000000000000000000000000'}
+
+    @pytest.mark.parametrize("over", [
+        {"daolab_restore_public_id": PID.upper()},
+        {"daolab_restore_public_id": PID[:31]},
+        {"daolab_restore_public_id": "../" + PID[3:]},
+        {"daolab_restore_public_id": "*"},
+        {"daolab_restore_public_id": MISSING},
+        {"daolab_restore_src": "relative/x.age"},
+        {"daolab_restore_src": "/tmp/other.age"},
+        {"daolab_restore_src": "/a/../" + PID + ".age"},
+        {"daolab_restore_src": MISSING},
+        {"daolab_restore_sha256": "AB" * 32},
+        {"daolab_restore_sha256": "0" * 63},
+        {"daolab_restore_sha256": MISSING},
+    ], ids=lambda o: next(iter(o)) + "=" + ("missing" if next(iter(o.values())) is MISSING
+                                            else str(next(iter(o.values())))[:12]))
+    def test_bad_inputs_are_refused_before_anything_reaches_the_dpu(lab, stage, over):
+        assert stage.run(**over) != 0
+>       assert "snapshot stage: bad input" in lab.stdout
+E       AssertionError: assert 'snapshot stage: bad input' in '[ERROR]: the playbook: /home/akshay/b110/playbooks/snapshot_stage.yml could not be found\n'
+E        +  where '[ERROR]: the playbook: /home/akshay/b110/playbooks/snapshot_stage.yml could not be found\n' = <tests.test_playbooks.Lab object at 0x7d4969a97f80>.stdout
+
+tests/test_playbooks_restore.py:119: AssertionError
+_ test_bad_inputs_are_refused_before_anything_reaches_the_dpu[daolab_restore_sha256=missing] _
+
+lab = <tests.test_playbooks.Lab object at 0x7d4969a96cf0>
+stage = <tests.test_playbooks_restore.Stage object at 0x7d4969a96780>
+over = {'daolab_restore_sha256': <object object at 0x7d496ab7b8a0>}
+
+    @pytest.mark.parametrize("over", [
+        {"daolab_restore_public_id": PID.upper()},
+        {"daolab_restore_public_id": PID[:31]},
+        {"daolab_restore_public_id": "../" + PID[3:]},
+        {"daolab_restore_public_id": "*"},
+        {"daolab_restore_public_id": MISSING},
+        {"daolab_restore_src": "relative/x.age"},
+        {"daolab_restore_src": "/tmp/other.age"},
+        {"daolab_restore_src": "/a/../" + PID + ".age"},
+        {"daolab_restore_src": MISSING},
+        {"daolab_restore_sha256": "AB" * 32},
+        {"daolab_restore_sha256": "0" * 63},
+        {"daolab_restore_sha256": MISSING},
+    ], ids=lambda o: next(iter(o)) + "=" + ("missing" if next(iter(o.values())) is MISSING
+                                            else str(next(iter(o.values())))[:12]))
+    def test_bad_inputs_are_refused_before_anything_reaches_the_dpu(lab, stage, over):
+        assert stage.run(**over) != 0
+>       assert "snapshot stage: bad input" in lab.stdout
+E       AssertionError: assert 'snapshot stage: bad input' in '[ERROR]: the playbook: /home/akshay/b110/playbooks/snapshot_stage.yml could not be found\n'
+E        +  where '[ERROR]: the playbook: /home/akshay/b110/playbooks/snapshot_stage.yml could not be found\n' = <tests.test_playbooks.Lab object at 0x7d4969a96cf0>.stdout
+
+tests/test_playbooks_restore.py:119: AssertionError
+________________ test_leftovers_of_a_dead_run_are_removed_first ________________
+
+lab = <tests.test_playbooks.Lab object at 0x7d4969a6bd40>
+stage = <tests.test_playbooks_restore.Stage object at 0x7d4969a6ade0>
+
+    def test_leftovers_of_a_dead_run_are_removed_first(lab, stage):
+        stage.restdir.mkdir(parents=True)
+        os.chmod(stage.restdir, 0o700)
+        (stage.restdir / ("f" * 32 + ".age")).write_bytes(b"old ciphertext")
+>       assert stage.run() == 0, lab.stdout[-3000:]
+E       AssertionError: [ERROR]: the playbook: /home/akshay/b110/playbooks/snapshot_stage.yml could not be found
+E         
+E       assert 1 == 0
+E        +  where 1 = run()
+E        +    where run = <tests.test_playbooks_restore.Stage object at 0x7d4969a6ade0>.run
+
+tests/test_playbooks_restore.py:129: AssertionError
+__________________ test_unstage_removes_the_staged_files_only __________________
+
+lab = <tests.test_playbooks.Lab object at 0x7d4969a958b0>
+stage = <tests.test_playbooks_restore.Stage object at 0x7d4969a95d30>
+
+    def test_unstage_removes_the_staged_files_only(lab, stage):
+>       assert stage.run() == 0, lab.stdout[-3000:]
+E       AssertionError: [ERROR]: the playbook: /home/akshay/b110/playbooks/snapshot_stage.yml could not be found
+E         
+E       assert 1 == 0
+E        +  where 1 = run()
+E        +    where run = <tests.test_playbooks_restore.Stage object at 0x7d4969a95d30>.run
+
+tests/test_playbooks_restore.py:135: AssertionError
+_________________ test_the_playbook_never_takes_s_or_a_secret __________________
+
+    def test_the_playbook_never_takes_s_or_a_secret():
+>       text = open(os.path.join(REPO, "playbooks", "snapshot_stage.yml")).read()
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       FileNotFoundError: [Errno 2] No such file or directory: '/home/akshay/b110/playbooks/snapshot_stage.yml'
+
+tests/test_playbooks_restore.py:150: FileNotFoundError
+_____________________ test_every_failure_message_is_fixed ______________________
+
+    def test_every_failure_message_is_fixed():
+>       plays = yaml.safe_load(open(os.path.join(REPO, "playbooks", "snapshot_stage.yml")))
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       FileNotFoundError: [Errno 2] No such file or directory: '/home/akshay/b110/playbooks/snapshot_stage.yml'
+
+tests/test_playbooks_restore.py:160: FileNotFoundError
+______________ test_the_copy_and_checksum_tasks_hide_their_output ______________
+
+    def test_the_copy_and_checksum_tasks_hide_their_output():
+        """Safe diagnostics: a failing copy's message would carry paths, so those tasks are no_log."""
+>       plays = yaml.safe_load(open(os.path.join(REPO, "playbooks", "snapshot_stage.yml")))
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       FileNotFoundError: [Errno 2] No such file or directory: '/home/akshay/b110/playbooks/snapshot_stage.yml'
+
+tests/test_playbooks_restore.py:182: FileNotFoundError
+=========================== short test summary info ============================
+FAILED tests/dpu/test_restore.py::test_refuses_to_read_s_unless_root - Assert...
+FAILED tests/dpu/test_restore.py::test_any_compression_other_than_gzip_is_refused[over0]
+FAILED tests/dpu/test_restore.py::test_any_compression_other_than_gzip_is_refused[over1]
+FAILED tests/dpu/test_restore.py::test_any_compression_other_than_gzip_is_refused[over2]
+FAILED tests/dpu/test_restore.py::test_bad_arguments_are_refused[<lambda>0]
+FAILED tests/dpu/test_restore.py::test_bad_arguments_are_refused[<lambda>1]
+FAILED tests/dpu/test_restore.py::test_bad_arguments_are_refused[<lambda>2]
+FAILED tests/dpu/test_restore.py::test_unsafe_paths_are_refused - AssertionEr...
+FAILED tests/dpu/test_restore.py::test_a_ciphertext_with_the_wrong_name_or_mode_is_refused
+FAILED tests/dpu/test_restore.py::test_a_mount_under_the_home_is_refused - As...
+FAILED tests/dpu/test_restore.py::test_a_home_with_more_than_skel_is_refused_and_untouched
+FAILED tests/dpu/test_restore.py::test_a_missing_home_is_refused - AssertionE...
+FAILED tests/dpu/test_restore.py::test_a_home_owned_by_someone_else_is_refused
+FAILED tests/dpu/test_restore.py::test_stdin_must_be_exactly_one_identity_line[]
+FAILED tests/dpu/test_restore.py::test_stdin_must_be_exactly_one_identity_line[not a key\n]
+FAILED tests/dpu/test_restore.py::test_stdin_must_be_exactly_one_identity_line[age-secret-key-1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq\n]
+FAILED tests/dpu/test_restore.py::test_stdin_must_be_exactly_one_identity_line[stdin3]
+FAILED tests/dpu/test_restore.py::test_stdin_must_be_exactly_one_identity_line[stdin4]
+FAILED tests/dpu/test_restore.py::test_round_trip_from_the_b109a_capture - As...
+FAILED tests/dpu/test_restore.py::test_root_owned_members_keep_their_numeric_owner_in_the_archive
+FAILED tests/dpu/test_restore.py::test_setuid_and_setgid_are_cleared_on_restore
+FAILED tests/dpu/test_restore.py::test_a_partial_extraction_still_clears_setuid
+FAILED tests/dpu/test_restore.py::test_hostile_archives_are_refused_and_nothing_is_written[absolute path]
+FAILED tests/dpu/test_restore.py::test_hostile_archives_are_refused_and_nothing_is_written[absolute symlink]
+FAILED tests/dpu/test_restore.py::test_hostile_archives_are_refused_and_nothing_is_written[control char]
+FAILED tests/dpu/test_restore.py::test_hostile_archives_are_refused_and_nothing_is_written[device node]
+FAILED tests/dpu/test_restore.py::test_hostile_archives_are_refused_and_nothing_is_written[dot-dot]
+FAILED tests/dpu/test_restore.py::test_hostile_archives_are_refused_and_nothing_is_written[dot-dot inside]
+FAILED tests/dpu/test_restore.py::test_hostile_archives_are_refused_and_nothing_is_written[duplicate]
+FAILED tests/dpu/test_restore.py::test_hostile_archives_are_refused_and_nothing_is_written[fifo]
+FAILED tests/dpu/test_restore.py::test_hostile_archives_are_refused_and_nothing_is_written[hardlink outside]
+FAILED tests/dpu/test_restore.py::test_hostile_archives_are_refused_and_nothing_is_written[hardlink to a non-member]
+FAILED tests/dpu/test_restore.py::test_hostile_archives_are_refused_and_nothing_is_written[hardlink to a symlink]
+FAILED tests/dpu/test_restore.py::test_hostile_archives_are_refused_and_nothing_is_written[member through a later symlink]
+FAILED tests/dpu/test_restore.py::test_hostile_archives_are_refused_and_nothing_is_written[member through a symlink]
+FAILED tests/dpu/test_restore.py::test_hostile_archives_are_refused_and_nothing_is_written[symlink escape]
+FAILED tests/dpu/test_restore.py::test_hostile_archives_are_refused_and_nothing_is_written[symlink target through a symlink]
+FAILED tests/dpu/test_restore.py::test_over_the_cap_is_refused_and_nothing_is_written
+FAILED tests/dpu/test_restore.py::test_a_wrong_s_is_refused_by_age_and_nothing_is_written
+FAILED tests/dpu/test_restore.py::test_the_canary_s_is_refused_by_age - Asser...
+FAILED tests/dpu/test_restore.py::test_a_payload_that_is_not_gzip_is_refused
+FAILED tests/dpu/test_restore.py::test_trailing_garbage_after_the_gzip_stream_is_refused
+FAILED tests/dpu/test_restore.py::test_xattrs_in_the_archive_are_not_restored
+FAILED tests/dpu/test_restore.py::test_a_restored_home_keeps_its_own_metadata
+FAILED tests/test_playbooks_restore.py::test_stage_copies_the_ciphertext_and_the_script_root_only
+FAILED tests/test_playbooks_restore.py::test_a_sha256_mismatch_removes_the_staged_file_and_fails
+FAILED tests/test_playbooks_restore.py::test_bad_inputs_are_refused_before_anything_reaches_the_dpu[daolab_restore_public_id=0123456789AB]
+FAILED tests/test_playbooks_restore.py::test_bad_inputs_are_refused_before_anything_reaches_the_dpu[daolab_restore_public_id=0123456789ab]
+FAILED tests/test_playbooks_restore.py::test_bad_inputs_are_refused_before_anything_reaches_the_dpu[daolab_restore_public_id=../3456789ab]
+FAILED tests/test_playbooks_restore.py::test_bad_inputs_are_refused_before_anything_reaches_the_dpu[daolab_restore_public_id=*]
+FAILED tests/test_playbooks_restore.py::test_bad_inputs_are_refused_before_anything_reaches_the_dpu[daolab_restore_public_id=missing]
+FAILED tests/test_playbooks_restore.py::test_bad_inputs_are_refused_before_anything_reaches_the_dpu[daolab_restore_src=relative/x.a]
+FAILED tests/test_playbooks_restore.py::test_bad_inputs_are_refused_before_anything_reaches_the_dpu[daolab_restore_src=/tmp/other.a]
+FAILED tests/test_playbooks_restore.py::test_bad_inputs_are_refused_before_anything_reaches_the_dpu[daolab_restore_src=/a/../012345]
+FAILED tests/test_playbooks_restore.py::test_bad_inputs_are_refused_before_anything_reaches_the_dpu[daolab_restore_src=missing]
+FAILED tests/test_playbooks_restore.py::test_bad_inputs_are_refused_before_anything_reaches_the_dpu[daolab_restore_sha256=ABABABABABAB]
+FAILED tests/test_playbooks_restore.py::test_bad_inputs_are_refused_before_anything_reaches_the_dpu[daolab_restore_sha256=000000000000]
+FAILED tests/test_playbooks_restore.py::test_bad_inputs_are_refused_before_anything_reaches_the_dpu[daolab_restore_sha256=missing]
+FAILED tests/test_playbooks_restore.py::test_leftovers_of_a_dead_run_are_removed_first
+FAILED tests/test_playbooks_restore.py::test_unstage_removes_the_staged_files_only
+FAILED tests/test_playbooks_restore.py::test_the_playbook_never_takes_s_or_a_secret
+FAILED tests/test_playbooks_restore.py::test_every_failure_message_is_fixed
+FAILED tests/test_playbooks_restore.py::test_the_copy_and_checksum_tasks_hide_their_output
+63 failed, 2 passed, 2 errors in 7.22s
+exit=1
