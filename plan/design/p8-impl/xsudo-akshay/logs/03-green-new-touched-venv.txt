@@ -1,0 +1,40 @@
+2026-11-30T17:15:15Z
+HEAD 0b4927ffe59a58167fff6ace080e0c97a6af01c4 + the X-PATH change
+ M tests/test_ansible_runner.py
+?? tests/test_runner_path_fakes.py
+venv .venv
+Python 3.12.13
+ansible-playbook [core 2.21.6]
+CAN_BECOME False
+command: python -m pytest tests/test_runner_path_fakes.py tests/test_ansible_runner.py -v -rsf -p no:cacheprovider
+============================= test session starts ==============================
+platform linux -- Python 3.12.13, pytest-9.2.0, pluggy-1.7.0 -- /home/akshay/xsudo/.venv/bin/python
+rootdir: /home/akshay/xsudo
+configfile: pyproject.toml
+plugins: anyio-4.16.0
+collecting ... collected 21 items
+
+tests/test_runner_path_fakes.py::test_the_fakes_win_over_the_directory_of_ansible_playbook[beside-the-interpreter] PASSED [  4%]
+tests/test_runner_path_fakes.py::test_the_fakes_win_over_the_directory_of_ansible_playbook[on-path-only] PASSED [  9%]
+tests/test_ansible_runner.py::test_deploy_runs_deploy_yml_with_the_playbook_contract PASSED [ 14%]
+tests/test_ansible_runner.py::test_every_kind_runs_its_playbook PASSED   [ 19%]
+tests/test_ansible_runner.py::test_step_tasks_become_job_steps_and_failures_say_where PASSED [ 23%]
+tests/test_ansible_runner.py::test_a_failed_task_that_is_not_a_step_is_still_recorded PASSED [ 28%]
+tests/test_ansible_runner.py::test_a_run_that_fails_without_events_still_has_an_error PASSED [ 33%]
+tests/test_ansible_runner.py::test_verify_clean_reads_the_residue_the_playbook_wrote PASSED [ 38%]
+tests/test_ansible_runner.py::test_the_orphan_sweep_lists_and_destroys_through_orphans_yml PASSED [ 42%]
+tests/test_ansible_runner.py::test_all_playbook_output_of_a_job_goes_to_one_log PASSED [ 47%]
+tests/test_ansible_runner.py::test_a_fresh_db_job_does_not_append_to_an_old_jobs_log PASSED [ 52%]
+tests/test_ansible_runner.py::test_the_job_span_is_handed_to_ansible_as_traceparent PASSED [ 57%]
+tests/test_ansible_runner.py::test_the_engine_links_the_real_job_log PASSED [ 61%]
+tests/test_ansible_runner.py::test_real_verify_clean_and_reconcile_round_trip PASSED [ 66%]
+tests/test_ansible_runner.py::test_real_orphan_sweep PASSED              [ 71%]
+tests/test_ansible_runner.py::test_the_sign_off_switch_and_the_app_reach_the_playbooks PASSED [ 76%]
+tests/test_ansible_runner.py::test_with_vms_off_the_orphan_sweep_asks_no_xcp_host PASSED [ 80%]
+tests/test_ansible_runner.py::test_the_runner_uses_the_ansible_playbook_of_its_own_environment PASSED [ 85%]
+tests/test_ansible_runner.py::test_the_job_timeout_is_handed_to_ansible_runner PASSED [ 90%]
+tests/test_ansible_runner.py::test_a_timed_out_playbook_fails_its_job_and_names_the_limit PASSED [ 95%]
+tests/test_ansible_runner.py::test_a_hung_playbook_is_stopped_within_the_timeout PASSED [100%]
+
+============================= 21 passed in 34.07s ==============================
+rc=0

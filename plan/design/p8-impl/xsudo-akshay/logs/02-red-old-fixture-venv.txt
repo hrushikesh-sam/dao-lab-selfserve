@@ -1,0 +1,104 @@
+2026-11-30T17:14:56Z
+HEAD 0b4927ffe59a58167fff6ace080e0c97a6af01c4 + tests/test_runner_path_fakes.py only (old lab fixture)
+?? tests/test_runner_path_fakes.py
+venv .venv
+Python 3.12.13
+ansible-playbook [core 2.21.6]
+CAN_BECOME False
+command: python -m pytest tests/test_runner_path_fakes.py -vv -rsf -p no:cacheprovider
+============================= test session starts ==============================
+platform linux -- Python 3.12.13, pytest-9.2.0, pluggy-1.7.0 -- /home/akshay/xsudo/.venv/bin/python
+rootdir: /home/akshay/xsudo
+configfile: pyproject.toml
+plugins: anyio-4.16.0
+collecting ... collected 2 items
+
+tests/test_runner_path_fakes.py::test_the_fakes_win_over_the_directory_of_ansible_playbook[beside-the-interpreter] FAILED [ 50%]
+tests/test_runner_path_fakes.py::test_the_fakes_win_over_the_directory_of_ansible_playbook[on-path-only] FAILED [100%]
+
+=================================== FAILURES ===================================
+_ test_the_fakes_win_over_the_directory_of_ansible_playbook[beside-the-interpreter] _
+
+system_dir = PosixPath('/tmp/pytest-of-akshay/pytest-2/test_the_fakes_win_over_the_di0/system-bin')
+lab = <tests.test_playbooks.Lab object at 0x7ca58f8ef4a0>
+tmp_path = PosixPath('/tmp/pytest-of-akshay/pytest-2/test_the_fakes_win_over_the_di0')
+
+    def test_the_fakes_win_over_the_directory_of_ansible_playbook(system_dir, lab, tmp_path):  # noqa: F811
+        from tests.test_playbooks import MEMBERS, clean_state, dirty
+        lab.set(dirty(clean_state()))
+        ctx = {"id": 12, "job_id": 1, "setup": "tb-01", "usecase": "vpp", "members": MEMBERS,
+               "leases": ["10.30.0.101"]}
+        result = real_runner(lab, tmp_path).verify_clean(ctx, Steps())
+>       assert sorted(result.residue) == [
+            "dpu_app:daolab-app-dao-vpp.service", "dpu_session:lab", "ip:10.30.0.101",
+            "vm:daolab-r12-sink"]
+E       AssertionError: assert ['vm:daolab-r12-sink'] == ['dpu_app:daolab-app-dao-vpp.service', 'dpu_session:lab', 'ip:10.30.0.101', 'vm:daolab-r12-sink']
+E         
+E         At index 0 diff: 'vm:daolab-r12-sink' != 'dpu_app:daolab-app-dao-vpp.service'
+E         Right contains 3 more items, first extra item: 'dpu_session:lab'
+E         
+E         Full diff: (-: missing in left side, +: extra in left side)
+E           [
+E         -     'dpu_app:daolab-app-dao-vpp.service',
+E         -     'dpu_session:lab',
+E         -     'ip:10.30.0.101',
+E               'vm:daolab-r12-sink',
+E           ]
+
+tests/test_runner_path_fakes.py:49: AssertionError
+___ test_the_fakes_win_over_the_directory_of_ansible_playbook[on-path-only] ____
+
+system_dir = PosixPath('/tmp/pytest-of-akshay/pytest-2/test_the_fakes_win_over_the_di1/system-bin')
+lab = <tests.test_playbooks.Lab object at 0x7ca58f5ef350>
+tmp_path = PosixPath('/tmp/pytest-of-akshay/pytest-2/test_the_fakes_win_over_the_di1')
+
+    def test_the_fakes_win_over_the_directory_of_ansible_playbook(system_dir, lab, tmp_path):  # noqa: F811
+        from tests.test_playbooks import MEMBERS, clean_state, dirty
+        lab.set(dirty(clean_state()))
+        ctx = {"id": 12, "job_id": 1, "setup": "tb-01", "usecase": "vpp", "members": MEMBERS,
+               "leases": ["10.30.0.101"]}
+        result = real_runner(lab, tmp_path).verify_clean(ctx, Steps())
+>       assert sorted(result.residue) == [
+            "dpu_app:daolab-app-dao-vpp.service", "dpu_session:lab", "ip:10.30.0.101",
+            "vm:daolab-r12-sink"]
+E       AssertionError: assert ['vm:daolab-r12-sink'] == ['dpu_app:daolab-app-dao-vpp.service', 'dpu_session:lab', 'ip:10.30.0.101', 'vm:daolab-r12-sink']
+E         
+E         At index 0 diff: 'vm:daolab-r12-sink' != 'dpu_app:daolab-app-dao-vpp.service'
+E         Right contains 3 more items, first extra item: 'dpu_session:lab'
+E         
+E         Full diff: (-: missing in left side, +: extra in left side)
+E           [
+E         -     'dpu_app:daolab-app-dao-vpp.service',
+E         -     'dpu_session:lab',
+E         -     'ip:10.30.0.101',
+E               'vm:daolab-r12-sink',
+E           ]
+
+tests/test_runner_path_fakes.py:49: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_runner_path_fakes.py::test_the_fakes_win_over_the_directory_of_ansible_playbook[beside-the-interpreter] - AssertionError: assert ['vm:daolab-r12-sink'] == ['dpu_app:daolab-app-dao-vpp.service', 'dpu_session:lab', 'ip:10.30.0.101', 'vm:daolab-r12-sink']
+  
+  At index 0 diff: 'vm:daolab-r12-sink' != 'dpu_app:daolab-app-dao-vpp.service'
+  Right contains 3 more items, first extra item: 'dpu_session:lab'
+  
+  Full diff: (-: missing in left side, +: extra in left side)
+    [
+  -     'dpu_app:daolab-app-dao-vpp.service',
+  -     'dpu_session:lab',
+  -     'ip:10.30.0.101',
+        'vm:daolab-r12-sink',
+    ]
+FAILED tests/test_runner_path_fakes.py::test_the_fakes_win_over_the_directory_of_ansible_playbook[on-path-only] - AssertionError: assert ['vm:daolab-r12-sink'] == ['dpu_app:daolab-app-dao-vpp.service', 'dpu_session:lab', 'ip:10.30.0.101', 'vm:daolab-r12-sink']
+  
+  At index 0 diff: 'vm:daolab-r12-sink' != 'dpu_app:daolab-app-dao-vpp.service'
+  Right contains 3 more items, first extra item: 'dpu_session:lab'
+  
+  Full diff: (-: missing in left side, +: extra in left side)
+    [
+  -     'dpu_app:daolab-app-dao-vpp.service',
+  -     'dpu_session:lab',
+  -     'ip:10.30.0.101',
+        'vm:daolab-r12-sink',
+    ]
+============================== 2 failed in 9.45s ===============================
+rc=1

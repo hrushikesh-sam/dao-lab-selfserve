@@ -1,0 +1,70 @@
+2026-11-30T17:09:20Z
+HEAD 0b4927ffe59a58167fff6ace080e0c97a6af01c4
+venv .venv; Python 3.12.13
+ansible-playbook [core 2.21.6]
+CAN_BECOME False
+# Scratch probe (not part of the patch): stubs stand in for a /usr/bin that holds
+# ansible-playbook next to pgrep, systemctl and ping. CAN_BECOME stays as probed.
+import pytest
+@pytest.fixture(autouse=True)
+def _shadow(monkeypatch):
+    from service import runner
+    monkeypatch.setattr(runner, "ansible_playbook_path", lambda: "/tmp/claude-1000/-home-akshay-xsudo/1521a1f8-d485-4de9-b369-f29f0961da3f/scratchpad/shadow/ansible-playbook")
+command: PYTHONPATH=<scratch>/plug python -m pytest -p shadowplug -p no:cacheprovider -vv -rsf --basetemp=<scratch>/bt/p2 tests/test_ansible_runner.py::test_real_verify_clean_and_reconcile_round_trip
+============================= test session starts ==============================
+platform linux -- Python 3.12.13, pytest-9.2.0, pluggy-1.7.0 -- /home/akshay/xsudo/.venv/bin/python
+rootdir: /home/akshay/xsudo
+configfile: pyproject.toml
+plugins: anyio-4.16.0
+collecting ... collected 1 item
+
+tests/test_ansible_runner.py::test_real_verify_clean_and_reconcile_round_trip FAILED [100%]
+
+=================================== FAILURES ===================================
+_______________ test_real_verify_clean_and_reconcile_round_trip ________________
+
+lab = <tests.test_playbooks.Lab object at 0x7f9217e85c70>
+tmp_path = PosixPath('/tmp/claude-1000/-home-akshay-xsudo/1521a1f8-d485-4de9-b369-f29f0961da3f/scratchpad/bt/p2/test_real_verify_clean_and_rec0')
+
+    def test_real_verify_clean_and_reconcile_round_trip(lab, tmp_path):
+        from tests.test_playbooks import MEMBERS, clean_state, dirty
+        lab.set(dirty(clean_state()))
+        rn = real_runner(lab, tmp_path)
+        handlers = signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGINT)
+        ctx = {"id": 12, "job_id": 1, "setup": "tb-01", "usecase": "vpp", "members": MEMBERS,
+               "leases": ["10.30.0.101"]}
+        steps = Steps()
+        dirty_result = rn.verify_clean(ctx, steps)
+        assert dirty_result.ok is False
+>       assert sorted(dirty_result.residue) == sorted([
+            "vm:daolab-r12-sink", "dpu_session:lab",       # the VF goes with its VM (B-93)
+            "dpu_app:daolab-app-dao-vpp.service", "ip:10.30.0.101"])
+E       AssertionError: assert ['vm:daolab-r12-sink'] == ['dpu_app:daolab-app-dao-vpp.service', 'dpu_session:lab', 'ip:10.30.0.101', 'vm:daolab-r12-sink']
+E         
+E         At index 0 diff: 'vm:daolab-r12-sink' != 'dpu_app:daolab-app-dao-vpp.service'
+E         Right contains 3 more items, first extra item: 'dpu_session:lab'
+E         
+E         Full diff: (-: missing in left side, +: extra in left side)
+E           [
+E         -     'dpu_app:daolab-app-dao-vpp.service',
+E         -     'dpu_session:lab',
+E         -     'ip:10.30.0.101',
+E               'vm:daolab-r12-sink',
+E           ]
+
+tests/test_ansible_runner.py:290: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_ansible_runner.py::test_real_verify_clean_and_reconcile_round_trip - AssertionError: assert ['vm:daolab-r12-sink'] == ['dpu_app:daolab-app-dao-vpp.service', 'dpu_session:lab', 'ip:10.30.0.101', 'vm:daolab-r12-sink']
+  
+  At index 0 diff: 'vm:daolab-r12-sink' != 'dpu_app:daolab-app-dao-vpp.service'
+  Right contains 3 more items, first extra item: 'dpu_session:lab'
+  
+  Full diff: (-: missing in left side, +: extra in left side)
+    [
+  -     'dpu_app:daolab-app-dao-vpp.service',
+  -     'dpu_session:lab',
+  -     'ip:10.30.0.101',
+        'vm:daolab-r12-sink',
+    ]
+============================== 1 failed in 4.41s ===============================
+rc=1

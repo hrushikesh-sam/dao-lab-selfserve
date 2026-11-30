@@ -1,0 +1,9 @@
+2026-11-30T17:08:25Z
+HEAD 0b4927ffe59a58167fff6ace080e0c97a6af01c4
+venv .venv; Python 3.12.13
+ansible-playbook [core 2.21.6]
+CAN_BECOME False
+$ python -m pytest -p no:cacheprovider -q -rsf tests/test_ansible_runner.py::test_real_verify_clean_and_reconcile_round_trip
+.                                                                        [100%]
+1 passed in 11.88s
+rc=0

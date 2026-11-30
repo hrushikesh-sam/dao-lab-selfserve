@@ -1,0 +1,13 @@
+2026-11-30T18:16:05Z
+HEAD 0b4927ffe59a58167fff6ace080e0c97a6af01c4
+venv/python/ansible-core: not used (git only)
+command: git diff --cached --check; git worktree add --detach /tmp/xsudo-apply BASE; git apply --check, then --index; git write-tree
+M	tests/test_ansible_runner.py
+A	tests/test_runner_path_fakes.py
+diff --check clean
+tested tree  d6b97dd679a643220c291c4bc47acfdcaff2d66c
+ec2a65a052dea44863a95977948c683af31b74e3819df1aad1ba76750c072858  XPATH-runner-path-fakes.patch
+HEAD is now at 0b4927f Merge pull request #25 from hrushikesh-sam/b110
+applied tree d6b97dd679a643220c291c4bc47acfdcaff2d66c
+TREE MATCH
+apply worktree removed

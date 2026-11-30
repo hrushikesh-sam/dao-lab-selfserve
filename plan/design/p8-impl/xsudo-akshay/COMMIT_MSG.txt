@@ -1,0 +1,67 @@
+Put the fakelab commands first in real-runner tests (X-PATH)
+
+What
+- The `lab` fixture in tests/test_ansible_runner.py links the
+  ansible-playbook that the runner would use into the fakes'
+  directory, and has runner.ansible_playbook_path() return that link.
+- New regression test, tests/test_runner_path_fakes.py. Its two cases
+  are ansible-playbook beside the interpreter, and only on PATH.
+
+Why
+- AnsibleRunner puts the directory of its ansible-playbook first on
+  the run's PATH. If that is a directory like /usr/bin, the real
+  pgrep, systemctl and ping there hide the fakes. daolab-xo exists
+  only as a fake, so verify_clean reports only `vm:`. This is the
+  result reported for
+  test_real_verify_clean_and_reconcile_round_trip.
+- The earlier explanation, that the test needs passwordless sudo, was
+  wrong. `sudo -n true` failing on the reporting machine was
+  correlated, not causal. The test passes at the base with become
+  off. The sudo failure that A-1 fixed gave an empty list, not `vm:`.
+  The three missing items come from tasks without become. So the
+  planned requires_passwordless_sudo marker (X-SUDO) was not built.
+- The cause on the reporting machine is inferred. The mechanism is
+  reproduced here with stub commands.
+
+Files
+- tests/test_ansible_runner.py (lab fixture only, 6 lines added)
+- tests/test_runner_path_fakes.py (new)
+- service/runner.py, CI, pyproject.toml, tests/conftest.py and all
+  existing test expectations are unchanged.
+
+Verified
+- Python 3.12.13. `sudo -n true` fails on this machine, so the
+  harnesses turned become off (CAN_BECOME False) in these runs.
+- Baseline, full suite, ansible-core 2.21.6: 2532 passed, 4 skipped.
+- Red, new test with the old fixture: 2 failed, both with
+  ['vm:daolab-r12-sink'].
+- Green, new file and tests/test_ansible_runner.py: 21 passed.
+- Final, full suite, 2.21.6: 2534 passed, 4 skipped (baseline + 2).
+- Final, test files that mention ansible, 2.20.11: 1515 passed,
+  1 skipped.
+- The 4 full-suite skips are the same before and after: 3 x sshd and
+  1 x playwright not installed. The 2.20.11 skip is one of the sshd
+  ones.
+- tests/dpu was not run on Python 3.10: no DPU script or tests/dpu
+  file changed.
+- Runs with become on were not done here.
+- The patch applied to a fresh worktree at 0b4927f gives the tested
+  tree, d6b97dd679a643220c291c4bc47acfdcaff2d66c.
+
+Interface
+- None. Tests only.
+
+For Rama
+- The output of the read-only check (which ansible-playbook the
+  runner would pick, and whether pgrep, systemctl and ping sit beside
+  it) will be added in the PR if you send it.
+- Other harnesses that use AnsibleRunner or put fakes on PATH were
+  checked by reading. None needs this fix (FINDINGS.md section 8).
+
+Follow-ups
+- None in code.
+
+Patch
+- XPATH-runner-path-fakes.patch, sha256
+  ec2a65a052dea44863a95977948c683af31b74e3819df1aad1ba76750c072858
+- Evidence: branch akshay-p8-gate, plan/design/p8-impl/xsudo-akshay/
