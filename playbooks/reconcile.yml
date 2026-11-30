@@ -5,9 +5,11 @@
 #   1. on each dom0, through Xen Orchestra (B-93): every VM named daolab-r<id>-* -> hard
 #      shutdown + delete (the VM, its VIFs and VDIs; its SR-IOV VF goes back to the PF);
 #   2. on the DPU: the app's runbook cleanup again (apps/<app>/cleanup.yml), then every
-#      daolab-app-* unit stopped (hw_class untouched, plan/01 invariant) and the otel agent's
-#      config removed (it names the reservation and its user; B-112b-1);
-#   3. on the DPU: every session / process of the shared lab login killed.
+#      daolab-app-* unit stopped (hw_class untouched, plan/01 invariant), the otel agent stopped
+#      and disabled (B-112b-2) and its config removed (it names the reservation and its user;
+#      B-112b-1);
+#   3. on the DPU: every session / process of the shared lab login killed. Then the run fails if
+#      the agent could not be stopped or disabled: last, so it never stops the rest (B-112b-2).
 #
 # Every step is idempotent and safe on a clean testbed. Followed by verify_clean.yml.
 # Extra vars: reservation_id, setup (+ what play 0 reads).
@@ -62,7 +64,7 @@
       register: _stop
       changed_when: "'stopped:' in _stop.stdout"
 
-    - name: the otel agent's config, which names the reservation and its user (B-112b-1)
+    - name: the otel agent and its config, which names the reservation and its user
       ansible.builtin.include_role:
         name: otel_agent
         tasks_from: remove
@@ -80,3 +82,10 @@
 
     - name: hugepages back to the baseline
       ansible.builtin.include_tasks: tasks/release_hugepages.yml
+
+    - name: the otel agent was stopped and disabled
+      ansible.builtin.fail:
+        msg: "otel agent: {{ {10: 'stop', 11: 'disable'}[_otel_rc] | default('cleanup') }} failed"
+      when: _otel_rc != 0
+      vars:
+        _otel_rc: "{{ _otel_off.rc | default(1) | int }}"

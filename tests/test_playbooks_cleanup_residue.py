@@ -260,9 +260,9 @@ def test_vpp_and_tls_cleanup_remove_the_exporter_unit(lab, api, dpu, app, arg):
 # ---- reconcile (force-clean): the previous user's name does not stay -----------------------
 
 def test_reconcile_removes_the_otel_config_and_what_the_app_left(lab, api, dpu):
-    """A booking whose cleanup never ran, reconciled twice. Reconcile does not stop the otel
-    agent (it never did: a follow-up), so its unit's enable link stays and boot is not compared
-    on this path; every other class is."""
+    """A booking whose cleanup never ran, reconciled twice. Nothing is ignored here, so boot is
+    not compared (the steady daolab-otel.service unit file is new); every other class is. Boot on
+    this path: test_the_otel_agent_is_stopped_and_disabled."""
     pristine, before = dpu.items(), dpu.collect()
     assert deploy(lab, api, dpu, 12, "alice", "dao-smartnic") == 0, lab.stdout[-3000:]
     assert dpu.names_left(USERS) == 1                    # the otel config names alice
@@ -302,3 +302,121 @@ def test_an_enable_link_left_without_its_unit_file_goes_too(lab, dpu):
     dpu.link.symlink_to(dpu.unit)                        # dangling
     assert cleanup(lab, dpu, 12, "alice", "dao-smartnic") == 0, lab.stdout[-3000:]
     assert not os.path.lexists(dpu.link)
+
+
+# ---- B-112b-2: the otel agent is off, and a failure to turn it off shows ----------------------
+
+OTEL_UNIT = "daolab-otel.service"
+SYSTEMCTL = """#!/bin/sh
+# the fake systemctl, except that one verb answers rc {rc} for the otel agent
+if [ "$1" = "{verb}" ]; then
+  case "$*" in *daolab-otel*) echo "{noise}" >&2; exit {rc};; esac
+fi
+exec "{fakelab}" "$@"
+"""
+
+
+def break_systemctl(lab, verb, rc):
+    """One systemctl verb answers `rc` for the otel agent; everything else is the fake's."""
+    real = lab.bindir / "real"
+    real.mkdir(exist_ok=True)
+    if not (real / "systemctl").exists():
+        (real / "systemctl").symlink_to(lab.bindir / "fakelab")
+        (lab.bindir / "systemctl").unlink()
+    shim = lab.bindir / "systemctl"
+    shim.write_text(SYSTEMCTL.format(verb=verb, rc=rc, noise="zq7noise",
+                                     fakelab=real / "systemctl"))
+    shim.chmod(0o755)
+
+
+@pytest.mark.parametrize("playbook", ["cleanup.yml", "reconcile.yml"])
+def test_the_otel_agent_is_stopped_and_disabled(lab, api, dpu, playbook):
+    """Boot included: with the enable link gone, only the steady unit file is new."""
+    before = dpu.collect(FIRST_BOOKING)
+    assert deploy(lab, api, dpu, 12, "alice", "dao-smartnic") == 0, lab.stdout[-3000:]
+    otel_link = dpu.wants / OTEL_UNIT
+    assert lab.state()["units"][OTEL_UNIT] == "active" and otel_link.is_symlink()
+    for _ in range(2):                                   # twice: harmless
+        assert cleanup(lab, dpu, 12, "alice", "dao-smartnic", playbook=playbook) == 0, \
+            lab.stdout[-3000:]
+        assert lab.state()["units"][OTEL_UNIT] == "inactive"
+        assert not os.path.lexists(otel_link) and not dpu.otel.exists()
+        assert differ(before, dpu.collect(FIRST_BOOKING)) == {}
+
+
+@pytest.mark.parametrize("playbook", ["cleanup.yml", "reconcile.yml"])
+@pytest.mark.parametrize("verb", ["stop", "disable"])
+def test_a_failed_stop_or_disable_shows_after_everything_else_ran(lab, api, dpu, playbook, verb):
+    assert deploy(lab, api, dpu, 12, "alice", "dao-smartnic") == 0, lab.stdout[-3000:]
+    break_systemctl(lab, verb, 1)
+    assert cleanup(lab, dpu, 12, "alice", "dao-smartnic", playbook=playbook) != 0
+    assert f"otel agent: {verb} failed" in lab.stdout
+    assert "zq7noise" not in lab.stdout                  # fixed text only
+    assert dpu.present() == []                           # config, app files: all cleaned
+    assert "dao-smart-nic" not in lab.state().get("procs", [])
+
+
+@pytest.mark.parametrize("playbook", ["cleanup.yml", "reconcile.yml"])
+def test_a_missing_otel_unit_is_fine(lab, dpu, playbook):
+    """The return code systemctl gives for `stop` on a unit that is not loaded."""
+    break_systemctl(lab, "stop", 5)
+    assert cleanup(lab, dpu, 12, "alice", "none", playbook=playbook) == 0, lab.stdout[-3000:]
+    assert not [c for c in lab.calls("systemctl") if c[1:2] == ["disable"]
+                and any("daolab-otel" in a for a in c)]
+
+
+# ---- B-112b-2: stale restore ciphertext (B-110's follow-up) -----------------------------------
+
+def restore_dir(dpu):
+    d = dpu.root / "var" / "lib" / "daolab" / "restore"
+    d.mkdir(parents=True)
+    d.chmod(0o700)
+    return d
+
+
+def test_cleanup_removes_stale_restore_ciphertext_only(lab, dpu):
+    d = restore_dir(dpu)
+    canary = "AGE-SECRET-" + "KEY-1" + "Q" * 58           # S-shaped, built at run time
+    names = ["0" * 32 + ".age", ".hidden.age", "zq7name.age"]
+    for n in names:
+        (d / n).write_text(canary)
+    precious = lab.dir / "precious.age"
+    precious.write_text("keep\n")
+    (d / "link.age").symlink_to(precious)
+    (d / "daolab-restore.py").write_text("script\n")
+    (d / "dir.age").mkdir()
+    (d / "dir.age" / "inner.age").write_text("keep\n")
+    capture = d.parent / "capture"
+    capture.mkdir()
+    (capture / "kept.age").write_text("keep\n")
+    for _ in range(2):
+        assert cleanup(lab, dpu, 12, "alice", "none") == 0, lab.stdout[-3000:]
+        assert sorted(os.listdir(d)) == ["daolab-restore.py", "dir.age"]
+        assert canary not in lab.stdout and "zq7name" not in lab.stdout
+    assert precious.read_text() == "keep\n" and (d / "dir.age" / "inner.age").exists()
+    assert (capture / "kept.age").exists()
+
+
+def test_a_link_planted_at_the_restore_dir_is_not_followed(lab, dpu):
+    other = lab.dir / "other"
+    other.mkdir()
+    (other / "x.age").write_text("keep\n")
+    parent = dpu.root / "var" / "lib" / "daolab"
+    parent.mkdir(parents=True)
+    (parent / "restore").symlink_to(other)
+    assert cleanup(lab, dpu, 12, "alice", "none") == 0, lab.stdout[-3000:]
+    assert (other / "x.age").exists()
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can delete from a read-only directory")
+def test_ciphertext_that_cannot_be_removed_shows_after_everything_else_ran(lab, api, dpu):
+    assert deploy(lab, api, dpu, 12, "alice", "dao-smartnic") == 0, lab.stdout[-3000:]
+    d = restore_dir(dpu)
+    (d / "zq7name.age").write_text("x")
+    d.chmod(0o500)
+    try:
+        assert cleanup(lab, dpu, 12, "alice", "dao-smartnic") != 0
+    finally:
+        d.chmod(0o700)
+    assert "restore ciphertext: removal failed" in lab.stdout and "zq7name" not in lab.stdout
+    assert dpu.present() == []

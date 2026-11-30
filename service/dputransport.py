@@ -19,13 +19,20 @@ key file, another connection type, host key checking off) is refused rather than
 
 Logs carry the rc and the report's fixed status only: never stdin, stdout or stderr. Every
 error is a TransportError whose str() is one fixed code (ERRORS).
+
+B-112b-2: `run_root_text` runs a root script the same way (the same argument, host and
+known_hosts checks, env and sudo -n, plus python's -B) and returns its raw stdout, at most
+MAX_TEXT bytes, for the tripwire checker, whose output is not a restore report. The caller
+parses it. stderr is dropped, and only the rc is logged. `run_root` is unchanged.
 """
 import json
 import logging
 import os
 import re
+import selectors
 import subprocess
 import sys
+import time
 from typing import Callable, Protocol
 
 import yaml
@@ -34,7 +41,9 @@ log = logging.getLogger("daolab.dputransport")
 
 PYTHON = "/usr/bin/python3"
 ERRORS = ("dputransport:bad_args", "dputransport:inventory", "dputransport:known_hosts",
-          "dputransport:timeout", "dputransport:exec", "dputransport:bad_report")
+          "dputransport:timeout", "dputransport:exec", "dputransport:bad_report",
+          "dputransport:too_large")
+MAX_TEXT = 16 * 1024 * 1024           # run_root_text: the most stdout it takes
 TEST_ONLY_FLAGS = ("--test-nonroot",)
 ARG_RE = re.compile(r"[A-Za-z0-9._/=:-]{1,4096}")
 PATH_RE = re.compile(r"/[A-Za-z0-9._/-]{1,4095}")
@@ -61,6 +70,9 @@ class TransportError(Exception):
 class DpuTransport(Protocol):
     def run_root(self, script_path: str, args: list[str], stdin: bytes,
                  timeout: float) -> tuple[int, dict]: ...
+
+    def run_root_text(self, script_path: str, args: list[str], stdin: bytes,
+                      timeout: float) -> tuple[int, bytes]: ...
 
 
 # ---- arguments and the report -------------------------------------------------------------------
@@ -130,6 +142,66 @@ def _run(run: Callable, argv: list[str], stdin: bytes, timeout: float, env) -> t
     log.info("event=dpu_run rc=%s status=%s reason=%s files=%s", p.returncode,
              report["status"], report["reason"], report["files"])
     return p.returncode, report
+
+
+def _pump(p, stdin: bytes, deadline: float) -> bytes:
+    """Write stdin and read stdout at the same time (either can be larger than a pipe holds),
+    until stdout ends. Raises TransportError past MAX_TEXT bytes or the deadline."""
+    out, sent = bytearray(), 0
+    view = memoryview(stdin)
+    with selectors.DefaultSelector() as sel:
+        for pipe, event in ((p.stdin, selectors.EVENT_WRITE), (p.stdout, selectors.EVENT_READ)):
+            os.set_blocking(pipe.fileno(), False)
+            sel.register(pipe, event)
+        while True:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise TransportError("dputransport:timeout")
+            for key, _ in sel.select(left):
+                if key.fileobj is p.stdout:
+                    chunk = os.read(key.fd, 65536)
+                    if not chunk:
+                        return bytes(out)
+                    out += chunk
+                    if len(out) > MAX_TEXT:
+                        raise TransportError("dputransport:too_large")
+                    continue
+                try:
+                    sent += os.write(key.fd, view[sent:sent + 65536])
+                except BlockingIOError:
+                    continue
+                except BrokenPipeError:             # it stopped reading; its answer still counts
+                    sent = len(view)
+                if sent >= len(view):
+                    sel.unregister(p.stdin)
+                    p.stdin.close()
+
+
+def _run_text(argv: list[str], stdin: bytes, timeout: float, env) -> tuple[int, bytes]:
+    deadline = time.monotonic() + timeout
+    try:
+        p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL, env=env, bufsize=0)
+    except OSError:
+        log.warning("event=dpu_run_text rc=none status=exec_failed")
+        raise TransportError("dputransport:exec") from None
+    try:
+        out = _pump(p, stdin, deadline)
+        rc = p.wait(timeout=max(0.0, deadline - time.monotonic()))
+    except subprocess.TimeoutExpired:
+        log.warning("event=dpu_run_text rc=none status=timeout")
+        raise TransportError("dputransport:timeout") from None
+    except TransportError as e:
+        log.warning("event=dpu_run_text rc=none status=%s", e.code.partition(":")[2])
+        raise
+    finally:
+        if p.poll() is None:
+            p.kill()
+            p.wait()
+        for pipe in (p.stdin, p.stdout):
+            pipe.close()
+    log.info("event=dpu_run_text rc=%s", rc)
+    return rc, out
 
 
 # ---- the inventory --------------------------------------------------------------------------------
@@ -252,6 +324,14 @@ class SshTransport:
             raise TransportError("dputransport:known_hosts")
         return _run(self._run, argv, stdin, timeout, _env())
 
+    def run_root_text(self, script_path: str, args: list[str], stdin: bytes,
+                      timeout: float) -> tuple[int, bytes]:
+        argv = self.argv(script_path, args)
+        if not os.path.isfile(self.known_hosts):
+            raise TransportError("dputransport:known_hosts")
+        argv.insert(len(argv) - len(args) - 1, "-B")       # python's, just before the script
+        return _run_text(argv, stdin, timeout, _env())
+
 
 class LocalTransport:
     """For tests: the same script and arguments, run locally with the same stdin. Absolute
@@ -278,3 +358,13 @@ class LocalTransport:
         self.calls.append({"script": script_path, "args": list(args), "argv": argv,
                            "stdin": stdin, "env": env, "timeout": timeout})
         return _run(self._run, argv, stdin, timeout, env)
+
+    def run_root_text(self, script_path: str, args: list[str], stdin: bytes,
+                      timeout: float) -> tuple[int, bytes]:
+        check_args(script_path, args)
+        argv = [self.python, "-I", "-B", self._map(script_path)] \
+            + [self._map(a) for a in args] + self.extra_args
+        env = _env()
+        self.calls.append({"script": script_path, "args": list(args), "argv": argv,
+                           "stdin": stdin, "env": env, "timeout": timeout})
+        return _run_text(argv, stdin, timeout, env)

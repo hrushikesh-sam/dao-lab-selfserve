@@ -65,6 +65,11 @@ SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 DPU_RESTORE_DIR = "/var/lib/daolab/restore"
 RESTORE_SCRIPT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                               "playbooks", "files", "daolab-restore.py")
+# B-112b-2: the tripwire (tripwire_stage.yml stages the checker; the baseline goes over
+# dputransport's stdin, never through Ansible)
+DPU_TRIPWIRE_SCRIPT = "/var/lib/daolab/tripwire/daolab-tripwire.py"
+TRIPWIRE_MODES = ("check", "collect")
+TRIPWIRE_TIMEOUT_SEC = 300
 
 
 class RunnerError(Exception):
@@ -90,8 +95,9 @@ class RunResult:
 #   dpu_hugepages:6         512 MB hugepages still reserved above the board's baseline
 # Phase 8 (§5.7; DDL v4.1 §4.4), only on snapshot-enabled setups:
 #   home:lab                /home/lab is not proven equal to /etc/skel (kept: no saved snapshot)
-#   tripwire:<class>:<n>    B-112: n findings of a tripwire class outside the home
 #   restore_incomplete:<public_id>   B-110: a restore that did not finish
+# ... and on every setup whose DPU's hw_class has a tripwire baseline (B-112b-2):
+#   tripwire:<class>:<n>    n differences from the baseline in a tripwire class, outside the home
 RESIDUE_KINDS = ("vm", "vf", "dpu_session", "dpu_app", "dpu_hugepages", "ip",
                  "home", "tripwire", "restore_incomplete")
 CHECK_FOR_KIND = {"vm": "check_vms", "vf": "check_vfs", "dpu_session": "check_sessions",
@@ -151,6 +157,22 @@ class Runner(Protocol):
               age_sha256: str) -> tuple[RunResult, dict | None]: ...
     def unstage(self, res: Mapping, step: StepSink, *, public_id: str) -> RunResult: ...
     def transport_for(self, res: Mapping): ...
+    # B-112b-2, the tripwire (optional: without it a setup that has a baseline is never clean).
+    # Stages the checker and runs it with `data` (the baseline, or the collect document) as its
+    # stdin; returns (rc, stdout) for service.tripwire to parse. Raises a fixed-code
+    # TripwireError or TransportError when it can't run.
+    def tripwire(self, res: Mapping, step: StepSink, *, mode: str,
+                 data: bytes) -> tuple[int, bytes]: ...
+
+
+def _run_checker(transport, mode: str, data: bytes) -> tuple[int, bytes]:
+    return transport.run_root_text(DPU_TRIPWIRE_SCRIPT, ["--mode", mode], stdin=data,
+                                   timeout=TRIPWIRE_TIMEOUT_SEC)
+
+
+def _check_mode(mode: str) -> None:
+    if mode not in TRIPWIRE_MODES:
+        raise ValueError(f"unknown tripwire mode; expected one of {TRIPWIRE_MODES}")
 
 
 def stage_args_ok(public_id, src, age_sha256) -> bool:
@@ -366,7 +388,10 @@ class MockRunner:
     file and daolab-restore.py into <dpu_root>/var/lib/daolab/restore (0700 dir, 0600 files), as
     the playbook does on the board, so a LocalTransport rooted there runs the real script;
     ``fail_stage = True`` makes it fail. `transport_for` returns `transport` (a test sets it;
-    None means this runner can't reach a DPU)."""
+    None means this runner can't reach a DPU).
+
+    B-112b-2: `tripwire` answers "tripwire:ok"; with both `transport` and `dpu_root` set it runs
+    the checker a test put on the fake DPU instead."""
 
     def __init__(self, step_sec: float = 0.0, fail: frozenset[str] = frozenset(),
                  sleep: Callable[[float], None] = time.sleep,
@@ -596,6 +621,15 @@ class MockRunner:
             raise RunnerError("this runner has no DPU transport")
         return self.transport
 
+    def tripwire(self, res: Mapping, step: StepSink, *, mode: str,
+                 data: bytes) -> tuple[int, bytes]:
+        """B-112b-2: tripwire_stage.yml and the checker without a DPU."""
+        _check_mode(mode)
+        self._sleep(self.step_sec)
+        if self.transport is not None and self.dpu_root is not None:
+            return _run_checker(self.transport, mode, data)
+        return 0, b"tripwire:ok\n"
+
     def verify_clean(self, res: Mapping, step: StepSink) -> RunResult:
         residue = self._residue(res)
         if _field(res, "snapshot_enabled", False):                 # B-109c, enabled setups only
@@ -634,6 +668,7 @@ class AnsibleRunner:
       probe         probe.yml         (verify only)   reconcile   reconcile.yml (B-72)
       verify_clean  verify_clean.yml  (B-70)          orphans     orphans.yml   (B-73)
       capture       snapshot_capture.yml (B-109)      wipe        home_wipe.yml (B-109)
+      tripwire      tripwire_stage.yml (B-112b-2), then the checker over dputransport
 
     Extra vars are the playbook contract (plan/04): the reservation context's scalars plus the
     structured `daolab_*` facts, the API URL + internal secret for the callbacks, and the
@@ -652,7 +687,8 @@ class AnsibleRunner:
     PLAYBOOKS = {"deploy": "deploy.yml", "cleanup": "cleanup.yml", "probe": "probe.yml",
                  "verify_clean": "verify_clean.yml", "reconcile": "reconcile.yml",
                  "orphans": "orphans.yml", "snapshot_capture": "snapshot_capture.yml",
-                 "home_wipe": "home_wipe.yml", "snapshot_stage": "snapshot_stage.yml"}
+                 "home_wipe": "home_wipe.yml", "snapshot_stage": "snapshot_stage.yml",
+                 "tripwire_stage": "tripwire_stage.yml"}
     STEP_PREFIX = "step: "
     _DONE = {"runner_on_ok": "ok", "runner_on_skipped": "skipped",
              "runner_on_failed": "failed", "runner_on_unreachable": "failed"}
@@ -866,6 +902,16 @@ class AnsibleRunner:
         from . import dputransport
         return dputransport.SshTransport.from_inventory(
             os.path.abspath(self.s.inventory), dpu_member(res), self.s.ssh_known_hosts)
+
+    def tripwire(self, res, step, *, mode, data):
+        """B-112b-2: stage the checker again (the user was root), then run it with `data` on its
+        stdin. Nothing but the fixed script path and the mode is an argument or extra var."""
+        from . import tripwire
+        _check_mode(mode)
+        transport = self.transport_for(res)          # a bad inventory stops before the staging
+        if not self._play("tripwire_stage", "tripwire_stage", res, step)[0].ok:
+            raise tripwire.TripwireError("stage_failed")
+        return _run_checker(transport, mode, data)
 
     def verify_clean(self, res, step):
         # B-109c: the home check only for a snapshot-enabled setup; otherwise today's extra vars

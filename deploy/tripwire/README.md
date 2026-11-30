@@ -1,4 +1,4 @@
-# Tripwire: checking the board after every cleanup (B-112a)
+# Tripwire: checking the board after every cleanup (B-112a, B-112b-2)
 
 After a booking is cleaned up, the tripwire looks at the rest of the board, outside `/home/lab`, for
 anything the user may have left behind that could affect the next user: an extra sudo rule, an SSH key,
@@ -7,11 +7,56 @@ of fingerprints of a known-good board) and reports only **"class X: N difference
 what or where.
 
 - The checker: `playbooks/files/daolab-tripwire.py` (runs on the DPU; Python 3.10 standard library only).
-- The controller side: `service/tripwire.py`: `load_baseline`, `parse_output`, `build_baseline`.
+- The controller side: `service/tripwire.py`: reads, checks and replaces baselines, and parses the
+  checker's answer.
+- Getting it onto the board: `playbooks/tripwire_stage.yml` copies the checker, and
+  `service/dputransport.py` (`run_root_text`) runs it.
+- When it runs and what follows: `service/engine.py` (`_verify`).
 - A synthetic baseline for tests: `deploy/tripwire/synthetic-test.json` (hw_class `test`).
 
-Wiring it into the runner/engine (the `tripwire` residue kind, quarantine, the two-admin accept and
-re-baseline flow) is B-112b. Nothing calls the tripwire yet.
+## When it runs, and what a finding does (B-112b-2)
+
+The engine runs the check after **every `verify_clean`**, in cleanup and reconcile (force-clean) jobs,
+on any setup whose DPU's recorded `hw_class` has a baseline in `DAOLAB_TRIPWIRE_DIR` (default
+`./deploy/tripwire`). It is skipped when verify_clean itself could not run: that is not clean already.
+
+| Situation | Result |
+|---|---|
+| No baseline for the `hw_class` | skipped and counted (`event=tripwire_skipped`, `TickResult.tripwire_skipped`). Everything else is as it was before the tripwire |
+| `tripwire:ok` | clean |
+| Findings | residue `tripwire:<class>:<count>`: the usual reconcile attempts, then quarantine. A later clean run frees the setup |
+| No result: an unusable baseline, or a staging, transport or output error | **not clean**: `tripwire: could not verify (<fixed code>)`, then quarantine |
+
+Each run first stages the checker again: whatever is at `/var/lib/daolab/tripwire` is removed, the
+directory is made again (0700), the checker is copied (0600), and its sha256 is compared with the
+controller's file. The checker then runs as `sudo -n /usr/bin/python3 -I -B <script> --mode check` over
+plain ssh with strict host key checking, and **the baseline is its stdin**. The baseline never goes
+through Ansible and is never a file on the DPU. At most 16 MiB of output is read, and the run stops
+after 300 s. Only `tripwire:<class>:<count>`, `tripwire:ok` and fixed codes reach logs, the DB or job
+steps.
+
+### Accepting a finding, or replacing the baseline
+
+Both need two different admins: one requests it (`POST /admin/approvals` with `tripwire_accept` or
+`tripwire_rebaseline`, `target_ref` = the `hw_class`), another approves it. **Approval alone frees
+nothing.** The engine executes it in a run, so force-clean the setup after the approval.
+
+- **Which finding:** the newest one recorded for that `hw_class` **before the request**. The job's audit
+  row holds its items, the `hw_class` and the baseline version.
+- **Used once:** by the first check for that `hw_class` after the approval that gave a result while
+  verify_clean was clean, **whether or not it matches**. If it does not match, it has no effect and the
+  admins ask again. If it stayed open, it would block new requests for that `hw_class`.
+- **The same reservation and baseline version only.** Only counts are stored, never what was found, so
+  otherwise an accept for one booking could hide another user's leftover with the same class and count.
+- **`tripwire_accept`** ignores the items with exactly the same class and count, in that run only. Any
+  other item still quarantines. If the difference stays on the board, the next cleanup reports it again.
+- **`tripwire_rebaseline`** (synthetic only) needs every item to match. It collects the board again with
+  the baseline's own ignore globs and requires the collect to differ from version N by exactly those
+  counts. It keeps N as `synthetic-<hw_class>.v<N>.json`, puts N+1 in its place (temp file +
+  `os.replace`), then checks the board against N+1. If the write fails, nothing is used up.
+- **Audit:** `tripwire_accept` / `tripwire_rebaseline` rows hold the class, count and baseline version
+  only (for a re-baseline, the new version), one row per class. One row with no class and count 0 means
+  it was used up with no effect.
 
 ## Detection only
 
@@ -27,8 +72,10 @@ class only *partly* cover tampering with the checker itself. Firmware, the BMC a
 are out of scope.
 
 The authoritative baseline lives **on the controller**, never on the DPU (Q-BASELINE). A copy on the DPU
-could have been edited by the user. B-112b streams the exact baseline bytes to the checker and records
-the file's sha256 (from `load_baseline`) in the audit trail.
+could have been edited by the user. The engine reads the file once, checks those bytes and streams the
+same bytes to the checker. The audit trail holds the baseline **version**, not the file's sha256 (design
+v1.1 §3: class, count and version only), so a file edited without a new version number leaves no trace
+there. Always raise the version.
 
 ## Running the checker
 
@@ -37,9 +84,9 @@ daolab-tripwire.py --mode check|collect [--root DIR] [--proc DIR] [--input-fd N]
 ```
 
 It reads **one JSON document**, from stdin or, with `--input-fd N`, from that file descriptor. The second
-form is for when the script itself arrives on stdin (`python3 -I -B -c <bootstrap>`); B-112b chooses the
-transport. `--root` (default `/`) and `--proc` (default `/proc`) exist so tests can run it on a fake board.
-B-112b should run it as `python3 -I -B`: isolated mode ignores `PYTHON*` variables and the user site, and
+form is for when the script itself arrives on stdin (`python3 -I -B -c <bootstrap>`); the engine stages
+the script and uses stdin. `--root` (default `/`) and `--proc` (default `/proc`) exist so tests can run it on a fake board.
+The engine runs it as `python3 -I -B`: isolated mode ignores `PYTHON*` variables and the user site, and
 `-B` writes no bytecode.
 
 | Mode | Input | Output (exit 0) |
@@ -120,6 +167,17 @@ tamper guard. Since B-112b-1 the ml-tvm cleanup removes it, so it is absent betw
 
 ## Baselines: synthetic and production
 
+The format has no field for the kind, so **the file name decides** it, in `DAOLAB_TRIPWIRE_DIR`:
+
+| File | Kind |
+|---|---|
+| `<hw_class>.json` | production. It wins when both exist, and is never re-baselined |
+| `synthetic-<hw_class>.json` | synthetic |
+| `synthetic-<hw_class>.v<N>.json` | an old synthetic version kept by a re-baseline; never read |
+
+With the default directory, a re-baseline writes into the checkout. Outside development, use a directory
+elsewhere that the engine can write.
+
 - **Synthetic** baselines (`deploy/tripwire/synthetic-<hw_class>.json`) are built from the tests' fake
   board and exist for tests only. They contain no real board's contents.
 - **Production** baselines (`/etc/daolab/tripwire/` on the controller, Q-BASELINE) are **OPEN: Rama
@@ -152,8 +210,14 @@ in their records (`sched`, `boot`, `kmod`, `mount`, `proc`) must match exactly.
   does a second process with an exe and uid already in the baseline.
 - Fingerprints of guessable records (e.g. a passwd line) can be confirmed by someone holding the baseline
   or the collect output. Keep collect output out of job logs.
-- A root user can make the checker slow (millions of files in `/tmp`). B-112b's timeout then means "could
-  not verify", which is not clean.
+- A root user can make the checker slow (millions of files in `/tmp`). The 300 s timeout then means
+  "could not verify", which is not clean.
+- A process that survives cleanup can change the staged checker between its sha256 check and the run.
+- A count is not an identity: in the same reservation, a different leftover with the same class and count
+  matches an accept or a re-baseline.
+- If the engine dies between writing N+1 and the database commit, N+1 stays with no audit row. The
+  approval is then used up, with no effect, by the next check that gave a result while verify_clean was
+  clean.
 
 ## Not covered (for Rama: production baselines)
 
@@ -168,5 +232,8 @@ These can affect the next user but are in no class:
 
 - `tests/dpu/test_tripwire.py`: the checker on a fake board under `tmp_path` (stdlib + pytest, no
   conftest). Run it on the DPU's Python too: `python3.10 -m pytest tests/dpu/test_tripwire.py --confcutdir=tests/dpu`.
+- `tests/test_engine_tripwire.py`: the engine (quarantine, accept, re-baseline) and the runner's side.
+- `tests/test_playbooks_tripwire.py`: the staging, the raw transport, and the real checker through both
+  on a fake board.
 - `tests/test_tripwire.py`: `service/tripwire.py`, plus a cross-check that the checker refuses every
   baseline the loader refuses.

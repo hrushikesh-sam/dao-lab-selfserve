@@ -1,0 +1,98 @@
+# playbooks/tripwire_stage.yml — B-112b-2: put the tripwire checker on the DPU (design v1.1 §3;
+# task list Q-BASELINE).
+#
+#   play 0   localhost  resolve the setup
+#   play 1   the DPU    remove whatever is at /var/lib/daolab/tripwire (the user was root: a
+#                       planted link goes, its target stays), make it again (0700), copy
+#                       daolab-tripwire.py into it (0600) and compare its sha256 with the
+#                       controller's file
+#
+# The engine runs this before every check, then runs the checker over ssh with the baseline on its
+# stdin (service/dputransport.py run_root_text). The baseline never comes here and is never a file
+# on the DPU: the authoritative copy is the controller's. No tripwire class looks at
+# /var/lib/daolab, so the staged checker is not a finding.
+#
+# Extra vars: reservation_id, setup + what play 0 reads (tasks/resolve.yml).
+# For tests only: daolab_dpu_root (a prefix for /var/lib/daolab).
+#
+# The tasks are no_log and every failure message is a fixed "tripwire stage: ..." text. No task is
+# named "step: ...": the engine records the one job step, check_tripwire.
+- name: resolve the setup
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: resolve
+      ansible.builtin.import_tasks: tasks/resolve.yml
+
+- name: stage the tripwire checker on the DPU
+  hosts: r_dpu
+  gather_facts: false
+  vars:
+    _dpu_root: "{{ daolab_dpu_root | default('') }}"
+    _tripdir: "{{ _dpu_root }}/var/lib/daolab/tripwire"
+    _checker: "{{ playbook_dir }}/files/daolab-tripwire.py"
+  tasks:
+    - name: the prefix has its strict shape (before any use)
+      ansible.builtin.assert:
+        that:
+          - _dpu_root == '' or _dpu_root is match('^/[A-Za-z0-9._/-]+$')
+          - "'..' not in _dpu_root"
+        fail_msg: "tripwire stage: bad input"
+        quiet: true
+
+    - name: stage
+      block:
+        - name: remove what is there
+          become: true
+          ansible.builtin.file:
+            path: "{{ _tripdir }}"
+            state: absent
+          no_log: true
+
+        - name: the checker's dir, root-only
+          become: true
+          ansible.builtin.file:
+            path: "{{ _tripdir }}"
+            state: directory
+            mode: "0700"
+          no_log: true
+
+        - name: the checker, root-only
+          become: true
+          ansible.builtin.copy:
+            src: "{{ _checker }}"
+            dest: "{{ _tripdir }}/daolab-tripwire.py"
+            mode: "0600"
+          no_log: true
+
+        - name: the staged checker's sha256
+          become: true
+          ansible.builtin.stat:
+            path: "{{ _tripdir }}/daolab-tripwire.py"
+            checksum_algorithm: sha256
+            get_checksum: true
+          register: _staged
+          no_log: true
+
+        - name: the controller's checker's sha256
+          delegate_to: localhost
+          become: false
+          ansible.builtin.stat:
+            path: "{{ _checker }}"
+            checksum_algorithm: sha256
+            get_checksum: true
+          register: _source
+          no_log: true
+
+        - name: they are the same file
+          ansible.builtin.assert:
+            that:
+              - _staged.stat.isreg
+              - _staged.stat.checksum == _source.stat.checksum
+            fail_msg: "tripwire stage: sha256 mismatch"
+            quiet: true
+
+      rescue:
+        - name: the staging failed
+          ansible.builtin.fail:
+            msg: "tripwire stage: failed"

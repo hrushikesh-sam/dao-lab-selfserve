@@ -3,11 +3,16 @@
 The authoritative baseline lives on the controller: the DPU's copy is not trusted, because the
 user was root during the slot. This module loads and verifies a baseline, parses the checker's
 output (playbooks/files/daolab-tripwire.py) and builds synthetic baselines from its collect mode.
-Nothing calls it yet; B-112b wires it into the runner/engine.
+The engine calls it after every verify_clean (B-112b-2).
 
+  read_baseline(dir, hw_class) -> Baseline | None the hw_class's baseline in settings.tripwire_dir,
+                                                  with the exact bytes the checker is sent
+  write_next(baseline, doc)                       replace a SYNTHETIC baseline by the next version,
+                                                  keeping the old one
   load_baseline(path, hw_class) -> (doc, sha256)  the closed daolab-tripwire/1 format; the sha256
-                                                  is of the exact file bytes (B-112b records it in
-                                                  the audit trail and streams those bytes)
+                                                  is of the exact file bytes
+  check_items(rc, stdout) -> [residue items]      a check run's answer (parse_output + its rc)
+  collect_text(rc, stdout) -> str                 a collect run's answer, for build_baseline
   parse_output(text) -> [residue items]           "tripwire:<class>:<count>", [] for "tripwire:ok"
   build_baseline(collect_json, hw_class, version, ignore) -> doc
 
@@ -18,11 +23,16 @@ tests check that both refuse the same baselines).
 """
 import hashlib
 import json
+import os
 import re
+import stat
+import tempfile
+from dataclasses import dataclass
 
 from .catalog import KEBAB
 
 FORMAT = "daolab-tripwire/1"
+COLLECT_FORMAT = "daolab-tripwire-collect/1"
 CLASSES = ("identity", "sudo", "ssh", "sched", "boot", "bin", "kmod", "mount", "proc", "tmp",
            "daolab")
 CHECKER_ERRORS = ("bad_input", "bad_baseline", "internal")
@@ -41,7 +51,9 @@ class TripwireError(Exception):
     """A refused baseline or checker output. `code` is one of:
     loader/builder: unreadable, bad_format, unknown_key, missing_key, bad_class, bad_version,
                     bad_hw_class, hw_class_mismatch, bad_hex, duplicate, bad_glob;
-    parser:         bad_output, or the checker's own bad_input, bad_baseline, internal."""
+    parser:         bad_output, or the checker's own bad_input, bad_baseline, internal;
+    write_next:     production, changed, version_kept, bad_version, write_failed (or a loader code);
+    the runner:     stage_failed."""
 
     def __init__(self, code: str):
         super().__init__(code)
@@ -154,8 +166,8 @@ def _baseline_code(doc, hw_class: str) -> str | None:
     return _classes_code(doc["classes"], ENTRY_KEYS)
 
 
-def load_baseline(path: str, hw_class: str) -> tuple[dict, str]:
-    """The baseline at `path` for `hw_class`, and the sha256 hex of the file's exact bytes."""
+def _load(path: str, hw_class: str) -> tuple[dict, bytes]:
+    """The baseline at `path` for `hw_class`, and the exact bytes that were checked."""
     if not _hw_class_ok(hw_class):
         raise TripwireError("bad_hw_class")
     data = None
@@ -172,7 +184,166 @@ def load_baseline(path: str, hw_class: str) -> tuple[dict, str]:
     code = _baseline_code(doc, hw_class)
     if code:
         raise TripwireError(code)
+    return doc, data
+
+
+def load_baseline(path: str, hw_class: str) -> tuple[dict, str]:
+    """The baseline at `path` for `hw_class`, and the sha256 hex of the file's exact bytes."""
+    doc, data = _load(path, hw_class)
     return doc, hashlib.sha256(data).hexdigest()
+
+
+@dataclass(frozen=True)
+class Baseline:
+    """One baseline as read once: `data` is what was checked and what the checker is sent."""
+    path: str
+    kind: str                         # "production" | "synthetic"
+    doc: dict
+    data: bytes
+
+    @property
+    def version(self) -> int:
+        return self.doc["version"]
+
+    @property
+    def hw_class(self) -> str:
+        return self.doc["hw_class"]
+
+    @property
+    def sha256(self) -> str:
+        return hashlib.sha256(self.data).hexdigest()
+
+
+def _production_path(directory: str, hw_class: str) -> str:
+    return os.path.join(directory, f"{hw_class}.json")
+
+
+def _synthetic_path(directory: str, hw_class: str) -> str:
+    return os.path.join(directory, f"synthetic-{hw_class}.json")
+
+
+def _exists(path: str) -> bool:
+    """Only a path that is certainly absent is absent: one that can't be looked at (or is a
+    dangling link) must not read as "no baseline", which would skip the check."""
+    denied = False
+    try:
+        os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError:
+        denied = True
+    if denied:
+        raise TripwireError("unreadable")
+    return True
+
+
+def read_baseline(directory: str, hw_class: str | None) -> Baseline | None:
+    """The hw_class's baseline, or None when there is none. The file name says which kind it is
+    (the format has no such field): <hw_class>.json is production, synthetic-<hw_class>.json is
+    synthetic, and production wins. A baseline that is there but can't be used is a
+    TripwireError, never None. A class that is not kebab-case can't name a file: None."""
+    if not _hw_class_ok(hw_class):
+        return None
+    for kind, path in (("production", _production_path(directory, hw_class)),
+                       ("synthetic", _synthetic_path(directory, hw_class))):
+        if _exists(path):
+            doc, data = _load(path, hw_class)
+            return Baseline(path, kind, doc, data)
+    return None
+
+
+def ignore_of(doc: dict) -> dict:
+    return {cls: list(doc["classes"][cls]["ignore"]) for cls in CLASSES}
+
+
+def collect_input(doc: dict) -> bytes:
+    """The collect run's input: the baseline's own ignore globs (build_baseline needs the same)."""
+    return json.dumps({"format": COLLECT_FORMAT, "ignore": ignore_of(doc)}).encode("ascii")
+
+
+def diff_items(old: dict, new: dict) -> list[str]:
+    """What the checker would report for a board that looks like `new`, checked against `old`."""
+    counts = ((cls, len(set(old["classes"][cls]["fingerprints"])
+                        ^ set(new["classes"][cls]["fingerprints"]))) for cls in CLASSES)
+    return [f"tripwire:{cls}:{n}" for cls, n in counts if n]
+
+
+def _temp_copy(directory: str, data: bytes, mode: int) -> str:
+    """`data` in a new file in `directory`, on disk (fsync), ready to be linked or renamed."""
+    fd, tmp = tempfile.mkstemp(prefix=".daolab-tripwire-", suffix=".tmp", dir=directory)
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+            fh.flush()
+            os.fchmod(fh.fileno(), mode)
+            os.fsync(fh.fileno())
+    except BaseException:
+        os.unlink(tmp)
+        raise
+    return tmp
+
+
+def _keep(base: Baseline, directory: str, mode: int) -> None:
+    """Version N under its own name. os.link never replaces a file; one that is already there
+    (an earlier write that failed after this step) must hold the same bytes."""
+    kept = os.path.join(directory, f"synthetic-{base.hw_class}.v{base.version}.json")
+    tmp = _temp_copy(directory, base.data, mode)
+    try:
+        os.link(tmp, kept)
+        return
+    except FileExistsError:
+        pass
+    finally:
+        os.unlink(tmp)
+    with open(kept, "rb") as fh:
+        same = fh.read(MAX_BYTES + 1) == base.data
+    if not same:
+        raise TripwireError("version_kept")
+
+
+def _write_next(base: Baseline, data: bytes) -> None:
+    directory = os.path.dirname(base.path)
+    with open(base.path, "rb") as fh:
+        current = fh.read(MAX_BYTES + 1)
+        mode = stat.S_IMODE(os.fstat(fh.fileno()).st_mode)
+    if current != base.data:
+        raise TripwireError("changed")
+    _keep(base, directory, mode)
+    tmp = _temp_copy(directory, data, mode)
+    try:
+        os.replace(tmp, base.path)
+    except BaseException:
+        os.unlink(tmp)
+        raise
+    fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def write_next(base: Baseline, doc: dict) -> None:
+    """Replace the synthetic baseline `base` by `doc`, its next version: version N is kept as
+    synthetic-<hw_class>.v<N>.json, then N+1 takes its place with os.replace. Refused for a
+    production baseline, and when the file is no longer the one that was read."""
+    if base.kind != "synthetic" or \
+            _exists(_production_path(os.path.dirname(base.path), base.hw_class)):
+        raise TripwireError("production")
+    code = _baseline_code(doc, base.hw_class)
+    if code is None and doc["version"] != base.version + 1:
+        code = "bad_version"
+    if code:
+        raise TripwireError(code)
+    data = (json.dumps(doc, indent=2) + "\n").encode("ascii")
+    if len(data) > MAX_BYTES:                       # neither the loader nor the checker reads it
+        raise TripwireError("bad_format")
+    failed = False
+    try:
+        _write_next(base, data)
+    except OSError:
+        failed = True
+    if failed:                                      # outside the handler: no path is chained
+        raise TripwireError("write_failed")
 
 
 def parse_output(text: str) -> list[str]:
@@ -197,6 +368,29 @@ def parse_output(text: str) -> list[str]:
         last = CLASSES.index(parts[1])
         items.append(line)
     return items
+
+
+def _answer(rc: int, stdout: bytes) -> str:
+    text = None
+    if isinstance(stdout, bytes) and len(stdout) <= MAX_BYTES and stdout.isascii():
+        text = stdout.decode("ascii")
+    if text is None:
+        raise TripwireError("bad_output")
+    if text.startswith("tripwire:error:"):
+        parse_output(text)                          # raises the checker's own code
+    if rc != 0:
+        raise TripwireError("bad_output")
+    return text
+
+
+def check_items(rc: int, stdout: bytes) -> list[str]:
+    """A check run's residue items. Only rc 0 with exactly the contract's output is a result."""
+    return parse_output(_answer(rc, stdout))
+
+
+def collect_text(rc: int, stdout: bytes) -> str:
+    """A collect run's line for build_baseline, which checks its contents."""
+    return _answer(rc, stdout)
 
 
 def build_baseline(collect_json: str | bytes, hw_class: str, version: int,
