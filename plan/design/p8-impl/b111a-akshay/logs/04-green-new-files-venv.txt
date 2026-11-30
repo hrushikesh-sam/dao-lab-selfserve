@@ -1,0 +1,12 @@
+date: 2026-11-30T17:47:45Z
+workdir: /home/akshay/b111a
+HEAD: 0b4927ffe59a58167fff6ace080e0c97a6af01c4
+venv: /home/akshay/b111a/.venv
+python: Python 3.12.13
+ansible-core: ansible-playbook [core 2.21.6]
+command: python -m pytest tests/dpu/test_profile.py tests/test_playbooks_profile.py -q -p no:cacheprovider -rsf --tb=short
+----
+........................................................................ [ 58%]
+....................................................                     [100%]
+124 passed in 78.03s (0:01:18)
+---- exit: 0

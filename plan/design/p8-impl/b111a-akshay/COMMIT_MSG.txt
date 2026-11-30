@@ -1,0 +1,139 @@
+Record the board's device profile and add its replay (B-111a)
+
+What
+- playbooks/files/daolab-profile.py (Python 3.10 stdlib, runs no
+  command), two explicit modes:
+  - capture (read-only): for each named one-address role that is not
+    unsafe, its bdf, live vendor:device, driver ("" = none) and
+    sriov_numvfs, plus nr_hugepages per size, as the closed schema
+    daolab-profile/1. cpt_vfs is a list, not a role, and is left out.
+  - replay: refuses anything but exactly the schema (unknown or
+    duplicate keys, wrong types); another use case -> skipped; a
+    recorded vfio-pci with no hugepages recorded -> refused, nothing
+    written. Then: remove the old marker, hugepages, drivers, read
+    everything back, and write the marker (sha256 of the canonical
+    profile) last. Any mismatch -> partial and no marker.
+- Unsafe devices are never touched and are counted. The check uses the
+  LIVE id and driver, plus the role name. The lists are built into the
+  script; the inventory can only add to them.
+- The profile is untrusted (the user was root on the board): its
+  address must equal the inventory's, its id the live one, and its
+  driver must be allowed for that role (driver_override skips the
+  kernel's id match). cpt_pf is recorded and never rebound. VF counts
+  are never replayed.
+- Binds go through sysfs (unbind, driver_override, drivers_probe), as
+  the VPP runbooks do: the board's dpdk-devbind.py rejects the ML
+  device. First the target driver must be registered and no process
+  may hold the device's VFIO group; a holder is never killed.
+- Only roles the use case takes at deploy are replayed (Q-REPLAY, new
+  inventory key replay_roles), because only its own cleanup gives them
+  back. The other safe roles are skipped.
+- Of the hugepages only the 512 MB pool is written, from the resting
+  count (2) to 24, never clamped. Cleanup resets no other size, so the
+  other recorded sizes must already match. A hugepage problem stops
+  the binds.
+- playbooks/tasks/profile_capture.yml: the include moved into
+  snapshot_capture.yml's block, after the fetch and before the report
+  is written (it used to run after it). When enabled and saved, the
+  report gains one last key, profile. If it can't be recorded, it is
+  null and the save is kept.
+- playbooks/profile_replay.yml: needs allow_destructive_changes; the
+  profile is copied as a file (never templated) into a root-only dir
+  and always removed; the one-line report (counts and fixed codes) is
+  written before the play fails on refused or partial. Nothing calls
+  it yet.
+- Inventory: roles rpm_pf_a, rpm_pf_b and pem, unsafe_roles,
+  unsafe_ids, unsafe_drivers and replay_roles. No existing value
+  changed.
+
+Why
+- Design v1.1 section 6, restore step 4; R-4 and R-6; Rama, 23 Nov:
+  bind the recorded BDF to the recorded driver and verify by readback,
+  never invent hugepage counts, fail closed when they are missing.
+
+Files
+- inventory/host_vars/dpu-01.yml
+- playbooks/files/daolab-profile.py (new)
+- playbooks/profile_replay.yml (new)
+- playbooks/snapshot_capture.yml
+- playbooks/tasks/profile_capture.yml (new)
+- tests/dpu/test_profile.py (new)
+- tests/test_playbooks_profile.py (new)
+
+Verified
+- On a fake sysfs with a fake kernel only. Nothing ran on the board.
+- Baseline at BASE (ansible-core 2.21.6): 2532 passed, 4 skipped.
+- Red: 121 failed, 1 passed (the guard that nothing turns the flag on
+  already holds at BASE). A second red for a wrong error code: 1
+  failed, 2 passed; then fixed. Green: 124 passed.
+- Final A, full suite, ansible-core 2.21.6: 2656 passed, 4 skipped
+  (the baseline + 124; the same 4 skips).
+- Final B, ansible-core 2.20.11, the test files that mention ansible +
+  the new ones: 1637 passed, 1 skipped.
+- The logs of A and B end with pytest's summary and exit 0, but the
+  background tasks that started them were both reported as -1. Cause
+  unknown; not re-run.
+- Final C, Python 3.10.12, tests/dpu: 451 passed.
+- Parity: with the flag missing or false, the capture report keeps its
+  five keys. No existing test file was changed.
+- Canary: a fake S and a fake nonce planted in a profile and in sysfs
+  were absent from the script's and the playbooks' output and reports.
+  For the replay they were also absent from its extra vars, the
+  fake-command log and what was left on the fake DPU. Job dirs, the
+  DB and caplog are not on these paths: B-111a changes no
+  controller code (B-111b covers them).
+- The patch applied to a fresh worktree at BASE gives the same tree;
+  git diff --cached --check is clean.
+- Evidence: branch akshay-p8-gate, plan/design/p8-impl/b111a-akshay/
+
+Interface
+- Capture: daolab_profile_enabled (default off). Report keys when
+  enabled and saved: status, reason, raw_bytes, age_bytes, age_sha256,
+  profile (daolab-profile/1 or null). Otherwise the same five as today.
+- Replay: profile_replay.yml with daolab_profile_file, the controller
+  path of the profile JSON: pass it through _play(files=...), never as
+  an extra var. Report keys: status, reason, bound, unsafe, skipped,
+  mismatch. Status: applied, skipped, refused (no device, hugepage or
+  marker change) or partial. Only applied and skipped succeed.
+- Marker: /run/daolab/profile-applied.
+
+For Rama
+- General Linux behaviour, NOT measured on this board: unbinding a
+  device from vfio-pci can block while a process holds it, and
+  unbinding a network driver removes its interface. The holder check
+  covers VFIO groups only, not an interface in use, and a holder can
+  appear between the check and the unbind. Normally the deploy has
+  already set the same driver, so no rebind is needed. If an unbind
+  works but the new bind fails, the device stays changed and the
+  result is partial (no automatic rollback). Real binds are B-114's
+  board run.
+- Please confirm replay_roles (vpp: rpm_pf_b, smartnic: rpm_pf_a,
+  ml-tvm: ml), the drivers allowed per role (RPM PFs: rvu_nicpf or
+  vfio-pci; ml: none or vfio-pci) and the limit of 24. 24 is the most
+  the repo documents (one 512 MB page per CPU), not a measured limit.
+- "None recorded" means every recorded count is 0 or absent. The
+  resting pages normally make it non-zero, so this rule rarely fires,
+  and it does not prove that enough pages are FREE.
+
+Follow-ups
+- B-111b: every non-applied replay result -> restore_incomplete +
+  quarantine: refused, partial, a failed run or no report (the home
+  has been restored by then). To confirm there: `skipped` (another use
+  case, nothing written) is also "not applied", but Q-REPLAY expects
+  it as a normal outcome.
+- B-111b: replay must finish before the restore job is marked
+  succeeded, not at the current hook (engine.py:724), which runs after
+  that.
+- B-111b: update snapshots.check_report in the same change that turns
+  daolab_profile_enabled on. Until then it accepts exactly five keys,
+  so turning the flag on alone makes every saved capture a bad_report
+  (the home is kept and the setup quarantined).
+- B-111b: validate the profile fully before it goes into hdr.json (the
+  capture playbook checks only its top-level keys and schema name),
+  and skip replay when it is null.
+- Nothing removes the marker at cleanup: its presence alone must not
+  be taken as proof for the current booking.
+
+Patch
+- B111a-profile.patch
+  sha256 cab6977566646473b524b0123a4e4b8302b77dddfa07dde52d8855804f509b40

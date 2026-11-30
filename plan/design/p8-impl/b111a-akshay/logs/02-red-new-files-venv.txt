@@ -1,0 +1,1922 @@
+date: 2026-11-30T17:45:39Z
+workdir: /home/akshay/b111a
+HEAD: 0b4927ffe59a58167fff6ace080e0c97a6af01c4
+venv: /home/akshay/b111a/.venv
+python: Python 3.12.13
+ansible-core: ansible-playbook [core 2.21.6]
+command: python -m pytest tests/dpu/test_profile.py tests/test_playbooks_profile.py -q -p no:cacheprovider -rsf --tb=short
+----
+FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF [ 59%]
+FFFFFFFFFFFFFFFFFFFFFF.FFFFFFFFFFFFFFFFFFFFFFFFFFF                       [100%]
+=================================== FAILURES ===================================
+____________ test_script_is_python_3_10_stdlib_only_and_executable _____________
+tests/dpu/test_profile.py:240: in test_script_is_python_3_10_stdlib_only_and_executable
+    src = _source()
+          ^^^^^^^^^
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+__________________ test_reason_codes_and_builtin_unsafe_lists __________________
+tests/dpu/test_profile.py:255: in test_reason_codes_and_builtin_unsafe_lists
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_________________________ test_capture_output_is_exact _________________________
+tests/dpu/test_profile.py:266: in test_capture_output_is_exact
+    rc, doc = board.capture()
+              ^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:171: in capture
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_________________________ test_capture_writes_nothing __________________________
+tests/dpu/test_profile.py:282: in test_capture_writes_nothing
+    assert board.capture()[0] == 0
+           ^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:171: in capture
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+______________ test_capture_accepts_a_use_case_without_a_hw_class ______________
+tests/dpu/test_profile.py:288: in test_capture_accepts_a_use_case_without_a_hw_class
+    rc, doc = board.capture(usecase="ml-tvm", hw_class="")
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:171: in capture
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+__________ test_capture_leaves_out_a_role_whose_live_device_is_unsafe __________
+tests/dpu/test_profile.py:295: in test_capture_leaves_out_a_role_whose_live_device_is_unsafe
+    rc, doc = board.capture(roles=roles)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:171: in capture
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+___________________ test_capture_honours_extra_unsafe_lists ____________________
+tests/dpu/test_profile.py:303: in test_capture_honours_extra_unsafe_lists
+    rc, doc = board.capture(argv=argv)
+              ^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:171: in capture
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+___________________ test_capture_leaves_out_an_absent_device ___________________
+tests/dpu/test_profile.py:308: in test_capture_leaves_out_an_absent_device
+    rc, doc = board.capture(roles={"ml": "0000:00:11.0", "rpm_pf_a": RPM_A})
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:171: in capture
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+___________________ test_capture_refuses_what_it_cannot_read ___________________
+tests/dpu/test_profile.py:314: in test_capture_refuses_what_it_cannot_read
+    assert board.capture() == (1, {"status": "refused", "reason": "read_failed"})
+           ^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:171: in capture
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+________________________ test_capture_bad_args[extra0] _________________________
+tests/dpu/test_profile.py:321: in test_capture_bad_args
+    assert board.capture(argv=board.capture_args() + extra) == (
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:171: in capture
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+________________________ test_capture_bad_args[extra1] _________________________
+tests/dpu/test_profile.py:321: in test_capture_bad_args
+    assert board.capture(argv=board.capture_args() + extra) == (
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:171: in capture
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+________________________ test_capture_bad_args[extra2] _________________________
+tests/dpu/test_profile.py:321: in test_capture_bad_args
+    assert board.capture(argv=board.capture_args() + extra) == (
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:171: in capture
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+________________________ test_capture_bad_args[extra3] _________________________
+tests/dpu/test_profile.py:321: in test_capture_bad_args
+    assert board.capture(argv=board.capture_args() + extra) == (
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:171: in capture
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+________________________ test_capture_bad_args[extra4] _________________________
+tests/dpu/test_profile.py:321: in test_capture_bad_args
+    assert board.capture(argv=board.capture_args() + extra) == (
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:171: in capture
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+________________________ test_capture_bad_args[extra5] _________________________
+tests/dpu/test_profile.py:321: in test_capture_bad_args
+    assert board.capture(argv=board.capture_args() + extra) == (
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:171: in capture
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+___________ test_replay_binds_reads_back_and_writes_the_marker_last ____________
+tests/dpu/test_profile.py:330: in test_replay_binds_reads_back_and_writes_the_marker_last
+    doc = board.replay(p)
+          ^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+___________ test_the_marker_is_not_there_until_every_readback_passed ___________
+tests/dpu/test_profile.py:350: in test_the_marker_is_not_there_until_every_readback_passed
+    assert board.replay(prof(dev("rpm_pf_b", "vfio-pci")))["status"] == "applied"
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+__________ test_replay_changes_nothing_when_the_board_already_matches __________
+tests/dpu/test_profile.py:356: in test_replay_changes_nothing_when_the_board_already_matches
+    doc = board.replay(prof(dev("rpm_pf_b", "rvu_nicpf")))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_________________ test_replay_can_leave_the_ml_device_unbound __________________
+tests/dpu/test_profile.py:363: in test_replay_can_leave_the_ml_device_unbound
+    doc = board.replay(prof(dev("ml", ""), usecase="ml-tvm"), usecase="ml-tvm")
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_____________________ test_replay_binds_an_unbound_device ______________________
+tests/dpu/test_profile.py:370: in test_replay_binds_an_unbound_device
+    doc = board.replay(prof(dev("ml", "vfio-pci"), usecase="ml-tvm"), usecase="ml-tvm")
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_______ test_the_marker_hash_does_not_depend_on_whitespace_or_key_order ________
+tests/dpu/test_profile.py:378: in test_the_marker_hash_does_not_depend_on_whitespace_or_key_order
+    assert board.replay(raw=shuffled)["status"] == "applied"
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+______ test_a_role_the_use_case_does_not_own_is_skipped[tls-proxy-nginx] _______
+tests/dpu/test_profile.py:387: in test_a_role_the_use_case_does_not_own_is_skipped
+    doc = board.replay(p, usecase=usecase)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+__________ test_a_role_the_use_case_does_not_own_is_skipped[smartnic] __________
+tests/dpu/test_profile.py:387: in test_a_role_the_use_case_does_not_own_is_skipped
+    doc = board.replay(p, usecase=usecase)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+____________ test_a_role_the_use_case_does_not_own_is_skipped[diy] _____________
+tests/dpu/test_profile.py:387: in test_a_role_the_use_case_does_not_own_is_skipped
+    doc = board.replay(p, usecase=usecase)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_____________ test_cpt_pf_is_never_rebound_even_if_listed_as_owned _____________
+tests/dpu/test_profile.py:393: in test_cpt_pf_is_never_rebound_even_if_listed_as_owned
+    doc = board.replay(prof(dev("cpt_pf", "vfio-pci")), owned=["cpt_pf"])
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+______________________ test_a_usecase_mismatch_is_skipped ______________________
+tests/dpu/test_profile.py:400: in test_a_usecase_mismatch_is_skipped
+    doc = board.replay(prof(dev("rpm_pf_a", "vfio-pci"), usecase="smartnic"), usecase="vpp")
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+________________ test_an_unsafe_device_is_never_touched[sdp_pf] ________________
+tests/dpu/test_profile.py:416: in test_an_unsafe_device_is_never_touched
+    doc = board.replay(prof(device), owned=owned)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_________________ test_an_unsafe_device_is_never_touched[pem] __________________
+tests/dpu/test_profile.py:416: in test_an_unsafe_device_is_never_touched
+    doc = board.replay(prof(device), owned=owned)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+______________ test_an_unsafe_device_is_never_touched[bdf-of-sdp] ______________
+tests/dpu/test_profile.py:416: in test_an_unsafe_device_is_never_touched
+    doc = board.replay(prof(device), owned=owned)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+______________ test_an_unsafe_device_is_never_touched[bdf-of-pem] ______________
+tests/dpu/test_profile.py:416: in test_an_unsafe_device_is_never_touched
+    doc = board.replay(prof(device), owned=owned)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+________________ test_an_unsafe_device_is_never_touched[sdp-id] ________________
+tests/dpu/test_profile.py:416: in test_an_unsafe_device_is_never_touched
+    doc = board.replay(prof(device), owned=owned)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+__________________ test_the_live_board_decides_not_the_config __________________
+tests/dpu/test_profile.py:428: in test_the_live_board_decides_not_the_config
+    doc = board.replay(prof(device), roles=roles)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+____________ test_a_safe_id_on_an_unsafe_live_driver_is_not_touched ____________
+tests/dpu/test_profile.py:434: in test_a_safe_id_on_an_unsafe_live_driver_is_not_touched
+    doc = board.replay(prof(dev("rpm_pf_b", "vfio-pci")))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_____________ test_the_other_devices_continue_after_an_unsafe_one ______________
+tests/dpu/test_profile.py:440: in test_the_other_devices_continue_after_an_unsafe_one
+    doc = board.replay(prof(dev("sdp_pf", "vfio-pci"), dev("rpm_pf_b", "vfio-pci")))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_________ test_a_device_that_does_not_fit_its_role_is_not_touched[bdf] _________
+tests/dpu/test_profile.py:457: in test_a_device_that_does_not_fit_its_role_is_not_touched
+    doc = board.replay(prof(device))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_________ test_a_device_that_does_not_fit_its_role_is_not_touched[id] __________
+tests/dpu/test_profile.py:457: in test_a_device_that_does_not_fit_its_role_is_not_touched
+    doc = board.replay(prof(device))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_______ test_a_device_that_does_not_fit_its_role_is_not_touched[unbound] _______
+tests/dpu/test_profile.py:457: in test_a_device_that_does_not_fit_its_role_is_not_touched
+    doc = board.replay(prof(device))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+____ test_a_device_that_does_not_fit_its_role_is_not_touched[other-driver] _____
+tests/dpu/test_profile.py:457: in test_a_device_that_does_not_fit_its_role_is_not_touched
+    doc = board.replay(prof(device))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+____ test_a_device_that_does_not_fit_its_role_is_not_touched[unsafe-driver] ____
+tests/dpu/test_profile.py:457: in test_a_device_that_does_not_fit_its_role_is_not_touched
+    doc = board.replay(prof(device))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+________________ test_the_ml_device_never_gets_a_network_driver ________________
+tests/dpu/test_profile.py:463: in test_the_ml_device_never_gets_a_network_driver
+    doc = board.replay(prof(dev("ml", "rvu_nicpf"), usecase="ml-tvm"), usecase="ml-tvm")
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_____________ test_a_missing_target_driver_leaves_the_device_bound _____________
+tests/dpu/test_profile.py:470: in test_a_missing_target_driver_leaves_the_device_bound
+    doc = board.replay(prof(dev("rpm_pf_b", "vfio-pci")))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+________________ test_a_device_held_through_vfio_is_not_unbound ________________
+tests/dpu/test_profile.py:478: in test_a_device_held_through_vfio_is_not_unbound
+    doc = board.replay(prof(dev("rpm_pf_b", "rvu_nicpf")))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+___________ test_a_vfio_device_without_an_iommu_group_counts_as_held ___________
+tests/dpu/test_profile.py:486: in test_a_vfio_device_without_an_iommu_group_counts_as_held
+    assert board.replay(prof(dev("rpm_pf_b", "rvu_nicpf")))["reason"] == "device_busy"
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+____________________ test_a_failed_bind_readback_is_partial ____________________
+tests/dpu/test_profile.py:492: in test_a_failed_bind_readback_is_partial
+    doc = board.replay(prof(dev("rpm_pf_b", "vfio-pci")))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+________________________ test_a_failed_write_is_partial ________________________
+tests/dpu/test_profile.py:499: in test_a_failed_write_is_partial
+    doc = board.replay(prof(dev("rpm_pf_b", "vfio-pci")))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+________ test_a_hugepage_readback_mismatch_is_partial_and_binds_nothing ________
+tests/dpu/test_profile.py:508: in test_a_hugepage_readback_mismatch_is_partial_and_binds_nothing
+    doc = board.replay(prof(dev("rpm_pf_b", "vfio-pci"), hugepages={"524288": 6}))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_ test_a_driver_that_needs_hugepages_with_none_recorded_fails_closed[recorded0] _
+tests/dpu/test_profile.py:515: in test_a_driver_that_needs_hugepages_with_none_recorded_fails_closed
+    doc = board.replay(prof(dev("rpm_pf_b", "vfio-pci"), hugepages=recorded))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_ test_a_driver_that_needs_hugepages_with_none_recorded_fails_closed[recorded1] _
+tests/dpu/test_profile.py:515: in test_a_driver_that_needs_hugepages_with_none_recorded_fails_closed
+    doc = board.replay(prof(dev("rpm_pf_b", "vfio-pci"), hugepages=recorded))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_______ test_a_count_outside_the_limits_is_never_written_nor_clamped[1] ________
+tests/dpu/test_profile.py:522: in test_a_count_outside_the_limits_is_never_written_nor_clamped
+    doc = board.replay(prof(dev("rpm_pf_b", "rvu_nicpf"), hugepages={"524288": n}))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_______ test_a_count_outside_the_limits_is_never_written_nor_clamped[25] _______
+tests/dpu/test_profile.py:522: in test_a_count_outside_the_limits_is_never_written_nor_clamped
+    doc = board.replay(prof(dev("rpm_pf_b", "rvu_nicpf"), hugepages={"524288": n}))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_____ test_a_count_outside_the_limits_is_never_written_nor_clamped[100000] _____
+tests/dpu/test_profile.py:522: in test_a_count_outside_the_limits_is_never_written_nor_clamped
+    doc = board.replay(prof(dev("rpm_pf_b", "rvu_nicpf"), hugepages={"524288": n}))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_____________ test_another_page_size_is_compared_but_never_written _____________
+tests/dpu/test_profile.py:528: in test_another_page_size_is_compared_but_never_written
+    doc = board.replay(prof(hugepages={"2048": 512, "524288": 2}))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_______________ test_a_size_that_was_not_recorded_is_left_alone ________________
+tests/dpu/test_profile.py:534: in test_a_size_that_was_not_recorded_is_left_alone
+    doc = board.replay(prof(dev("rpm_pf_b", "rvu_nicpf"), hugepages={"2048": 0}))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_______ test_a_profile_outside_the_closed_schema_is_refused[bdf-newline] _______
+tests/dpu/test_profile.py:577: in test_a_profile_outside_the_closed_schema_is_refused
+    doc = board.replay(raw=json.dumps(BAD_PROFILES[name]))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+________ test_a_profile_outside_the_closed_schema_is_refused[bdf-shape] ________
+tests/dpu/test_profile.py:577: in test_a_profile_outside_the_closed_schema_is_refused
+    doc = board.replay(raw=json.dumps(BAD_PROFILES[name]))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_______ test_a_profile_outside_the_closed_schema_is_refused[count-bool] ________
+tests/dpu/test_profile.py:577: in test_a_profile_outside_the_closed_schema_is_refused
+    doc = board.replay(raw=json.dumps(BAD_PROFILES[name]))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_______ test_a_profile_outside_the_closed_schema_is_refused[count-float] _______
+tests/dpu/test_profile.py:577: in test_a_profile_outside_the_closed_schema_is_refused
+    doc = board.replay(raw=json.dumps(BAD_PROFILES[name]))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_____ test_a_profile_outside_the_closed_schema_is_refused[count-negative] ______
+tests/dpu/test_profile.py:577: in test_a_profile_outside_the_closed_schema_is_refused
+    doc = board.replay(raw=json.dumps(BAD_PROFILES[name]))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+______ test_a_profile_outside_the_closed_schema_is_refused[devices-type] _______
+tests/dpu/test_profile.py:577: in test_a_profile_outside_the_closed_schema_is_refused
+    doc = board.replay(raw=json.dumps(BAD_PROFILES[name]))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_______ test_a_profile_outside_the_closed_schema_is_refused[driver-dots] _______
+tests/dpu/test_profile.py:577: in test_a_profile_outside_the_closed_schema_is_refused
+    doc = board.replay(raw=json.dumps(BAD_PROFILES[name]))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+______ test_a_profile_outside_the_closed_schema_is_refused[driver-shape] _______
+tests/dpu/test_profile.py:577: in test_a_profile_outside_the_closed_schema_is_refused
+    doc = board.replay(raw=json.dumps(BAD_PROFILES[name]))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+______ test_a_profile_outside_the_closed_schema_is_refused[duplicate-bdf] ______
+tests/dpu/test_profile.py:577: in test_a_profile_outside_the_closed_schema_is_refused
+    doc = board.replay(raw=json.dumps(BAD_PROFILES[name]))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_____ test_a_profile_outside_the_closed_schema_is_refused[duplicate-role] ______
+tests/dpu/test_profile.py:577: in test_a_profile_outside_the_closed_schema_is_refused
+    doc = board.replay(raw=json.dumps(BAD_PROFILES[name]))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_____ test_a_profile_outside_the_closed_schema_is_refused[extra-in-device] _____
+tests/dpu/test_profile.py:577: in test_a_profile_outside_the_closed_schema_is_refused
+    doc = board.replay(raw=json.dumps(BAD_PROFILES[name]))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+________ test_a_profile_outside_the_closed_schema_is_refused[extra-top] ________
+tests/dpu/test_profile.py:577: in test_a_profile_outside_the_closed_schema_is_refused
+    doc = board.replay(raw=json.dumps(BAD_PROFILES[name]))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+______ test_a_profile_outside_the_closed_schema_is_refused[hw-class-type] ______
+tests/dpu/test_profile.py:577: in test_a_profile_outside_the_closed_schema_is_refused
+    doc = board.replay(raw=json.dumps(BAD_PROFILES[name]))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_______ test_a_profile_outside_the_closed_schema_is_refused[missing-top] _______
+tests/dpu/test_profile.py:577: in test_a_profile_outside_the_closed_schema_is_refused
+    doc = board.replay(raw=json.dumps(BAD_PROFILES[name]))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+______ test_a_profile_outside_the_closed_schema_is_refused[not-an-object] ______
+tests/dpu/test_profile.py:577: in test_a_profile_outside_the_closed_schema_is_refused
+    doc = board.replay(raw=json.dumps(BAD_PROFILES[name]))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_______ test_a_profile_outside_the_closed_schema_is_refused[role-shape] ________
+tests/dpu/test_profile.py:577: in test_a_profile_outside_the_closed_schema_is_refused
+    doc = board.replay(raw=json.dumps(BAD_PROFILES[name]))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_________ test_a_profile_outside_the_closed_schema_is_refused[schema] __________
+tests/dpu/test_profile.py:577: in test_a_profile_outside_the_closed_schema_is_refused
+    doc = board.replay(raw=json.dumps(BAD_PROFILES[name]))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_______ test_a_profile_outside_the_closed_schema_is_refused[size-shape] ________
+tests/dpu/test_profile.py:577: in test_a_profile_outside_the_closed_schema_is_refused
+    doc = board.replay(raw=json.dumps(BAD_PROFILES[name]))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+______ test_a_profile_outside_the_closed_schema_is_refused[usecase-shape] ______
+tests/dpu/test_profile.py:577: in test_a_profile_outside_the_closed_schema_is_refused
+    doc = board.replay(raw=json.dumps(BAD_PROFILES[name]))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+______ test_a_profile_outside_the_closed_schema_is_refused[vf-count-type] ______
+tests/dpu/test_profile.py:577: in test_a_profile_outside_the_closed_schema_is_refused
+    doc = board.replay(raw=json.dumps(BAD_PROFILES[name]))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_____ test_a_profile_outside_the_closed_schema_is_refused[vf-role-unknown] _____
+tests/dpu/test_profile.py:577: in test_a_profile_outside_the_closed_schema_is_refused
+    doc = board.replay(raw=json.dumps(BAD_PROFILES[name]))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+___________ test_a_profile_that_is_not_plain_json_is_refused[empty] ____________
+tests/dpu/test_profile.py:588: in test_a_profile_that_is_not_plain_json_is_refused
+    doc = board.replay(raw=raw)
+          ^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+____________ test_a_profile_that_is_not_plain_json_is_refused[cut] _____________
+tests/dpu/test_profile.py:588: in test_a_profile_that_is_not_plain_json_is_refused
+    doc = board.replay(raw=raw)
+          ^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+____________ test_a_profile_that_is_not_plain_json_is_refused[null] ____________
+tests/dpu/test_profile.py:588: in test_a_profile_that_is_not_plain_json_is_refused
+    doc = board.replay(raw=raw)
+          ^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+____________ test_a_profile_that_is_not_plain_json_is_refused[nul] _____________
+tests/dpu/test_profile.py:588: in test_a_profile_that_is_not_plain_json_is_refused
+    doc = board.replay(raw=raw)
+          ^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+____________ test_a_profile_that_is_not_plain_json_is_refused[deep] ____________
+tests/dpu/test_profile.py:588: in test_a_profile_that_is_not_plain_json_is_refused
+    doc = board.replay(raw=raw)
+          ^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_______ test_a_profile_that_is_not_plain_json_is_refused[duplicate-key] ________
+tests/dpu/test_profile.py:588: in test_a_profile_that_is_not_plain_json_is_refused
+    doc = board.replay(raw=raw)
+          ^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+__________ test_a_profile_that_is_not_plain_json_is_refused[too-big] ___________
+tests/dpu/test_profile.py:588: in test_a_profile_that_is_not_plain_json_is_refused
+    doc = board.replay(raw=raw)
+          ^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+________________ test_a_symlinked_or_missing_profile_is_refused ________________
+tests/dpu/test_profile.py:593: in test_a_symlinked_or_missing_profile_is_refused
+    assert board.replay()["reason"] == "bad_profile"
+           ^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_______________ test_an_old_marker_goes_before_the_first_change ________________
+tests/dpu/test_profile.py:613: in test_an_old_marker_goes_before_the_first_change
+    assert board.replay(prof(dev("rpm_pf_b", "vfio-pci")))["status"] == "partial"
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_______ test_a_marker_dir_that_is_a_symlink_is_refused_before_any_change _______
+tests/dpu/test_profile.py:621: in test_a_marker_dir_that_is_a_symlink_is_refused_before_any_change
+    doc = board.replay(prof(dev("rpm_pf_b", "vfio-pci")))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_________________________ test_replay_bad_args[extra0] _________________________
+tests/dpu/test_profile.py:631: in test_replay_bad_args
+    doc = board.replay(argv=board.replay_args() + extra)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_________________________ test_replay_bad_args[extra1] _________________________
+tests/dpu/test_profile.py:631: in test_replay_bad_args
+    doc = board.replay(argv=board.replay_args() + extra)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_________________________ test_replay_bad_args[extra2] _________________________
+tests/dpu/test_profile.py:631: in test_replay_bad_args
+    doc = board.replay(argv=board.replay_args() + extra)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_________________________ test_replay_bad_args[extra3] _________________________
+tests/dpu/test_profile.py:631: in test_replay_bad_args
+    doc = board.replay(argv=board.replay_args() + extra)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_________________________ test_replay_bad_args[extra4] _________________________
+tests/dpu/test_profile.py:631: in test_replay_bad_args
+    doc = board.replay(argv=board.replay_args() + extra)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_________________________ test_replay_bad_args[extra5] _________________________
+tests/dpu/test_profile.py:631: in test_replay_bad_args
+    doc = board.replay(argv=board.replay_args() + extra)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_ test_a_planted_value_is_never_echoed[AGE-SECRET-KEY-1QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ] _
+tests/dpu/test_profile.py:641: in test_a_planted_value_is_never_echoed
+    assert canary not in json.dumps(board.replay(raw=json.dumps(p)))
+                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_ test_a_planted_value_is_never_echoed[nonce-c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4] _
+tests/dpu/test_profile.py:641: in test_a_planted_value_is_never_echoed
+    assert canary not in json.dumps(board.replay(raw=json.dumps(p)))
+                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/dpu/test_profile.py:180: in replay
+    mod = load_module()
+          ^^^^^^^^^^^^^
+tests/dpu/test_profile.py:50: in load_module
+    _source()
+tests/dpu/test_profile.py:44: in _source
+    assert os.path.isfile(SCRIPT), "playbooks/files/daolab-profile.py is not written yet"
+E   AssertionError: playbooks/files/daolab-profile.py is not written yet
+E   assert False
+E    +  where False = <function isfile at 0x7ee67440c540>('/home/akshay/b111a/playbooks/files/daolab-profile.py')
+E    +    where <function isfile at 0x7ee67440c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+___________ test_the_inventory_names_the_roles_and_the_unsafe_lists ____________
+tests/test_playbooks_profile.py:139: in test_the_inventory_names_the_roles_and_the_unsafe_lists
+    assert {k: v for k, v in hv["bdf"].items() if isinstance(v, str)} == ROLES
+E   AssertionError: assert {'sdp_pf': '0...0000:00:10.0'} == {'sdp_pf': '0...03:00.0', ...}
+E     
+E     Omitting 3 identical items, use -vv to show
+E     Right contains 3 more items:
+E     {'pem': '0001:00:10.0', 'rpm_pf_a': '0002:03:00.0', 'rpm_pf_b': '0002:04:00.0'}
+E     Use -v to get more diff
+___________ test_the_replay_roles_are_the_devices_the_runbooks_take ____________
+tests/test_playbooks_profile.py:154: in test_the_replay_roles_are_the_devices_the_runbooks_take
+    assert bdf["rpm_pf_b"] == load("VPP_ansible", "group_vars", "all.yml")["pci_live_port"]
+           ^^^^^^^^^^^^^^^
+E   KeyError: 'rpm_pf_b'
+______ test_profile_disabled_leaves_the_capture_output_unchanged[missing] ______
+tests/test_playbooks_profile.py:174: in test_profile_disabled_leaves_the_capture_output_unchanged
+    assert p.capture(daolab_snapshot_recipient=sealed, daolab_profile_enabled=flag) == 0, \
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_playbooks_profile.py:100: in capture
+    return self.snap.capture(**{**self.vars(), **over})
+                                  ^^^^^^^^^^^
+tests/test_playbooks_profile.py:97: in vars
+    **inventory_vars()}
+      ^^^^^^^^^^^^^^^^
+tests/test_playbooks_profile.py:51: in inventory_vars
+    return {k: hv[k] for k in ("bdf", "unsafe_roles", "unsafe_ids", "unsafe_drivers",
+               ^^^^^
+E   KeyError: 'unsafe_roles'
+_______ test_profile_disabled_leaves_the_capture_output_unchanged[false] _______
+tests/test_playbooks_profile.py:174: in test_profile_disabled_leaves_the_capture_output_unchanged
+    assert p.capture(daolab_snapshot_recipient=sealed, daolab_profile_enabled=flag) == 0, \
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_playbooks_profile.py:100: in capture
+    return self.snap.capture(**{**self.vars(), **over})
+                                  ^^^^^^^^^^^
+tests/test_playbooks_profile.py:97: in vars
+    **inventory_vars()}
+      ^^^^^^^^^^^^^^^^
+tests/test_playbooks_profile.py:51: in inventory_vars
+    return {k: hv[k] for k in ("bdf", "unsafe_roles", "unsafe_ids", "unsafe_drivers",
+               ^^^^^
+E   KeyError: 'unsafe_roles'
+___________ test_profile_enabled_adds_the_profile_to_a_saved_report ____________
+tests/test_playbooks_profile.py:186: in test_profile_enabled_adds_the_profile_to_a_saved_report
+    assert p.capture(daolab_snapshot_recipient=sealed, daolab_profile_enabled=True) == 0, \
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_playbooks_profile.py:100: in capture
+    return self.snap.capture(**{**self.vars(), **over})
+                                  ^^^^^^^^^^^
+tests/test_playbooks_profile.py:97: in vars
+    **inventory_vars()}
+      ^^^^^^^^^^^^^^^^
+tests/test_playbooks_profile.py:51: in inventory_vars
+    return {k: hv[k] for k in ("bdf", "unsafe_roles", "unsafe_ids", "unsafe_drivers",
+               ^^^^^
+E   KeyError: 'unsafe_roles'
+___________ test_a_profile_that_cannot_be_recorded_keeps_the_save[s] ___________
+tests/test_playbooks_profile.py:207: in test_a_profile_that_cannot_be_recorded_keeps_the_save
+    assert p.capture(daolab_snapshot_recipient=sealed, daolab_profile_enabled=True) == 0, \
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_playbooks_profile.py:100: in capture
+    return self.snap.capture(**{**self.vars(), **over})
+                                  ^^^^^^^^^^^
+tests/test_playbooks_profile.py:97: in vars
+    **inventory_vars()}
+      ^^^^^^^^^^^^^^^^
+tests/test_playbooks_profile.py:51: in inventory_vars
+    return {k: hv[k] for k in ("bdf", "unsafe_roles", "unsafe_ids", "unsafe_drivers",
+               ^^^^^
+E   KeyError: 'unsafe_roles'
+_________ test_a_profile_that_cannot_be_recorded_keeps_the_save[nonce] _________
+tests/test_playbooks_profile.py:207: in test_a_profile_that_cannot_be_recorded_keeps_the_save
+    assert p.capture(daolab_snapshot_recipient=sealed, daolab_profile_enabled=True) == 0, \
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_playbooks_profile.py:100: in capture
+    return self.snap.capture(**{**self.vars(), **over})
+                                  ^^^^^^^^^^^
+tests/test_playbooks_profile.py:97: in vars
+    **inventory_vars()}
+      ^^^^^^^^^^^^^^^^
+tests/test_playbooks_profile.py:51: in inventory_vars
+    return {k: hv[k] for k in ("bdf", "unsafe_roles", "unsafe_ids", "unsafe_drivers",
+               ^^^^^
+E   KeyError: 'unsafe_roles'
+_____________ test_an_empty_home_has_no_profile_even_when_enabled ______________
+tests/test_playbooks_profile.py:219: in test_an_empty_home_has_no_profile_even_when_enabled
+    assert p.capture(daolab_profile_enabled=True) == 0, p.lab.stdout[-3000:]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_playbooks_profile.py:100: in capture
+    return self.snap.capture(**{**self.vars(), **over})
+                                  ^^^^^^^^^^^
+tests/test_playbooks_profile.py:97: in vars
+    **inventory_vars()}
+      ^^^^^^^^^^^^^^^^
+tests/test_playbooks_profile.py:51: in inventory_vars
+    return {k: hv[k] for k in ("bdf", "unsafe_roles", "unsafe_ids", "unsafe_drivers",
+               ^^^^^
+E   KeyError: 'unsafe_roles'
+______ test_the_profile_is_recorded_after_the_fetch_and_before_the_report ______
+tests/test_playbooks_profile.py:229: in test_the_profile_is_recorded_after_the_fetch_and_before_the_report
+    assert len(hook) == 1 and hook[0] > names.index("step: fetch_snapshot")
+E   assert (0 == 1)
+E    +  where 0 = len([])
+______________ test_replay_binds_reads_back_and_reports_one_line _______________
+tests/test_playbooks_profile.py:239: in test_replay_binds_reads_back_and_reports_one_line
+    assert p.replay(profile) == 0, p.lab.stdout[-3000:]
+           ^^^^^^^^^^^^^^^^^
+tests/test_playbooks_profile.py:104: in replay
+    ev = {**self.vars(), "daolab_profile_file": str(self.src),
+            ^^^^^^^^^^^
+tests/test_playbooks_profile.py:97: in vars
+    **inventory_vars()}
+      ^^^^^^^^^^^^^^^^
+tests/test_playbooks_profile.py:51: in inventory_vars
+    return {k: hv[k] for k in ("bdf", "unsafe_roles", "unsafe_ids", "unsafe_drivers",
+               ^^^^^
+E   KeyError: 'unsafe_roles'
+__________________ test_replay_of_another_use_case_is_skipped __________________
+tests/test_playbooks_profile.py:253: in test_replay_of_another_use_case_is_skipped
+    assert p.replay(prof(dev("rpm_pf_b", "vfio-pci")), usecase="smartnic") == 0, \
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_playbooks_profile.py:104: in replay
+    ev = {**self.vars(), "daolab_profile_file": str(self.src),
+            ^^^^^^^^^^^
+tests/test_playbooks_profile.py:97: in vars
+    **inventory_vars()}
+      ^^^^^^^^^^^^^^^^
+tests/test_playbooks_profile.py:51: in inventory_vars
+    return {k: hv[k] for k in ("bdf", "unsafe_roles", "unsafe_ids", "unsafe_drivers",
+               ^^^^^
+E   KeyError: 'unsafe_roles'
+_______ test_replay_of_a_role_the_use_case_does_not_own_changes_nothing ________
+tests/test_playbooks_profile.py:263: in test_replay_of_a_role_the_use_case_does_not_own_changes_nothing
+    assert p.replay(profile, usecase="tls-proxy-nginx") == 0, p.lab.stdout[-3000:]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_playbooks_profile.py:104: in replay
+    ev = {**self.vars(), "daolab_profile_file": str(self.src),
+            ^^^^^^^^^^^
+tests/test_playbooks_profile.py:97: in vars
+    **inventory_vars()}
+      ^^^^^^^^^^^^^^^^
+tests/test_playbooks_profile.py:51: in inventory_vars
+    return {k: hv[k] for k in ("bdf", "unsafe_roles", "unsafe_ids", "unsafe_drivers",
+               ^^^^^
+E   KeyError: 'unsafe_roles'
+_____________ test_replay_never_touches_an_unsafe_device_and_fails _____________
+tests/test_playbooks_profile.py:270: in test_replay_never_touches_an_unsafe_device_and_fails
+    assert p.replay(prof(dev("sdp_pf", "vfio-pci"))) != 0
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_playbooks_profile.py:104: in replay
+    ev = {**self.vars(), "daolab_profile_file": str(self.src),
+            ^^^^^^^^^^^
+tests/test_playbooks_profile.py:97: in vars
+    **inventory_vars()}
+      ^^^^^^^^^^^^^^^^
+tests/test_playbooks_profile.py:51: in inventory_vars
+    return {k: hv[k] for k in ("bdf", "unsafe_roles", "unsafe_ids", "unsafe_drivers",
+               ^^^^^
+E   KeyError: 'unsafe_roles'
+_____________ test_replay_without_recorded_hugepages_fails_closed ______________
+tests/test_playbooks_profile.py:279: in test_replay_without_recorded_hugepages_fails_closed
+    assert p.replay(prof(dev("rpm_pf_b", "vfio-pci"), hugepages={})) != 0
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_playbooks_profile.py:104: in replay
+    ev = {**self.vars(), "daolab_profile_file": str(self.src),
+            ^^^^^^^^^^^
+tests/test_playbooks_profile.py:97: in vars
+    **inventory_vars()}
+      ^^^^^^^^^^^^^^^^
+tests/test_playbooks_profile.py:51: in inventory_vars
+    return {k: hv[k] for k in ("bdf", "unsafe_roles", "unsafe_ids", "unsafe_drivers",
+               ^^^^^
+E   KeyError: 'unsafe_roles'
+____________________ test_replay_needs_the_owners_sign_off _____________________
+tests/test_playbooks_profile.py:289: in test_replay_needs_the_owners_sign_off
+    assert p.replay(prof(dev("rpm_pf_b", "vfio-pci")), **over) != 0
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_playbooks_profile.py:104: in replay
+    ev = {**self.vars(), "daolab_profile_file": str(self.src),
+            ^^^^^^^^^^^
+tests/test_playbooks_profile.py:97: in vars
+    **inventory_vars()}
+      ^^^^^^^^^^^^^^^^
+tests/test_playbooks_profile.py:51: in inventory_vars
+    return {k: hv[k] for k in ("bdf", "unsafe_roles", "unsafe_ids", "unsafe_drivers",
+               ^^^^^
+E   KeyError: 'unsafe_roles'
+_________________ test_bad_inputs_never_reach_the_dpu[no-file] _________________
+tests/test_playbooks_profile.py:306: in test_bad_inputs_never_reach_the_dpu
+    assert p.replay(prof(dev("rpm_pf_b", "vfio-pci")), **over) != 0
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_playbooks_profile.py:104: in replay
+    ev = {**self.vars(), "daolab_profile_file": str(self.src),
+            ^^^^^^^^^^^
+tests/test_playbooks_profile.py:97: in vars
+    **inventory_vars()}
+      ^^^^^^^^^^^^^^^^
+tests/test_playbooks_profile.py:51: in inventory_vars
+    return {k: hv[k] for k in ("bdf", "unsafe_roles", "unsafe_ids", "unsafe_drivers",
+               ^^^^^
+E   KeyError: 'unsafe_roles'
+________________ test_bad_inputs_never_reach_the_dpu[relative] _________________
+tests/test_playbooks_profile.py:306: in test_bad_inputs_never_reach_the_dpu
+    assert p.replay(prof(dev("rpm_pf_b", "vfio-pci")), **over) != 0
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_playbooks_profile.py:104: in replay
+    ev = {**self.vars(), "daolab_profile_file": str(self.src),
+            ^^^^^^^^^^^
+tests/test_playbooks_profile.py:97: in vars
+    **inventory_vars()}
+      ^^^^^^^^^^^^^^^^
+tests/test_playbooks_profile.py:51: in inventory_vars
+    return {k: hv[k] for k in ("bdf", "unsafe_roles", "unsafe_ids", "unsafe_drivers",
+               ^^^^^
+E   KeyError: 'unsafe_roles'
+_________________ test_bad_inputs_never_reach_the_dpu[dotdot] __________________
+tests/test_playbooks_profile.py:306: in test_bad_inputs_never_reach_the_dpu
+    assert p.replay(prof(dev("rpm_pf_b", "vfio-pci")), **over) != 0
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_playbooks_profile.py:104: in replay
+    ev = {**self.vars(), "daolab_profile_file": str(self.src),
+            ^^^^^^^^^^^
+tests/test_playbooks_profile.py:97: in vars
+    **inventory_vars()}
+      ^^^^^^^^^^^^^^^^
+tests/test_playbooks_profile.py:51: in inventory_vars
+    return {k: hv[k] for k in ("bdf", "unsafe_roles", "unsafe_ids", "unsafe_drivers",
+               ^^^^^
+E   KeyError: 'unsafe_roles'
+_________________ test_bad_inputs_never_reach_the_dpu[usecase] _________________
+tests/test_playbooks_profile.py:306: in test_bad_inputs_never_reach_the_dpu
+    assert p.replay(prof(dev("rpm_pf_b", "vfio-pci")), **over) != 0
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_playbooks_profile.py:104: in replay
+    ev = {**self.vars(), "daolab_profile_file": str(self.src),
+            ^^^^^^^^^^^
+tests/test_playbooks_profile.py:97: in vars
+    **inventory_vars()}
+      ^^^^^^^^^^^^^^^^
+tests/test_playbooks_profile.py:51: in inventory_vars
+    return {k: hv[k] for k in ("bdf", "unsafe_roles", "unsafe_ids", "unsafe_drivers",
+               ^^^^^
+E   KeyError: 'unsafe_roles'
+________________ test_bad_inputs_never_reach_the_dpu[bdf-shape] ________________
+tests/test_playbooks_profile.py:306: in test_bad_inputs_never_reach_the_dpu
+    assert p.replay(prof(dev("rpm_pf_b", "vfio-pci")), **over) != 0
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_playbooks_profile.py:104: in replay
+    ev = {**self.vars(), "daolab_profile_file": str(self.src),
+            ^^^^^^^^^^^
+tests/test_playbooks_profile.py:97: in vars
+    **inventory_vars()}
+      ^^^^^^^^^^^^^^^^
+tests/test_playbooks_profile.py:51: in inventory_vars
+    return {k: hv[k] for k in ("bdf", "unsafe_roles", "unsafe_ids", "unsafe_drivers",
+               ^^^^^
+E   KeyError: 'unsafe_roles'
+_________________ test_bad_inputs_never_reach_the_dpu[no-bdf] __________________
+tests/test_playbooks_profile.py:306: in test_bad_inputs_never_reach_the_dpu
+    assert p.replay(prof(dev("rpm_pf_b", "vfio-pci")), **over) != 0
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_playbooks_profile.py:104: in replay
+    ev = {**self.vars(), "daolab_profile_file": str(self.src),
+            ^^^^^^^^^^^
+tests/test_playbooks_profile.py:97: in vars
+    **inventory_vars()}
+      ^^^^^^^^^^^^^^^^
+tests/test_playbooks_profile.py:51: in inventory_vars
+    return {k: hv[k] for k in ("bdf", "unsafe_roles", "unsafe_ids", "unsafe_drivers",
+               ^^^^^
+E   KeyError: 'unsafe_roles'
+____________ test_bad_inputs_never_reach_the_dpu[no-unsafe-drivers] ____________
+tests/test_playbooks_profile.py:306: in test_bad_inputs_never_reach_the_dpu
+    assert p.replay(prof(dev("rpm_pf_b", "vfio-pci")), **over) != 0
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_playbooks_profile.py:104: in replay
+    ev = {**self.vars(), "daolab_profile_file": str(self.src),
+            ^^^^^^^^^^^
+tests/test_playbooks_profile.py:97: in vars
+    **inventory_vars()}
+      ^^^^^^^^^^^^^^^^
+tests/test_playbooks_profile.py:51: in inventory_vars
+    return {k: hv[k] for k in ("bdf", "unsafe_roles", "unsafe_ids", "unsafe_drivers",
+               ^^^^^
+E   KeyError: 'unsafe_roles'
+____________ test_bad_inputs_never_reach_the_dpu[unsafe-role-shape] ____________
+tests/test_playbooks_profile.py:306: in test_bad_inputs_never_reach_the_dpu
+    assert p.replay(prof(dev("rpm_pf_b", "vfio-pci")), **over) != 0
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_playbooks_profile.py:104: in replay
+    ev = {**self.vars(), "daolab_profile_file": str(self.src),
+            ^^^^^^^^^^^
+tests/test_playbooks_profile.py:97: in vars
+    **inventory_vars()}
+      ^^^^^^^^^^^^^^^^
+tests/test_playbooks_profile.py:51: in inventory_vars
+    return {k: hv[k] for k in ("bdf", "unsafe_roles", "unsafe_ids", "unsafe_drivers",
+               ^^^^^
+E   KeyError: 'unsafe_roles'
+____________ test_bad_inputs_never_reach_the_dpu[replay-role-shape] ____________
+tests/test_playbooks_profile.py:306: in test_bad_inputs_never_reach_the_dpu
+    assert p.replay(prof(dev("rpm_pf_b", "vfio-pci")), **over) != 0
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_playbooks_profile.py:104: in replay
+    ev = {**self.vars(), "daolab_profile_file": str(self.src),
+            ^^^^^^^^^^^
+tests/test_playbooks_profile.py:97: in vars
+    **inventory_vars()}
+      ^^^^^^^^^^^^^^^^
+tests/test_playbooks_profile.py:51: in inventory_vars
+    return {k: hv[k] for k in ("bdf", "unsafe_roles", "unsafe_ids", "unsafe_drivers",
+               ^^^^^
+E   KeyError: 'unsafe_roles'
+________________ test_bad_inputs_never_reach_the_dpu[baseline] _________________
+tests/test_playbooks_profile.py:306: in test_bad_inputs_never_reach_the_dpu
+    assert p.replay(prof(dev("rpm_pf_b", "vfio-pci")), **over) != 0
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_playbooks_profile.py:104: in replay
+    ev = {**self.vars(), "daolab_profile_file": str(self.src),
+            ^^^^^^^^^^^
+tests/test_playbooks_profile.py:97: in vars
+    **inventory_vars()}
+      ^^^^^^^^^^^^^^^^
+tests/test_playbooks_profile.py:51: in inventory_vars
+    return {k: hv[k] for k in ("bdf", "unsafe_roles", "unsafe_ids", "unsafe_drivers",
+               ^^^^^
+E   KeyError: 'unsafe_roles'
+__ test_template_text_in_a_profile_stays_inert_and_planted_values_never_show ___
+tests/test_playbooks_profile.py:319: in test_template_text_in_a_profile_stays_inert_and_planted_values_never_show
+    assert p.replay(profile) != 0
+           ^^^^^^^^^^^^^^^^^
+tests/test_playbooks_profile.py:104: in replay
+    ev = {**self.vars(), "daolab_profile_file": str(self.src),
+            ^^^^^^^^^^^
+tests/test_playbooks_profile.py:97: in vars
+    **inventory_vars()}
+      ^^^^^^^^^^^^^^^^
+tests/test_playbooks_profile.py:51: in inventory_vars
+    return {k: hv[k] for k in ("bdf", "unsafe_roles", "unsafe_ids", "unsafe_drivers",
+               ^^^^^
+E   KeyError: 'unsafe_roles'
+____ test_the_script_runs_as_root_with_python3_isolated[profile_replay.yml] ____
+tests/test_playbooks_profile.py:334: in test_the_script_runs_as_root_with_python3_isolated
+    doc = _plays(name)
+          ^^^^^^^^^^^^
+tests/test_playbooks_snapshot.py:142: in _plays
+    with open(os.path.join(REPO, "playbooks", name), encoding="utf-8") as fh:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   FileNotFoundError: [Errno 2] No such file or directory: '/home/akshay/b111a/playbooks/profile_replay.yml'
+_ test_the_script_runs_as_root_with_python3_isolated[tasks/profile_capture.yml] _
+tests/test_playbooks_profile.py:334: in test_the_script_runs_as_root_with_python3_isolated
+    doc = _plays(name)
+          ^^^^^^^^^^^^
+tests/test_playbooks_snapshot.py:142: in _plays
+    with open(os.path.join(REPO, "playbooks", name), encoding="utf-8") as fh:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   FileNotFoundError: [Errno 2] No such file or directory: '/home/akshay/b111a/playbooks/tasks/profile_capture.yml'
+____________________ test_no_profile_file_mentions_a_secret ____________________
+tests/test_playbooks_profile.py:344: in test_no_profile_file_mentions_a_secret
+    with open(os.path.join(REPO, "playbooks", rel), encoding="utf-8") as fh:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   FileNotFoundError: [Errno 2] No such file or directory: '/home/akshay/b111a/playbooks/profile_replay.yml'
+=========================== short test summary info ============================
+FAILED tests/dpu/test_profile.py::test_script_is_python_3_10_stdlib_only_and_executable
+FAILED tests/dpu/test_profile.py::test_reason_codes_and_builtin_unsafe_lists
+FAILED tests/dpu/test_profile.py::test_capture_output_is_exact - AssertionErr...
+FAILED tests/dpu/test_profile.py::test_capture_writes_nothing - AssertionErro...
+FAILED tests/dpu/test_profile.py::test_capture_accepts_a_use_case_without_a_hw_class
+FAILED tests/dpu/test_profile.py::test_capture_leaves_out_a_role_whose_live_device_is_unsafe
+FAILED tests/dpu/test_profile.py::test_capture_honours_extra_unsafe_lists - A...
+FAILED tests/dpu/test_profile.py::test_capture_leaves_out_an_absent_device - ...
+FAILED tests/dpu/test_profile.py::test_capture_refuses_what_it_cannot_read - ...
+FAILED tests/dpu/test_profile.py::test_capture_bad_args[extra0] - AssertionEr...
+FAILED tests/dpu/test_profile.py::test_capture_bad_args[extra1] - AssertionEr...
+FAILED tests/dpu/test_profile.py::test_capture_bad_args[extra2] - AssertionEr...
+FAILED tests/dpu/test_profile.py::test_capture_bad_args[extra3] - AssertionEr...
+FAILED tests/dpu/test_profile.py::test_capture_bad_args[extra4] - AssertionEr...
+FAILED tests/dpu/test_profile.py::test_capture_bad_args[extra5] - AssertionEr...
+FAILED tests/dpu/test_profile.py::test_replay_binds_reads_back_and_writes_the_marker_last
+FAILED tests/dpu/test_profile.py::test_the_marker_is_not_there_until_every_readback_passed
+FAILED tests/dpu/test_profile.py::test_replay_changes_nothing_when_the_board_already_matches
+FAILED tests/dpu/test_profile.py::test_replay_can_leave_the_ml_device_unbound
+FAILED tests/dpu/test_profile.py::test_replay_binds_an_unbound_device - Asser...
+FAILED tests/dpu/test_profile.py::test_the_marker_hash_does_not_depend_on_whitespace_or_key_order
+FAILED tests/dpu/test_profile.py::test_a_role_the_use_case_does_not_own_is_skipped[tls-proxy-nginx]
+FAILED tests/dpu/test_profile.py::test_a_role_the_use_case_does_not_own_is_skipped[smartnic]
+FAILED tests/dpu/test_profile.py::test_a_role_the_use_case_does_not_own_is_skipped[diy]
+FAILED tests/dpu/test_profile.py::test_cpt_pf_is_never_rebound_even_if_listed_as_owned
+FAILED tests/dpu/test_profile.py::test_a_usecase_mismatch_is_skipped - Assert...
+FAILED tests/dpu/test_profile.py::test_an_unsafe_device_is_never_touched[sdp_pf]
+FAILED tests/dpu/test_profile.py::test_an_unsafe_device_is_never_touched[pem]
+FAILED tests/dpu/test_profile.py::test_an_unsafe_device_is_never_touched[bdf-of-sdp]
+FAILED tests/dpu/test_profile.py::test_an_unsafe_device_is_never_touched[bdf-of-pem]
+FAILED tests/dpu/test_profile.py::test_an_unsafe_device_is_never_touched[sdp-id]
+FAILED tests/dpu/test_profile.py::test_the_live_board_decides_not_the_config
+FAILED tests/dpu/test_profile.py::test_a_safe_id_on_an_unsafe_live_driver_is_not_touched
+FAILED tests/dpu/test_profile.py::test_the_other_devices_continue_after_an_unsafe_one
+FAILED tests/dpu/test_profile.py::test_a_device_that_does_not_fit_its_role_is_not_touched[bdf]
+FAILED tests/dpu/test_profile.py::test_a_device_that_does_not_fit_its_role_is_not_touched[id]
+FAILED tests/dpu/test_profile.py::test_a_device_that_does_not_fit_its_role_is_not_touched[unbound]
+FAILED tests/dpu/test_profile.py::test_a_device_that_does_not_fit_its_role_is_not_touched[other-driver]
+FAILED tests/dpu/test_profile.py::test_a_device_that_does_not_fit_its_role_is_not_touched[unsafe-driver]
+FAILED tests/dpu/test_profile.py::test_the_ml_device_never_gets_a_network_driver
+FAILED tests/dpu/test_profile.py::test_a_missing_target_driver_leaves_the_device_bound
+FAILED tests/dpu/test_profile.py::test_a_device_held_through_vfio_is_not_unbound
+FAILED tests/dpu/test_profile.py::test_a_vfio_device_without_an_iommu_group_counts_as_held
+FAILED tests/dpu/test_profile.py::test_a_failed_bind_readback_is_partial - As...
+FAILED tests/dpu/test_profile.py::test_a_failed_write_is_partial - AssertionE...
+FAILED tests/dpu/test_profile.py::test_a_hugepage_readback_mismatch_is_partial_and_binds_nothing
+FAILED tests/dpu/test_profile.py::test_a_driver_that_needs_hugepages_with_none_recorded_fails_closed[recorded0]
+FAILED tests/dpu/test_profile.py::test_a_driver_that_needs_hugepages_with_none_recorded_fails_closed[recorded1]
+FAILED tests/dpu/test_profile.py::test_a_count_outside_the_limits_is_never_written_nor_clamped[1]
+FAILED tests/dpu/test_profile.py::test_a_count_outside_the_limits_is_never_written_nor_clamped[25]
+FAILED tests/dpu/test_profile.py::test_a_count_outside_the_limits_is_never_written_nor_clamped[100000]
+FAILED tests/dpu/test_profile.py::test_another_page_size_is_compared_but_never_written
+FAILED tests/dpu/test_profile.py::test_a_size_that_was_not_recorded_is_left_alone
+FAILED tests/dpu/test_profile.py::test_a_profile_outside_the_closed_schema_is_refused[bdf-newline]
+FAILED tests/dpu/test_profile.py::test_a_profile_outside_the_closed_schema_is_refused[bdf-shape]
+FAILED tests/dpu/test_profile.py::test_a_profile_outside_the_closed_schema_is_refused[count-bool]
+FAILED tests/dpu/test_profile.py::test_a_profile_outside_the_closed_schema_is_refused[count-float]
+FAILED tests/dpu/test_profile.py::test_a_profile_outside_the_closed_schema_is_refused[count-negative]
+FAILED tests/dpu/test_profile.py::test_a_profile_outside_the_closed_schema_is_refused[devices-type]
+FAILED tests/dpu/test_profile.py::test_a_profile_outside_the_closed_schema_is_refused[driver-dots]
+FAILED tests/dpu/test_profile.py::test_a_profile_outside_the_closed_schema_is_refused[driver-shape]
+FAILED tests/dpu/test_profile.py::test_a_profile_outside_the_closed_schema_is_refused[duplicate-bdf]
+FAILED tests/dpu/test_profile.py::test_a_profile_outside_the_closed_schema_is_refused[duplicate-role]
+FAILED tests/dpu/test_profile.py::test_a_profile_outside_the_closed_schema_is_refused[extra-in-device]
+FAILED tests/dpu/test_profile.py::test_a_profile_outside_the_closed_schema_is_refused[extra-top]
+FAILED tests/dpu/test_profile.py::test_a_profile_outside_the_closed_schema_is_refused[hw-class-type]
+FAILED tests/dpu/test_profile.py::test_a_profile_outside_the_closed_schema_is_refused[missing-top]
+FAILED tests/dpu/test_profile.py::test_a_profile_outside_the_closed_schema_is_refused[not-an-object]
+FAILED tests/dpu/test_profile.py::test_a_profile_outside_the_closed_schema_is_refused[role-shape]
+FAILED tests/dpu/test_profile.py::test_a_profile_outside_the_closed_schema_is_refused[schema]
+FAILED tests/dpu/test_profile.py::test_a_profile_outside_the_closed_schema_is_refused[size-shape]
+FAILED tests/dpu/test_profile.py::test_a_profile_outside_the_closed_schema_is_refused[usecase-shape]
+FAILED tests/dpu/test_profile.py::test_a_profile_outside_the_closed_schema_is_refused[vf-count-type]
+FAILED tests/dpu/test_profile.py::test_a_profile_outside_the_closed_schema_is_refused[vf-role-unknown]
+FAILED tests/dpu/test_profile.py::test_a_profile_that_is_not_plain_json_is_refused[empty]
+FAILED tests/dpu/test_profile.py::test_a_profile_that_is_not_plain_json_is_refused[cut]
+FAILED tests/dpu/test_profile.py::test_a_profile_that_is_not_plain_json_is_refused[null]
+FAILED tests/dpu/test_profile.py::test_a_profile_that_is_not_plain_json_is_refused[nul]
+FAILED tests/dpu/test_profile.py::test_a_profile_that_is_not_plain_json_is_refused[deep]
+FAILED tests/dpu/test_profile.py::test_a_profile_that_is_not_plain_json_is_refused[duplicate-key]
+FAILED tests/dpu/test_profile.py::test_a_profile_that_is_not_plain_json_is_refused[too-big]
+FAILED tests/dpu/test_profile.py::test_a_symlinked_or_missing_profile_is_refused
+FAILED tests/dpu/test_profile.py::test_an_old_marker_goes_before_the_first_change
+FAILED tests/dpu/test_profile.py::test_a_marker_dir_that_is_a_symlink_is_refused_before_any_change
+FAILED tests/dpu/test_profile.py::test_replay_bad_args[extra0] - AssertionErr...
+FAILED tests/dpu/test_profile.py::test_replay_bad_args[extra1] - AssertionErr...
+FAILED tests/dpu/test_profile.py::test_replay_bad_args[extra2] - AssertionErr...
+FAILED tests/dpu/test_profile.py::test_replay_bad_args[extra3] - AssertionErr...
+FAILED tests/dpu/test_profile.py::test_replay_bad_args[extra4] - AssertionErr...
+FAILED tests/dpu/test_profile.py::test_replay_bad_args[extra5] - AssertionErr...
+FAILED tests/dpu/test_profile.py::test_a_planted_value_is_never_echoed[AGE-SECRET-KEY-1QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ]
+FAILED tests/dpu/test_profile.py::test_a_planted_value_is_never_echoed[nonce-c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4]
+FAILED tests/test_playbooks_profile.py::test_the_inventory_names_the_roles_and_the_unsafe_lists
+FAILED tests/test_playbooks_profile.py::test_the_replay_roles_are_the_devices_the_runbooks_take
+FAILED tests/test_playbooks_profile.py::test_profile_disabled_leaves_the_capture_output_unchanged[missing]
+FAILED tests/test_playbooks_profile.py::test_profile_disabled_leaves_the_capture_output_unchanged[false]
+FAILED tests/test_playbooks_profile.py::test_profile_enabled_adds_the_profile_to_a_saved_report
+FAILED tests/test_playbooks_profile.py::test_a_profile_that_cannot_be_recorded_keeps_the_save[s]
+FAILED tests/test_playbooks_profile.py::test_a_profile_that_cannot_be_recorded_keeps_the_save[nonce]
+FAILED tests/test_playbooks_profile.py::test_an_empty_home_has_no_profile_even_when_enabled
+FAILED tests/test_playbooks_profile.py::test_the_profile_is_recorded_after_the_fetch_and_before_the_report
+FAILED tests/test_playbooks_profile.py::test_replay_binds_reads_back_and_reports_one_line
+FAILED tests/test_playbooks_profile.py::test_replay_of_another_use_case_is_skipped
+FAILED tests/test_playbooks_profile.py::test_replay_of_a_role_the_use_case_does_not_own_changes_nothing
+FAILED tests/test_playbooks_profile.py::test_replay_never_touches_an_unsafe_device_and_fails
+FAILED tests/test_playbooks_profile.py::test_replay_without_recorded_hugepages_fails_closed
+FAILED tests/test_playbooks_profile.py::test_replay_needs_the_owners_sign_off
+FAILED tests/test_playbooks_profile.py::test_bad_inputs_never_reach_the_dpu[no-file]
+FAILED tests/test_playbooks_profile.py::test_bad_inputs_never_reach_the_dpu[relative]
+FAILED tests/test_playbooks_profile.py::test_bad_inputs_never_reach_the_dpu[dotdot]
+FAILED tests/test_playbooks_profile.py::test_bad_inputs_never_reach_the_dpu[usecase]
+FAILED tests/test_playbooks_profile.py::test_bad_inputs_never_reach_the_dpu[bdf-shape]
+FAILED tests/test_playbooks_profile.py::test_bad_inputs_never_reach_the_dpu[no-bdf]
+FAILED tests/test_playbooks_profile.py::test_bad_inputs_never_reach_the_dpu[no-unsafe-drivers]
+FAILED tests/test_playbooks_profile.py::test_bad_inputs_never_reach_the_dpu[unsafe-role-shape]
+FAILED tests/test_playbooks_profile.py::test_bad_inputs_never_reach_the_dpu[replay-role-shape]
+FAILED tests/test_playbooks_profile.py::test_bad_inputs_never_reach_the_dpu[baseline]
+FAILED tests/test_playbooks_profile.py::test_template_text_in_a_profile_stays_inert_and_planted_values_never_show
+FAILED tests/test_playbooks_profile.py::test_the_script_runs_as_root_with_python3_isolated[profile_replay.yml]
+FAILED tests/test_playbooks_profile.py::test_the_script_runs_as_root_with_python3_isolated[tasks/profile_capture.yml]
+FAILED tests/test_playbooks_profile.py::test_no_profile_file_mentions_a_secret
+121 failed, 1 passed in 4.39s
+---- exit: 1

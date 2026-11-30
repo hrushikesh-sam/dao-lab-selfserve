@@ -1,0 +1,15 @@
+date: 2026-11-30T17:50:06Z
+BASE: 0b4927ffe59a58167fff6ace080e0c97a6af01c4
+expected tree: d406470e24331c064ccc3955ff3e1efe098ff9e5
+git apply --check: ok
+applied tree:  d406470e24331c064ccc3955ff3e1efe098ff9e5
+TREE MATCH
+git diff --cached --check: clean
+ inventory/host_vars/dpu-01.yml      |  16 +
+ playbooks/files/daolab-profile.py   | 563 ++++++++++++++++++++++++++++++
+ playbooks/profile_replay.yml        | 160 +++++++++
+ playbooks/snapshot_capture.yml      |  16 +-
+ playbooks/tasks/profile_capture.yml |  81 +++++
+ tests/dpu/test_profile.py           | 659 ++++++++++++++++++++++++++++++++++++
+ tests/test_playbooks_profile.py     | 347 +++++++++++++++++++
+ 7 files changed, 1836 insertions(+), 6 deletions(-)
