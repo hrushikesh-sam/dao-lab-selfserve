@@ -3,12 +3,15 @@
 #   play 0   localhost  resolve the setup
 #   play 1   the DPU    revoke the owner's access FIRST (sessions killed, key emptied, password
 #                       scrambled, account locked + expired: access ends at end_at whatever
-#                       else happens - plan/09 §7), stop the reservation's telemetry agent and
-#                       remove its config (it names the reservation and its user; B-112b-1)
+#                       else happens - plan/09 §7), stop and disable the reservation's
+#                       telemetry agent and remove its config (it names the reservation and its
+#                       user; B-112b-1), remove stale restore ciphertext (B-112b-2)
 #   apps/    the DPU    the app's cleanup by its runbook (apps/<app>/cleanup.yml: VPP stopped
 #                       and its port given back to the kernel, SmartNIC stopped and its devices
 #                       rebound, nginx-tls left running as the board's resting state)
 #   play 2   dom0s      destroy the reservation's daolab-r<id>-* VMs (their VFs go back)
+#   play 3   the DPU    fail if the agent or the ciphertext of play 1 could not be dealt with
+#                       (B-112b-2): reported last, so it never stops the rest of the cleanup
 #
 # The DPU keeps its hw_class (plan/01 invariant). Safe on an already-clean testbed. Its result
 # is not trusted: the engine runs verify_clean.yml after it either way and reconciles residue.
@@ -28,15 +31,28 @@
         name: dpu_access
         tasks_from: revoke
 
-    - name: the reservation's otel agent
-      become: true
-      ansible.builtin.shell: systemctl disable --now daolab-otel 2>/dev/null || true
-      changed_when: false
-
-    - name: the agent's config, which names the reservation and its user (B-112b-1)
+    - name: the reservation's otel agent and its config, which names the reservation and its user
       ansible.builtin.include_role:
         name: otel_agent
         tasks_from: remove
+
+    # B-112b-2 (B-110's follow-up): a ciphertext staged by an engine that died stays in the
+    # root-only restore dir. Only files and links named *.age directly in it go (a link, never its
+    # target), and only when the dir is a real one: a link planted there is not followed. A
+    # restore can't be running (one mutating job per setup). Output: a count only.
+    - name: stale restore ciphertext
+      become: true
+      ansible.builtin.shell: |
+        d={{ (daolab_dpu_root | default('') ~ '/var/lib/daolab/restore') | quote }}
+        [ -d "$d" ] && [ ! -L "$d" ] || exit 0
+        find "$d" -mindepth 1 -maxdepth 1 -name '*.age' ! -type d -printf x 2>/dev/null | wc -c
+        find "$d" -mindepth 1 -maxdepth 1 -name '*.age' ! -type d -delete >/dev/null 2>&1
+      register: _restore_stale
+      changed_when: (_restore_stale.stdout | default('0') | int) > 0
+      failed_when: false
+      when: >-
+        (daolab_dpu_root | default('')) == ''
+        or (daolab_dpu_root is match('^/[A-Za-z0-9._/-]+$') and '..' not in daolab_dpu_root)
 
 - name: the DAO app's cleanup
   ansible.builtin.import_playbook: "apps/{{ daolab_app | default('none') }}/cleanup.yml"
@@ -56,3 +72,18 @@
       loop_control:
         label: "{{ item.name }}"
       changed_when: true
+
+- name: report what could not be cleaned on the DPU
+  hosts: r_dpu
+  gather_facts: false
+  tasks:
+    - name: the otel agent was stopped and disabled, the restore ciphertext removed
+      ansible.builtin.fail:
+        msg: >-
+          {{ ((['otel agent: ' ~ ({10: 'stop', 11: 'disable'}[_otel_rc] | default('cleanup'))
+                ~ ' failed'] if _otel_rc != 0 else [])
+              + (['restore ciphertext: removal failed'] if _stale_rc != 0 else [])) | join('; ') }}
+      when: _otel_rc != 0 or _stale_rc != 0
+      vars:
+        _otel_rc: "{{ _otel_off.rc | default(1) | int }}"
+        _stale_rc: "{{ 0 if _restore_stale is skipped else (_restore_stale.rc | default(1) | int) }}"

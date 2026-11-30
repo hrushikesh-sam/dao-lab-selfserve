@@ -61,6 +61,7 @@ class Settings:
     snapshot_cap_bytes: int
     ssh_known_hosts: str
     restore_timeout_sec: int
+    tripwire_dir: str
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -130,6 +131,9 @@ class Settings:
             # and a number, not secrets.
             ssh_known_hosts=env("DAOLAB_SSH_KNOWN_HOSTS", "~/.ssh/known_hosts"),
             restore_timeout_sec=int(env("DAOLAB_RESTORE_TIMEOUT_SEC", "900")),
+            # B-112b-2: the controller's tripwire baselines, one file per hw_class
+            # (deploy/tripwire/README.md). A path, not a secret.
+            tripwire_dir=env("DAOLAB_TRIPWIRE_DIR", "./deploy/tripwire"),
         )
 
 

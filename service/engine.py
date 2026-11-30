@@ -106,6 +106,25 @@ touched, no residue. partial or a transport failure: residue restore_incomplete:
 the SETUP is quarantined (not the slot's leased IPs, which its VMs still use; the end-of-slot
 cleanup releases them as usual). A job crash recovery replays after `restore_started` is
 restore_incomplete without contacting the DPU again. The snapshot row is never written.
+
+Tripwire (B-112b-2; design v1.1 §3): every verify_clean above, in all four cleanup / reconcile
+paths, is followed by the tripwire check when the DPU's recorded hw_class has a baseline in
+DAOLAB_TRIPWIRE_DIR (none: skipped, counted in TickResult.tripwire_skipped, logged; everything
+else as before). Its findings, tripwire:<class>:<count>, are residue like any other, so they go
+through the same reconcile loop and quarantine, and a later clean run frees the setup. A check
+that gives no result (bad baseline, staging, transport or output) is not clean: "tripwire: could
+not verify (<fixed code>)". The finished job's audit row records the hw_class and baseline
+version of the check.
+A two-admin tripwire_accept or tripwire_rebaseline approval (target = the hw_class) changes
+nothing by itself. The engine, not an approvals hook (those run in the API process), executes it
+in the first check after the approval that gave a result while verify_clean was clean, and that
+check uses it up whether or not it matches (else a stale one would block the class: the one-open
+index). The finding it covers is the newest one recorded before the request (audit ids order the
+two). It must be the SAME reservation's, with the same baseline version: only counts are stored,
+so without that an accept could hide another user's leftover. accept drops the items with exactly
+the class and count, once. rebaseline needs every item to match, collects the board again, checks
+that it differs from the baseline by exactly those counts, writes version N+1 (N is kept) and
+checks the board against it. A production baseline is refused.
 """
 import argparse
 import json
@@ -123,7 +142,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 from . import agecli, config, health, hostcheck, ipam, migrations, models, otel
-from . import runner as runner_mod, scheduler, snapshots, tickets
+from . import runner as runner_mod, scheduler, snapshots, tickets, tripwire
 from .runner import RunResult
 
 log = logging.getLogger("daolab.engine")
@@ -160,6 +179,7 @@ class TickResult:
     orphan_leases: int = 0   # leased addresses of terminal reservations released (B-73)
     health_checked: int = 0  # active reservations whose health was evaluated (B-67)
     went_down: int = 0       # ... of which flipped to `down` (webhook fired)
+    tripwire_skipped: int = 0  # tripwire checks skipped: no baseline for the DPU (B-112b-2)
 
     @property
     def total(self) -> int:
@@ -364,17 +384,174 @@ def _maybe_free_setup(db, setup_id: int) -> None:
         models.set_setup_availability(db, setup_id, "available")
 
 
+# ---- B-112b-2: the tripwire after every verify_clean ------------------------------------------
+
+TRIPWIRE_STEP = runner_mod.CHECK_FOR_KIND["tripwire"]
+
+
+def _dpu_hw_class(db, setup_id: int) -> str | None:
+    """What the DPU runs now (the row models.set_dpu_hw_class writes and the scheduler reads),
+    not the use case's class."""
+    row = db.execute("SELECT hw_class FROM resources WHERE setup_id = ? AND kind = 'dpu' "
+                     "ORDER BY name LIMIT 1", (setup_id,)).fetchone()
+    return row["hw_class"] if row else None
+
+
+def _tripwire_code(e: Exception) -> str:
+    """The fixed code of a failed check; never the exception's own text."""
+    if isinstance(e, (tripwire.TripwireError, *_transport_errors())):
+        return e.code
+    log.error("tripwire run failed: %s", type(e).__name__)
+    return "run_failed"
+
+
+def _verify(db, rn, res, ctx, sink, out: TickResult, seen: dict) -> RunResult:
+    """verify_clean, then the tripwire. `seen` is what the job's audit row gains: empty, or
+    {"tripwire": {"hw_class", "baseline_version"}} when the last check gave a result."""
+    seen.clear()
+    verified = _call(rn.verify_clean, ctx, sink, "verify_clean")
+    if not verified.ok and not verified.residue:
+        return verified                              # could not verify: not clean already
+    try:
+        base = tripwire.read_baseline(config.settings.tripwire_dir,
+                                      _dpu_hw_class(db, res["setup_id"]))
+        if base is None:
+            out.tripwire_skipped += 1
+            log.warning("event=tripwire_skipped reason=no_baseline count=%d",
+                        out.tripwire_skipped)
+            return verified
+        run = getattr(rn, "tripwire", None)
+        if not callable(run):
+            raise tripwire.TripwireError("no_runner")
+
+        def check(b):
+            return tripwire.check_items(*run(ctx, sink, mode="check", data=b.data))
+
+        def collect(b):
+            return run(ctx, sink, mode="collect", data=tripwire.collect_input(b.doc))
+
+        found = left = check(base)
+        if _is_clean(verified):
+            base, left = _tripwire_approvals(db, res, base, found, check, collect)
+    except Exception as e:                           # noqa: BLE001 — no result is never clean
+        error = f"tripwire: could not verify ({_tripwire_code(e)})"
+        sink(TRIPWIRE_STEP, "failed", error)
+        return RunResult(ok=False, error=error, residue=verified.residue)
+    seen["tripwire"] = {"hw_class": base.hw_class, "baseline_version": base.version}
+    sink(TRIPWIRE_STEP, "failed" if left else "ok", "; ".join(left or found) or "tripwire:ok")
+    if not left:
+        return verified
+    return RunResult(ok=False, error=verified.error or "residue found after cleanup",
+                     residue=tuple(verified.residue) + tuple(left))
+
+
+def _tripwire_finding(db, approval_id: int, hw_class: str):
+    """(reservation id, baseline version, items) of the newest finding for this hw_class that
+    was recorded before the approval was requested, or None. Both are audit rows, written in
+    the same transaction as what they record, so their ids order them; no column is needed."""
+    asked = db.execute("SELECT MIN(id) FROM audit_events WHERE action = 'approval_request' "
+                       "AND object_type = 'approval' AND object_id = ?",
+                       (approval_id,)).fetchone()[0]
+    if asked is None:
+        return None
+    for row in db.execute("SELECT object_id, detail FROM audit_events WHERE id < ? "
+                          "AND actor = 'engine' AND action IN ('cleanup', 'reconcile') "
+                          "AND object_type = 'reservation' ORDER BY id DESC", (asked,)):
+        detail = models.from_json(row["detail"])
+        ran = detail.get("tripwire")
+        items = [i for i in detail.get("residue") or ()
+                 if runner_mod.parse_residue(i)[0] == "tripwire"]
+        if ran and ran["hw_class"] == hw_class and items:
+            return row["object_id"], ran["baseline_version"], items
+    return None
+
+
+def _tripwire_execute(db, approval, items, version: int, apply=None) -> bool:
+    """Use up one approval (DDL §3.6's CAS) with its audit rows, and `apply` its effect in the
+    same transaction: an effect that fails leaves the approval open. False if it was already
+    used. Audit detail: class, count and baseline version only (design §3)."""
+    now = models.utcnow()
+    with _txn(db):
+        cas = db.execute(
+            """UPDATE admin_approvals SET executed_at = ?, updated_at = ?
+               WHERE id = ? AND state = 'approved' AND executed_at IS NULL
+                 AND (execute_after IS NULL OR execute_after <= ?)""",
+            (now, now, approval["id"], now))
+        if cas.rowcount != 1:
+            return False
+        for item in items or (None,):                # no effect: one row without a class
+            cls, count = item.split(":")[1:] if item else (None, 0)
+            models.audit(db, "engine", approval["action"], "approval", approval["id"],
+                         {"class": cls, "count": int(count), "baseline_version": version})
+        if apply is not None:
+            apply()
+    return True
+
+
+def _tripwire_approvals(db, res, base, found, check, collect):
+    """Execute the open approvals for this hw_class on a check that found `found`. Returns the
+    baseline that now applies and the items that are left."""
+    left = list(found)
+    for approval in db.execute(
+            """SELECT * FROM admin_approvals
+               WHERE action IN ('tripwire_accept', 'tripwire_rebaseline') AND target_ref = ?
+                 AND state = 'approved' AND executed_at IS NULL ORDER BY id""",
+            (base.hw_class,)).fetchall():
+        finding = _tripwire_finding(db, approval["id"], base.hw_class)
+        same = finding is not None and finding[:2] == (res["id"], base.version)
+        if approval["action"] == "tripwire_accept":
+            matched = [i for i in found if same and i in finding[2]]
+            if _tripwire_execute(db, approval, matched, base.version):
+                left = [i for i in left if i not in matched]
+            continue
+        doc = _tripwire_next(base, found, collect) if same and found == finding[2] else None
+        if doc is None:
+            _tripwire_execute(db, approval, (), base.version)
+            continue
+        try:
+            done = _tripwire_execute(db, approval, found, doc["version"],
+                                     lambda: tripwire.write_next(base, doc))
+        except tripwire.TripwireError as e:          # rolled back: the approval stays open
+            log.error("event=tripwire_rebaseline status=failed code=%s", e.code)
+            continue
+        if done:
+            base = tripwire.read_baseline(config.settings.tripwire_dir, base.hw_class)
+            if base is None:
+                raise tripwire.TripwireError("unreadable")
+            return base, check(base)                 # any other approval waits for the next run
+    return base, left
+
+
+def _tripwire_next(base, found, collect) -> dict | None:
+    """The next version of a synthetic baseline from a fresh collect, or None (refused) for a
+    production baseline, a failed collect, or a board that no longer differs by `found`."""
+    if base.kind != "synthetic":
+        log.warning("event=tripwire_rebaseline status=refused code=production")
+        return None
+    try:
+        doc = tripwire.build_baseline(tripwire.collect_text(*collect(base)), base.hw_class,
+                                      base.version + 1, tripwire.ignore_of(base.doc))
+    except Exception as e:                           # noqa: BLE001 — nothing is written
+        log.warning("event=tripwire_rebaseline status=refused code=%s", _tripwire_code(e))
+        return None
+    if tripwire.diff_items(base.doc, doc) != found:
+        log.warning("event=tripwire_rebaseline status=refused code=collect_differs")
+        return None
+    return doc
+
+
 def _run_cleanup(db, rn, job, res, ctx, sink, out: TickResult) -> RunResult:
     if ctx.get("snapshot_enabled"):                     # B-109c; flag off: the code below, as is
         return _run_cleanup_snapshot(db, rn, job, res, ctx, sink, out)
     cleaned = _call(rn.cleanup, ctx, sink, "cleanup")
-    verified = _call(rn.verify_clean, ctx, sink, "verify_clean")   # whatever the cleanup said
+    seen: dict = {}                                  # B-112b-2: the tripwire's audit field
+    verified = _verify(db, rn, res, ctx, sink, out, seen)          # whatever the cleanup said
     reconcile, attempts = getattr(rn, "reconcile", None), 0
     while not _is_clean(verified) and reconcile is not None \
             and attempts < config.settings.reconcile_attempts:
         attempts += 1                                # B-71: reconcile x N, verifying each time
         _call(reconcile, ctx, sink, "reconcile")
-        verified = _call(rn.verify_clean, ctx, sink, "verify_clean")
+        verified = _verify(db, rn, res, ctx, sink, out, seen)
     result = _residue_result(verified, "cleanup")
     with _txn(db):          # job result + reservation move + audit commit together or not at all
         _finish(db, job["id"], result)
@@ -394,7 +571,8 @@ def _run_cleanup(db, rn, job, res, ctx, sink, out: TickResult) -> RunResult:
                 out.quarantined += 1
         _audit(db, job, "cleanup", {"ok": result.ok, "cleanup_ok": cleaned.ok,
                                     "reconcile_attempts": attempts,
-                                    "residue": list(verified.residue), "error": result.error})
+                                    "residue": list(verified.residue), "error": result.error,
+                                    **seen})
     return result
 
 
@@ -402,7 +580,8 @@ def _run_reconcile(db, rn, job, res, ctx, sink, out: TickResult) -> RunResult:
     if ctx.get("snapshot_enabled"):                     # B-109c; flag off: the code below, as is
         return _run_reconcile_snapshot(db, rn, job, res, ctx, sink, out)
     reconciled = _call(rn.reconcile, ctx, sink, "reconcile")
-    verified = _call(rn.verify_clean, ctx, sink, "verify_clean")
+    seen: dict = {}                                  # B-112b-2: the tripwire's audit field
+    verified = _verify(db, rn, res, ctx, sink, out, seen)
     result = _residue_result(verified, "reconcile")
     with _txn(db):
         _finish(db, job["id"], result)
@@ -414,7 +593,8 @@ def _run_reconcile(db, rn, job, res, ctx, sink, out: TickResult) -> RunResult:
         else:
             _quarantine_setup(db, res)
         _audit(db, job, "reconcile", {"ok": result.ok, "reconcile_ok": reconciled.ok,
-                                      "residue": list(verified.residue), "error": result.error})
+                                      "residue": list(verified.residue), "error": result.error,
+                                      **seen})
     return result
 
 
@@ -478,13 +658,14 @@ def _run_cleanup_snapshot(db, rn, job, res, ctx, sink, out: TickResult) -> RunRe
     saved = _snapshot_save(db, rn, job, res, ctx, sink)              # revoke + capture + saved
     cleaned = _call(rn.cleanup, ctx, sink, "cleanup")               # apps cleanup + VMs
     wiped = _snapshot_wipe(db, rn, res, ctx, sink, saved)           # gated wipe
-    verified = _call(rn.verify_clean, ctx, sink, "verify_clean")    # with the home check
+    seen: dict = {}                                  # B-112b-2: the tripwire's audit field
+    verified = _verify(db, rn, res, ctx, sink, out, seen)           # with the home check
     reconcile, attempts = getattr(rn, "reconcile", None), 0
     while not _is_clean(verified) and reconcile is not None \
             and attempts < config.settings.reconcile_attempts:
         attempts += 1
         _call(reconcile, ctx, sink, "reconcile")
-        verified = _call(rn.verify_clean, ctx, sink, "verify_clean")
+        verified = _verify(db, rn, res, ctx, sink, out, seen)
     _snapshot_prune(db, res, saved)
     result = _residue_result(verified, "cleanup")
     with _txn(db):
@@ -503,7 +684,7 @@ def _run_cleanup_snapshot(db, rn, job, res, ctx, sink, out: TickResult) -> RunRe
                                     "reconcile_attempts": attempts,
                                     "residue": list(verified.residue), "error": result.error,
                                     "snapshot": saved.status, "snapshot_reason": saved.reason,
-                                    "wiped": wiped})
+                                    "wiped": wiped, **seen})
     return result
 
 
@@ -511,7 +692,8 @@ def _run_reconcile_snapshot(db, rn, job, res, ctx, sink, out: TickResult) -> Run
     saved = _snapshot_save(db, rn, job, res, ctx, sink)              # D-7-4 retry, or the saved row
     reconciled = _call(rn.reconcile, ctx, sink, "reconcile")
     wiped = _snapshot_wipe(db, rn, res, ctx, sink, saved)
-    verified = _call(rn.verify_clean, ctx, sink, "verify_clean")
+    seen: dict = {}                                  # B-112b-2: the tripwire's audit field
+    verified = _verify(db, rn, res, ctx, sink, out, seen)
     _snapshot_prune(db, res, saved)
     result = _residue_result(verified, "reconcile")
     with _txn(db):
@@ -526,7 +708,7 @@ def _run_reconcile_snapshot(db, rn, job, res, ctx, sink, out: TickResult) -> Run
         _audit(db, job, "reconcile", {"ok": result.ok, "reconcile_ok": reconciled.ok,
                                       "residue": list(verified.residue), "error": result.error,
                                       "snapshot": saved.status, "snapshot_reason": saved.reason,
-                                      "wiped": wiped})
+                                      "wiped": wiped, **seen})
     return result
 
 

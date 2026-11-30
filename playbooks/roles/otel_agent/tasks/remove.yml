@@ -1,7 +1,30 @@
-# Cleanup and reconcile (B-112b-1): the agent's config goes. It names the reservation, its user
-# and the collector; a board that was never booked has none, so a board between bookings has
-# none either. Only deploy (main.yml) writes it again. `state: absent` removes a link planted at
-# the path, never its target, and does nothing when the file is not there.
+# Cleanup and reconcile: the agent is stopped and disabled (B-112b-2), and its config goes
+# (B-112b-1). The config names the reservation, its user and the collector, and a running agent
+# keeps them in memory; a board that was never booked has neither the config nor the enable link,
+# so a board between bookings has neither. Only deploy (main.yml) puts them back.
+#
+# A failure to stop or disable doesn't stop the rest of the cleanup: the board is the only host
+# of its play, so failing here would end the run before the app cleanup and the VMs' destroy.
+# The result is kept in _otel_off, and each playbook fails on it in its last task.
+# rc 10 = stop, 11 = disable.
+# `stop` and `disable` are separate: `stop` still works on a running agent whose unit file was
+# deleted. No output but the rc.
+- name: the agent is stopped and disabled (a missing unit is fine)
+  become: true
+  ansible.builtin.shell: |
+    u={{ otel_agent_unit }}.service
+    systemctl stop "$u" >/dev/null 2>&1; rc=$?
+    # 5 = the unit is not loaded
+    [ "$rc" -eq 0 ] || [ "$rc" -eq 5 ] || exit 10
+    # no unit file: nothing to disable (a broken systemd has already failed the stop)
+    systemctl cat "$u" >/dev/null 2>&1 || exit 0
+    systemctl disable "$u" >/dev/null 2>&1 || exit 11
+  register: _otel_off
+  changed_when: false
+  failed_when: false
+
+# `state: absent` removes a link planted at the path, never its target, and does nothing when the
+# file is not there.
 - name: the agent's config
   become: true
   ansible.builtin.file:
