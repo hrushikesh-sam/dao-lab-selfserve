@@ -1,0 +1,81 @@
+# playbooks/tasks/profile_capture.yml — B-111a: add the device profile (daolab-profile/1) to the
+# capture report. snapshot_capture.yml includes this only when daolab_profile_enabled is true
+# (off by default) and the home was saved; it runs before the apps cleanup, which rebinds the
+# drivers it records. Read-only on the board.
+#
+# The report gains one last key, `profile`. A profile that can't be recorded never costs the user
+# the save: the key is null, and the engine then has nothing to replay. The script's output is
+# the user's board state (they were root on it), so it is only parsed as JSON, never templated;
+# no_log keeps addresses and ids out of the job's events (safe diagnostics: a fixed code only).
+#
+# Inputs, all from the DPU's inventory except usecase and hw_class (the runner): bdf (its
+# one-address roles; a list such as cpt_vfs is not a role), unsafe_roles, unsafe_ids,
+# unsafe_drivers. The script adds its own built-in unsafe lists.
+- name: the device profile is recorded, or left null
+  vars:
+    _prof_roles: "{{ bdf | default({}) | dict2items | selectattr('value', 'string') | list }}"
+    _prof_names: "{{ _prof_roles | map(attribute='key') | list }}"
+    _prof_addrs: "{{ _prof_roles | map(attribute='value') | list }}"
+  block:
+    - name: the profile's inputs have their strict shape (before any use)
+      ansible.builtin.set_fact:
+        _prof_ok: >-
+          {{ _prof_names | length > 0
+             and _prof_names | reject('match', '^[a-z][a-z0-9_]{0,31}$') | list | length == 0
+             and _prof_addrs | reject('match', '^[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}[.][0-7]$') | list | length == 0
+             and unsafe_roles is defined and unsafe_ids is defined and unsafe_drivers is defined
+             and unsafe_roles | reject('match', '^[a-z][a-z0-9_]{0,31}$') | list | length == 0
+             and unsafe_ids | reject('match', '^[0-9a-f]{4}:[0-9a-f]{4}$') | list | length == 0
+             and unsafe_drivers | reject('match', '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$') | list | length == 0
+             and (usecase | default('', true)) is match('^[a-z0-9]+(-[a-z0-9]+)*$')
+             and (hw_class | default('', true)) is match('^([a-z0-9]+(-[a-z0-9]+)*)?$') }}
+
+    - name: "step: capture_profile"
+      become: true
+      ansible.builtin.script:
+        cmd: >-
+          daolab-profile.py --mode=capture --sysfs={{ daolab_sysfs | default('/sys') | quote }}
+          --usecase={{ usecase | quote }} --hw-class={{ hw_class | default('', true) | quote }}
+          {% for r in _prof_roles %}--role={{ r.key }}={{ r.value }} {% endfor %}
+          {% for x in unsafe_roles %}--unsafe-role={{ x }} {% endfor %}
+          {% for x in unsafe_ids %}--unsafe-id={{ x }} {% endfor %}
+          {% for x in unsafe_drivers %}--unsafe-driver={{ x }} {% endfor %}
+        executable: /usr/bin/python3 -I
+      register: _prof
+      changed_when: false
+      failed_when: false
+      no_log: true
+      when: _prof_ok | bool
+
+    - name: the profile, when the script printed one
+      ansible.builtin.set_fact:
+        _prof_doc: "{{ _prof.stdout_lines | map('trim') | select | list | last | from_json }}"
+      no_log: true
+      when:
+        - _prof_ok | bool
+        - (_prof.rc | default(1)) == 0
+        - _prof.stdout_lines | default([]) | map('trim') | select | list | length == 1
+
+    - name: it has the contract's keys
+      ansible.builtin.set_fact:
+        _prof_good: >-
+          {{ _prof_doc is defined and _prof_doc is mapping
+             and (_prof_doc.keys() | list) == ['schema', 'hw_class', 'usecase', 'devices',
+                                               'hugepages', 'vf_counts']
+             and _prof_doc.schema == 'daolab-profile/1' }}
+      no_log: true
+
+  rescue:
+    - name: anything unexpected leaves it null
+      ansible.builtin.set_fact:
+        _prof_good: false
+
+- name: the report gains the profile (null when there is none)
+  ansible.builtin.set_fact:
+    _report: "{{ _report | combine({'profile': (_prof_doc if _prof_good | bool else none)}) }}"
+  no_log: true
+
+- name: say when it was not recorded (fixed text)
+  ansible.builtin.debug:
+    msg: "device profile not recorded; the home is saved"
+  when: not (_prof_good | bool)
