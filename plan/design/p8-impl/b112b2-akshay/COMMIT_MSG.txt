@@ -1,0 +1,193 @@
+Run the tripwire after every cleanup and act on it (B-112b-2)
+
+What
+- The engine runs the tripwire checker after every verify_clean, in
+  all four cleanup and reconcile paths (snapshot-enabled or not), when
+  the DPU's recorded hw_class has a baseline in the new setting
+  DAOLAB_TRIPWIRE_DIR (default ./deploy/tripwire). It is skipped when
+  verify_clean could not run, which is not clean already.
+  - Findings are residue, tripwire:<class>:<count>. They go through
+    the existing reconcile loop and quarantine, and a later clean run
+    frees the setup.
+  - No baseline: skipped, counted (TickResult.tripwire_skipped) and
+    logged. The setup is freed as before, with the same steps and
+    audit keys.
+  - No result (unusable baseline, staging, transport or output): not
+    clean, "tripwire: could not verify (<fixed code>)".
+- Delivery: tripwire_stage.yml (new) recreates the root-only
+  /var/lib/daolab/tripwire before every run, copies the checker and
+  compares its sha256 with the controller's file. The engine then runs
+  it over dputransport with the baseline on stdin. The baseline never
+  goes through Ansible and is never a file on the DPU.
+- dputransport.run_root_text (new) returns raw stdout. It makes the
+  same argument, host, known_hosts, env and sudo -n checks as
+  run_root, adds python's -B, reads at most 16 MiB, drops stderr and
+  logs only the rc. run_root, which the restore uses, is unchanged.
+- Two-admin tripwire_accept and tripwire_rebaseline (target_ref = the
+  hw_class), executed by the engine. There is no migration.
+  - The finding is the newest one for the hw_class recorded before the
+    request. The cleanup/reconcile audit row now also holds the
+    hw_class and baseline version when a check gave a result, and
+    audit ids order that row and the approval_request row.
+  - Approval alone frees nothing. The first check for the hw_class
+    after the approval that gave a result while verify_clean was clean
+    uses it up (the DDL 3.6 CAS), whether or not it matches.
+    Otherwise a stale approval would block new requests for the
+    hw_class. Only a failed baseline write leaves it open.
+  - accept ignores the items with exactly the same class and count, on
+    the same baseline version and the same reservation, in that run.
+  - rebaseline (synthetic only) also needs every item to match. It
+    collects the board again, requires the collect to differ from
+    version N by exactly the approved counts, keeps N as
+    synthetic-<hw_class>.v<N>.json, puts N+1 in its place (temp file
+    and os.replace), and checks the board against N+1.
+  - Their audit rows hold class, count and baseline version only. One
+    row with no class and count 0 means: used up with no effect.
+- Cleanup and reconcile stop and disable the otel agent (shared
+  otel_agent remove.yml). A failed stop or disable is now a failed
+  step. A missing unit is fine.
+- Cleanup removes stale restore ciphertext
+  (/var/lib/daolab/restore/*.age) only when that directory is a real
+  one. It removes files and links directly in it, never a link's
+  target. A failed removal is a failed step.
+
+Why
+- Until now nothing ran the checker, so what a booking left outside
+  /home/lab, in the classes the tripwire checks, could reach the next
+  user unnoticed.
+- Same reservation (stricter than the spec, which says the next run
+  for the hw_class): only class, count and version are stored, never
+  what was found. Without this rule, an accept for one booking could
+  hide another user's leftover that has the same class, count and
+  version, and a re-baseline could put it into the baseline.
+- The engine executes the approvals, not the approvals hook table:
+  hooks run in the API process, which does not import the engine. The
+  engine already has the DPU connection. Lost-key resets have the same
+  split: keys.execute_due_resets does the execution, not a hook.
+- run_root accepts only the restore's JSON report, so it could not
+  carry the checker's output.
+- cleanup.yml hid a failed disable behind "|| true", and reconcile
+  never stopped the agent. Its enable link could then show up as
+  tripwire:boot, and a running agent kept the old reservation's
+  labels. The failures are reported in the last task: the board is the
+  only host of its play, so failing earlier would skip the app cleanup
+  and, in cleanup.yml, the VM destroy. If an earlier play fails first,
+  the report may not run.
+- A ciphertext staged by an engine that died stayed on the DPU until
+  the next restore there (B-110's follow-up).
+
+Files
+- service/engine.py
+- service/runner.py
+- service/tripwire.py
+- service/dputransport.py
+- service/config.py
+- service/models.py (two audit actions)
+- .env.example (DAOLAB_TRIPWIRE_DIR)
+- playbooks/cleanup.yml
+- playbooks/reconcile.yml
+- playbooks/roles/otel_agent/tasks/remove.yml
+- playbooks/tripwire_stage.yml (new)
+- deploy/tripwire/README.md
+- tests/test_engine_tripwire.py (new)
+- tests/test_playbooks_tripwire.py (new)
+- tests/test_playbooks_cleanup_residue.py
+
+Verified
+Python 3.12.13. Every run had ansible pinned
+(DAOLAB_TEST_ANSIBLE_PLAYBOOK).
+- Baseline at the base commit, full suite, ansible-core 2.21.6:
+  2532 passed, 4 skipped, 0 failed.
+- Red, tests only: 15 failed, 52 errors, 16 passed. Most new tests
+  stopped at the missing setting or at an import error, so they did
+  not reach their own assertions. The 16 passes are the 12 existing
+  residue tests and 4 guards that already hold at the base.
+- Green, the three new or touched test files: 111 passed.
+- Final, full suite, ansible-core 2.21.6: 2631 passed, 4 skipped,
+  0 failed. That is the baseline plus 99 new tests, with the same
+  skips (playwright, sshd x3). No existing expectation changed.
+- Final, the 31 test files that mention ansible, ansible-core 2.20.11:
+  1612 passed, 1 skipped (sshd), 0 failed.
+- The Python 3.10 run was not needed: no DPU script and no file in
+  tests/dpu changed.
+- The real checker runs against a fake board through
+  LocalTransport.run_root_text: in one test after being staged by
+  tripwire_stage.yml, in another through the engine, from quarantine
+  to re-baseline. The ssh side is tested by its argv only. Nothing was
+  run against the real board.
+- Safe output: planted names and fingerprints are absent from the
+  logs and a DB dump; the runner test's baseline is absent from the
+  job dir, extra vars and environment. An S-shaped value in a stale
+  ciphertext file is absent from the playbook output. The tripwire
+  path handles neither S nor a nonce.
+- The staged files match the hashes taken before the final runs. The
+  patch applies to the base commit with git apply --index and gives
+  the same tree. git diff --cached --check is clean.
+- Akshay checked systemctl stop and systemctl cat on a missing unit on
+  the board by hand.
+
+Interface
+- DAOLAB_TRIPWIRE_DIR / settings.tripwire_dir. The file name decides
+  the kind: <hw_class>.json is production, synthetic-<hw_class>.json
+  is synthetic, and production wins.
+- Runner.tripwire(res, step, *, mode, data) -> (rc, stdout), optional.
+  A runner without it is never clean on a setup that has a baseline.
+- dputransport run_root_text(script_path, args, stdin, timeout)
+  -> (rc, stdout), and the new error dputransport:too_large.
+- service.tripwire: read_baseline, write_next, check_items,
+  collect_text, collect_input, ignore_of, diff_items.
+  load_baseline, parse_output and build_baseline are unchanged for
+  their callers.
+- Job step check_tripwire, only when there is a baseline. Audit
+  actions tripwire_accept and tripwire_rebaseline. The cleanup and
+  reconcile audit detail gains "tripwire": {"hw_class",
+  "baseline_version"} only when the last check gave a result.
+
+For Rama
+- MUST (service/api.py, not changed here): refuse a skip_verify
+  force-clean when the residue contains tripwire:, on any setup. Today
+  it is refused only on snapshot-enabled setups. Elsewhere one admin
+  can free a setup with a tripwire finding, which bypasses the
+  two-admin rule.
+- FYI, baseline names: synthetic-<hw_class>.json (synthetic) and
+  <hw_class>.json (production). Q-BASELINE uses the second name for
+  synthetic files, but the format has no field for the kind, so the
+  name has to show it.
+- The audit trail does not hold the baseline's sha256 (design v1.1
+  section 3: class, count and version only), although the task list
+  asks for it. A file edited without a new version number leaves no
+  trace there.
+- A count is not an identity. In the same reservation, a different
+  leftover with the same class and count still matches an accept or a
+  re-baseline.
+- An accepted difference that stays on the board is reported again by
+  the next cleanup.
+- A re-baseline writes into DAOLAB_TRIPWIRE_DIR, by default the
+  checkout. In production, use a directory outside it that the engine
+  can write. Production baselines are still yours, and the engine
+  refuses to re-baseline them.
+
+Follow-ups
+- Measure the check on the board before a real hw_class gets a
+  baseline: each check adds one playbook and one ssh run, up to three
+  times per cleanup job with the default two reconcile attempts
+  (DAOLAB_CLEANUP_MIN). The proc and tmp classes can also change on
+  their own.
+- Detection only: a process that survives cleanup can change the
+  staged checker between its sha256 check and the run.
+- If the engine dies between os.replace and the commit, version N+1
+  stays with no audit row. The next check that gives a result while
+  verify_clean is clean uses the approval up with no effect.
+- If the agent's unit file was deleted during the booking, its
+  dangling enable link is not removed. The boot class reports it if it
+  is not in the baseline.
+- An unmatched approval can be used up by another setup with the same
+  hw_class. The admins then ask again.
+
+Patch
+B112B2-tripwire-engine.patch (git diff --cached --binary against the
+base commit 0b4927ffe59a58167fff6ace080e0c97a6af01c4)
+sha256 1b959ef3f30bda4371df762323a46f7f798e5fbd149296663d201fe900e14394
+tree 39b1e483fb0467b39c75c0bef34d688fa9260a00
+
+Evidence: branch akshay-p8-gate, plan/design/p8-impl/b112b2-akshay/

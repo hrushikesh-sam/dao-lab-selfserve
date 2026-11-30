@@ -1,0 +1,2547 @@
+diff --git a/.env.example b/.env.example
+index c46edee..ec8fd81 100644
+--- a/.env.example
++++ b/.env.example
+@@ -69,3 +69,6 @@ DAOLAB_SNAPSHOT_CAP_BYTES=536870912
+ # (keep it below DAOLAB_JOB_TIMEOUT_SEC)
+ DAOLAB_SSH_KNOWN_HOSTS=~/.ssh/known_hosts
+ DAOLAB_RESTORE_TIMEOUT_SEC=900
++# B-112b-2: the tripwire baselines, one file per hw_class (deploy/tripwire/README.md). A
++# re-baseline writes here: in production use a directory outside the checkout
++DAOLAB_TRIPWIRE_DIR=./deploy/tripwire
+diff --git a/deploy/tripwire/README.md b/deploy/tripwire/README.md
+index 385ab3f..ae916cb 100644
+--- a/deploy/tripwire/README.md
++++ b/deploy/tripwire/README.md
+@@ -1,4 +1,4 @@
+-# Tripwire: checking the board after every cleanup (B-112a)
++# Tripwire: checking the board after every cleanup (B-112a, B-112b-2)
+ 
+ After a booking is cleaned up, the tripwire looks at the rest of the board, outside `/home/lab`, for
+ anything the user may have left behind that could affect the next user: an extra sudo rule, an SSH key,
+@@ -7,11 +7,56 @@ of fingerprints of a known-good board) and reports only **"class X: N difference
+ what or where.
+ 
+ - The checker: `playbooks/files/daolab-tripwire.py` (runs on the DPU; Python 3.10 standard library only).
+-- The controller side: `service/tripwire.py`: `load_baseline`, `parse_output`, `build_baseline`.
++- The controller side: `service/tripwire.py`: reads, checks and replaces baselines, and parses the
++  checker's answer.
++- Getting it onto the board: `playbooks/tripwire_stage.yml` copies the checker, and
++  `service/dputransport.py` (`run_root_text`) runs it.
++- When it runs and what follows: `service/engine.py` (`_verify`).
+ - A synthetic baseline for tests: `deploy/tripwire/synthetic-test.json` (hw_class `test`).
+ 
+-Wiring it into the runner/engine (the `tripwire` residue kind, quarantine, the two-admin accept and
+-re-baseline flow) is B-112b. Nothing calls the tripwire yet.
++## When it runs, and what a finding does (B-112b-2)
++
++The engine runs the check after **every `verify_clean`**, in cleanup and reconcile (force-clean) jobs,
++on any setup whose DPU's recorded `hw_class` has a baseline in `DAOLAB_TRIPWIRE_DIR` (default
++`./deploy/tripwire`). It is skipped when verify_clean itself could not run: that is not clean already.
++
++| Situation | Result |
++|---|---|
++| No baseline for the `hw_class` | skipped and counted (`event=tripwire_skipped`, `TickResult.tripwire_skipped`). Everything else is as it was before the tripwire |
++| `tripwire:ok` | clean |
++| Findings | residue `tripwire:<class>:<count>`: the usual reconcile attempts, then quarantine. A later clean run frees the setup |
++| No result: an unusable baseline, or a staging, transport or output error | **not clean**: `tripwire: could not verify (<fixed code>)`, then quarantine |
++
++Each run first stages the checker again: whatever is at `/var/lib/daolab/tripwire` is removed, the
++directory is made again (0700), the checker is copied (0600), and its sha256 is compared with the
++controller's file. The checker then runs as `sudo -n /usr/bin/python3 -I -B <script> --mode check` over
++plain ssh with strict host key checking, and **the baseline is its stdin**. The baseline never goes
++through Ansible and is never a file on the DPU. At most 16 MiB of output is read, and the run stops
++after 300 s. Only `tripwire:<class>:<count>`, `tripwire:ok` and fixed codes reach logs, the DB or job
++steps.
++
++### Accepting a finding, or replacing the baseline
++
++Both need two different admins: one requests it (`POST /admin/approvals` with `tripwire_accept` or
++`tripwire_rebaseline`, `target_ref` = the `hw_class`), another approves it. **Approval alone frees
++nothing.** The engine executes it in a run, so force-clean the setup after the approval.
++
++- **Which finding:** the newest one recorded for that `hw_class` **before the request**. The job's audit
++  row holds its items, the `hw_class` and the baseline version.
++- **Used once:** by the first check for that `hw_class` after the approval that gave a result while
++  verify_clean was clean, **whether or not it matches**. If it does not match, it has no effect and the
++  admins ask again. If it stayed open, it would block new requests for that `hw_class`.
++- **The same reservation and baseline version only.** Only counts are stored, never what was found, so
++  otherwise an accept for one booking could hide another user's leftover with the same class and count.
++- **`tripwire_accept`** ignores the items with exactly the same class and count, in that run only. Any
++  other item still quarantines. If the difference stays on the board, the next cleanup reports it again.
++- **`tripwire_rebaseline`** (synthetic only) needs every item to match. It collects the board again with
++  the baseline's own ignore globs and requires the collect to differ from version N by exactly those
++  counts. It keeps N as `synthetic-<hw_class>.v<N>.json`, puts N+1 in its place (temp file +
++  `os.replace`), then checks the board against N+1. If the write fails, nothing is used up.
++- **Audit:** `tripwire_accept` / `tripwire_rebaseline` rows hold the class, count and baseline version
++  only (for a re-baseline, the new version), one row per class. One row with no class and count 0 means
++  it was used up with no effect.
+ 
+ ## Detection only
+ 
+@@ -27,8 +72,10 @@ class only *partly* cover tampering with the checker itself. Firmware, the BMC a
+ are out of scope.
+ 
+ The authoritative baseline lives **on the controller**, never on the DPU (Q-BASELINE). A copy on the DPU
+-could have been edited by the user. B-112b streams the exact baseline bytes to the checker and records
+-the file's sha256 (from `load_baseline`) in the audit trail.
++could have been edited by the user. The engine reads the file once, checks those bytes and streams the
++same bytes to the checker. The audit trail holds the baseline **version**, not the file's sha256 (design
++v1.1 §3: class, count and version only), so a file edited without a new version number leaves no trace
++there. Always raise the version.
+ 
+ ## Running the checker
+ 
+@@ -37,9 +84,9 @@ daolab-tripwire.py --mode check|collect [--root DIR] [--proc DIR] [--input-fd N]
+ ```
+ 
+ It reads **one JSON document**, from stdin or, with `--input-fd N`, from that file descriptor. The second
+-form is for when the script itself arrives on stdin (`python3 -I -B -c <bootstrap>`); B-112b chooses the
+-transport. `--root` (default `/`) and `--proc` (default `/proc`) exist so tests can run it on a fake board.
+-B-112b should run it as `python3 -I -B`: isolated mode ignores `PYTHON*` variables and the user site, and
++form is for when the script itself arrives on stdin (`python3 -I -B -c <bootstrap>`); the engine stages
++the script and uses stdin. `--root` (default `/`) and `--proc` (default `/proc`) exist so tests can run it on a fake board.
++The engine runs it as `python3 -I -B`: isolated mode ignores `PYTHON*` variables and the user site, and
+ `-B` writes no bytecode.
+ 
+ | Mode | Input | Output (exit 0) |
+@@ -120,6 +167,17 @@ tamper guard. Since B-112b-1 the ml-tvm cleanup removes it, so it is absent betw
+ 
+ ## Baselines: synthetic and production
+ 
++The format has no field for the kind, so **the file name decides** it, in `DAOLAB_TRIPWIRE_DIR`:
++
++| File | Kind |
++|---|---|
++| `<hw_class>.json` | production. It wins when both exist, and is never re-baselined |
++| `synthetic-<hw_class>.json` | synthetic |
++| `synthetic-<hw_class>.v<N>.json` | an old synthetic version kept by a re-baseline; never read |
++
++With the default directory, a re-baseline writes into the checkout. Outside development, use a directory
++elsewhere that the engine can write.
++
+ - **Synthetic** baselines (`deploy/tripwire/synthetic-<hw_class>.json`) are built from the tests' fake
+   board and exist for tests only. They contain no real board's contents.
+ - **Production** baselines (`/etc/daolab/tripwire/` on the controller, Q-BASELINE) are **OPEN: Rama
+@@ -152,8 +210,14 @@ in their records (`sched`, `boot`, `kmod`, `mount`, `proc`) must match exactly.
+   does a second process with an exe and uid already in the baseline.
+ - Fingerprints of guessable records (e.g. a passwd line) can be confirmed by someone holding the baseline
+   or the collect output. Keep collect output out of job logs.
+-- A root user can make the checker slow (millions of files in `/tmp`). B-112b's timeout then means "could
+-  not verify", which is not clean.
++- A root user can make the checker slow (millions of files in `/tmp`). The 300 s timeout then means
++  "could not verify", which is not clean.
++- A process that survives cleanup can change the staged checker between its sha256 check and the run.
++- A count is not an identity: in the same reservation, a different leftover with the same class and count
++  matches an accept or a re-baseline.
++- If the engine dies between writing N+1 and the database commit, N+1 stays with no audit row. The
++  approval is then used up, with no effect, by the next check that gave a result while verify_clean was
++  clean.
+ 
+ ## Not covered (for Rama: production baselines)
+ 
+@@ -168,5 +232,8 @@ These can affect the next user but are in no class:
+ 
+ - `tests/dpu/test_tripwire.py`: the checker on a fake board under `tmp_path` (stdlib + pytest, no
+   conftest). Run it on the DPU's Python too: `python3.10 -m pytest tests/dpu/test_tripwire.py --confcutdir=tests/dpu`.
++- `tests/test_engine_tripwire.py`: the engine (quarantine, accept, re-baseline) and the runner's side.
++- `tests/test_playbooks_tripwire.py`: the staging, the raw transport, and the real checker through both
++  on a fake board.
+ - `tests/test_tripwire.py`: `service/tripwire.py`, plus a cross-check that the checker refuses every
+   baseline the loader refuses.
+diff --git a/playbooks/cleanup.yml b/playbooks/cleanup.yml
+index a0eb3e5..9281479 100644
+--- a/playbooks/cleanup.yml
++++ b/playbooks/cleanup.yml
+@@ -3,12 +3,15 @@
+ #   play 0   localhost  resolve the setup
+ #   play 1   the DPU    revoke the owner's access FIRST (sessions killed, key emptied, password
+ #                       scrambled, account locked + expired: access ends at end_at whatever
+-#                       else happens - plan/09 §7), stop the reservation's telemetry agent and
+-#                       remove its config (it names the reservation and its user; B-112b-1)
++#                       else happens - plan/09 §7), stop and disable the reservation's
++#                       telemetry agent and remove its config (it names the reservation and its
++#                       user; B-112b-1), remove stale restore ciphertext (B-112b-2)
+ #   apps/    the DPU    the app's cleanup by its runbook (apps/<app>/cleanup.yml: VPP stopped
+ #                       and its port given back to the kernel, SmartNIC stopped and its devices
+ #                       rebound, nginx-tls left running as the board's resting state)
+ #   play 2   dom0s      destroy the reservation's daolab-r<id>-* VMs (their VFs go back)
++#   play 3   the DPU    fail if the agent or the ciphertext of play 1 could not be dealt with
++#                       (B-112b-2): reported last, so it never stops the rest of the cleanup
+ #
+ # The DPU keeps its hw_class (plan/01 invariant). Safe on an already-clean testbed. Its result
+ # is not trusted: the engine runs verify_clean.yml after it either way and reconciles residue.
+@@ -28,16 +31,29 @@
+         name: dpu_access
+         tasks_from: revoke
+ 
+-    - name: the reservation's otel agent
+-      become: true
+-      ansible.builtin.shell: systemctl disable --now daolab-otel 2>/dev/null || true
+-      changed_when: false
+-
+-    - name: the agent's config, which names the reservation and its user (B-112b-1)
++    - name: the reservation's otel agent and its config, which names the reservation and its user
+       ansible.builtin.include_role:
+         name: otel_agent
+         tasks_from: remove
+ 
++    # B-112b-2 (B-110's follow-up): a ciphertext staged by an engine that died stays in the
++    # root-only restore dir. Only files and links named *.age directly in it go (a link, never its
++    # target), and only when the dir is a real one: a link planted there is not followed. A
++    # restore can't be running (one mutating job per setup). Output: a count only.
++    - name: stale restore ciphertext
++      become: true
++      ansible.builtin.shell: |
++        d={{ (daolab_dpu_root | default('') ~ '/var/lib/daolab/restore') | quote }}
++        [ -d "$d" ] && [ ! -L "$d" ] || exit 0
++        find "$d" -mindepth 1 -maxdepth 1 -name '*.age' ! -type d -printf x 2>/dev/null | wc -c
++        find "$d" -mindepth 1 -maxdepth 1 -name '*.age' ! -type d -delete >/dev/null 2>&1
++      register: _restore_stale
++      changed_when: (_restore_stale.stdout | default('0') | int) > 0
++      failed_when: false
++      when: >-
++        (daolab_dpu_root | default('')) == ''
++        or (daolab_dpu_root is match('^/[A-Za-z0-9._/-]+$') and '..' not in daolab_dpu_root)
++
+ - name: the DAO app's cleanup
+   ansible.builtin.import_playbook: "apps/{{ daolab_app | default('none') }}/cleanup.yml"
+ 
+@@ -56,3 +72,18 @@
+       loop_control:
+         label: "{{ item.name }}"
+       changed_when: true
++
++- name: report what could not be cleaned on the DPU
++  hosts: r_dpu
++  gather_facts: false
++  tasks:
++    - name: the otel agent was stopped and disabled, the restore ciphertext removed
++      ansible.builtin.fail:
++        msg: >-
++          {{ ((['otel agent: ' ~ ({10: 'stop', 11: 'disable'}[_otel_rc] | default('cleanup'))
++                ~ ' failed'] if _otel_rc != 0 else [])
++              + (['restore ciphertext: removal failed'] if _stale_rc != 0 else [])) | join('; ') }}
++      when: _otel_rc != 0 or _stale_rc != 0
++      vars:
++        _otel_rc: "{{ _otel_off.rc | default(1) | int }}"
++        _stale_rc: "{{ 0 if _restore_stale is skipped else (_restore_stale.rc | default(1) | int) }}"
+diff --git a/playbooks/reconcile.yml b/playbooks/reconcile.yml
+index 5c56a07..860380b 100644
+--- a/playbooks/reconcile.yml
++++ b/playbooks/reconcile.yml
+@@ -5,9 +5,11 @@
+ #   1. on each dom0, through Xen Orchestra (B-93): every VM named daolab-r<id>-* -> hard
+ #      shutdown + delete (the VM, its VIFs and VDIs; its SR-IOV VF goes back to the PF);
+ #   2. on the DPU: the app's runbook cleanup again (apps/<app>/cleanup.yml), then every
+-#      daolab-app-* unit stopped (hw_class untouched, plan/01 invariant) and the otel agent's
+-#      config removed (it names the reservation and its user; B-112b-1);
+-#   3. on the DPU: every session / process of the shared lab login killed.
++#      daolab-app-* unit stopped (hw_class untouched, plan/01 invariant), the otel agent stopped
++#      and disabled (B-112b-2) and its config removed (it names the reservation and its user;
++#      B-112b-1);
++#   3. on the DPU: every session / process of the shared lab login killed. Then the run fails if
++#      the agent could not be stopped or disabled: last, so it never stops the rest (B-112b-2).
+ #
+ # Every step is idempotent and safe on a clean testbed. Followed by verify_clean.yml.
+ # Extra vars: reservation_id, setup (+ what play 0 reads).
+@@ -62,7 +64,7 @@
+       register: _stop
+       changed_when: "'stopped:' in _stop.stdout"
+ 
+-    - name: the otel agent's config, which names the reservation and its user (B-112b-1)
++    - name: the otel agent and its config, which names the reservation and its user
+       ansible.builtin.include_role:
+         name: otel_agent
+         tasks_from: remove
+@@ -80,3 +82,10 @@
+ 
+     - name: hugepages back to the baseline
+       ansible.builtin.include_tasks: tasks/release_hugepages.yml
++
++    - name: the otel agent was stopped and disabled
++      ansible.builtin.fail:
++        msg: "otel agent: {{ {10: 'stop', 11: 'disable'}[_otel_rc] | default('cleanup') }} failed"
++      when: _otel_rc != 0
++      vars:
++        _otel_rc: "{{ _otel_off.rc | default(1) | int }}"
+diff --git a/playbooks/roles/otel_agent/tasks/remove.yml b/playbooks/roles/otel_agent/tasks/remove.yml
+index 2d04e13..12e4976 100644
+--- a/playbooks/roles/otel_agent/tasks/remove.yml
++++ b/playbooks/roles/otel_agent/tasks/remove.yml
+@@ -1,7 +1,30 @@
+-# Cleanup and reconcile (B-112b-1): the agent's config goes. It names the reservation, its user
+-# and the collector; a board that was never booked has none, so a board between bookings has
+-# none either. Only deploy (main.yml) writes it again. `state: absent` removes a link planted at
+-# the path, never its target, and does nothing when the file is not there.
++# Cleanup and reconcile: the agent is stopped and disabled (B-112b-2), and its config goes
++# (B-112b-1). The config names the reservation, its user and the collector, and a running agent
++# keeps them in memory; a board that was never booked has neither the config nor the enable link,
++# so a board between bookings has neither. Only deploy (main.yml) puts them back.
++#
++# A failure to stop or disable doesn't stop the rest of the cleanup: the board is the only host
++# of its play, so failing here would end the run before the app cleanup and the VMs' destroy.
++# The result is kept in _otel_off, and each playbook fails on it in its last task.
++# rc 10 = stop, 11 = disable.
++# `stop` and `disable` are separate: `stop` still works on a running agent whose unit file was
++# deleted. No output but the rc.
++- name: the agent is stopped and disabled (a missing unit is fine)
++  become: true
++  ansible.builtin.shell: |
++    u={{ otel_agent_unit }}.service
++    systemctl stop "$u" >/dev/null 2>&1; rc=$?
++    # 5 = the unit is not loaded
++    [ "$rc" -eq 0 ] || [ "$rc" -eq 5 ] || exit 10
++    # no unit file: nothing to disable (a broken systemd has already failed the stop)
++    systemctl cat "$u" >/dev/null 2>&1 || exit 0
++    systemctl disable "$u" >/dev/null 2>&1 || exit 11
++  register: _otel_off
++  changed_when: false
++  failed_when: false
++
++# `state: absent` removes a link planted at the path, never its target, and does nothing when the
++# file is not there.
+ - name: the agent's config
+   become: true
+   ansible.builtin.file:
+diff --git a/playbooks/tripwire_stage.yml b/playbooks/tripwire_stage.yml
+new file mode 100644
+index 0000000..a140a6a
+--- /dev/null
++++ b/playbooks/tripwire_stage.yml
+@@ -0,0 +1,98 @@
++# playbooks/tripwire_stage.yml — B-112b-2: put the tripwire checker on the DPU (design v1.1 §3;
++# task list Q-BASELINE).
++#
++#   play 0   localhost  resolve the setup
++#   play 1   the DPU    remove whatever is at /var/lib/daolab/tripwire (the user was root: a
++#                       planted link goes, its target stays), make it again (0700), copy
++#                       daolab-tripwire.py into it (0600) and compare its sha256 with the
++#                       controller's file
++#
++# The engine runs this before every check, then runs the checker over ssh with the baseline on its
++# stdin (service/dputransport.py run_root_text). The baseline never comes here and is never a file
++# on the DPU: the authoritative copy is the controller's. No tripwire class looks at
++# /var/lib/daolab, so the staged checker is not a finding.
++#
++# Extra vars: reservation_id, setup + what play 0 reads (tasks/resolve.yml).
++# For tests only: daolab_dpu_root (a prefix for /var/lib/daolab).
++#
++# The tasks are no_log and every failure message is a fixed "tripwire stage: ..." text. No task is
++# named "step: ...": the engine records the one job step, check_tripwire.
++- name: resolve the setup
++  hosts: localhost
++  gather_facts: false
++  tasks:
++    - name: resolve
++      ansible.builtin.import_tasks: tasks/resolve.yml
++
++- name: stage the tripwire checker on the DPU
++  hosts: r_dpu
++  gather_facts: false
++  vars:
++    _dpu_root: "{{ daolab_dpu_root | default('') }}"
++    _tripdir: "{{ _dpu_root }}/var/lib/daolab/tripwire"
++    _checker: "{{ playbook_dir }}/files/daolab-tripwire.py"
++  tasks:
++    - name: the prefix has its strict shape (before any use)
++      ansible.builtin.assert:
++        that:
++          - _dpu_root == '' or _dpu_root is match('^/[A-Za-z0-9._/-]+$')
++          - "'..' not in _dpu_root"
++        fail_msg: "tripwire stage: bad input"
++        quiet: true
++
++    - name: stage
++      block:
++        - name: remove what is there
++          become: true
++          ansible.builtin.file:
++            path: "{{ _tripdir }}"
++            state: absent
++          no_log: true
++
++        - name: the checker's dir, root-only
++          become: true
++          ansible.builtin.file:
++            path: "{{ _tripdir }}"
++            state: directory
++            mode: "0700"
++          no_log: true
++
++        - name: the checker, root-only
++          become: true
++          ansible.builtin.copy:
++            src: "{{ _checker }}"
++            dest: "{{ _tripdir }}/daolab-tripwire.py"
++            mode: "0600"
++          no_log: true
++
++        - name: the staged checker's sha256
++          become: true
++          ansible.builtin.stat:
++            path: "{{ _tripdir }}/daolab-tripwire.py"
++            checksum_algorithm: sha256
++            get_checksum: true
++          register: _staged
++          no_log: true
++
++        - name: the controller's checker's sha256
++          delegate_to: localhost
++          become: false
++          ansible.builtin.stat:
++            path: "{{ _checker }}"
++            checksum_algorithm: sha256
++            get_checksum: true
++          register: _source
++          no_log: true
++
++        - name: they are the same file
++          ansible.builtin.assert:
++            that:
++              - _staged.stat.isreg
++              - _staged.stat.checksum == _source.stat.checksum
++            fail_msg: "tripwire stage: sha256 mismatch"
++            quiet: true
++
++      rescue:
++        - name: the staging failed
++          ansible.builtin.fail:
++            msg: "tripwire stage: failed"
+diff --git a/service/config.py b/service/config.py
+index 0edffe7..3fd7f19 100644
+--- a/service/config.py
++++ b/service/config.py
+@@ -61,6 +61,7 @@ class Settings:
+     snapshot_cap_bytes: int
+     ssh_known_hosts: str
+     restore_timeout_sec: int
++    tripwire_dir: str
+ 
+     @classmethod
+     def from_env(cls) -> "Settings":
+@@ -130,6 +131,9 @@ class Settings:
+             # and a number, not secrets.
+             ssh_known_hosts=env("DAOLAB_SSH_KNOWN_HOSTS", "~/.ssh/known_hosts"),
+             restore_timeout_sec=int(env("DAOLAB_RESTORE_TIMEOUT_SEC", "900")),
++            # B-112b-2: the controller's tripwire baselines, one file per hw_class
++            # (deploy/tripwire/README.md). A path, not a secret.
++            tripwire_dir=env("DAOLAB_TRIPWIRE_DIR", "./deploy/tripwire"),
+         )
+ 
+ 
+diff --git a/service/dputransport.py b/service/dputransport.py
+index e2464a2..36bf284 100644
+--- a/service/dputransport.py
++++ b/service/dputransport.py
+@@ -19,13 +19,20 @@ key file, another connection type, host key checking off) is refused rather than
+ 
+ Logs carry the rc and the report's fixed status only: never stdin, stdout or stderr. Every
+ error is a TransportError whose str() is one fixed code (ERRORS).
++
++B-112b-2: `run_root_text` runs a root script the same way (the same argument, host and
++known_hosts checks, env and sudo -n, plus python's -B) and returns its raw stdout, at most
++MAX_TEXT bytes, for the tripwire checker, whose output is not a restore report. The caller
++parses it. stderr is dropped, and only the rc is logged. `run_root` is unchanged.
+ """
+ import json
+ import logging
+ import os
+ import re
++import selectors
+ import subprocess
+ import sys
++import time
+ from typing import Callable, Protocol
+ 
+ import yaml
+@@ -34,7 +41,9 @@ log = logging.getLogger("daolab.dputransport")
+ 
+ PYTHON = "/usr/bin/python3"
+ ERRORS = ("dputransport:bad_args", "dputransport:inventory", "dputransport:known_hosts",
+-          "dputransport:timeout", "dputransport:exec", "dputransport:bad_report")
++          "dputransport:timeout", "dputransport:exec", "dputransport:bad_report",
++          "dputransport:too_large")
++MAX_TEXT = 16 * 1024 * 1024           # run_root_text: the most stdout it takes
+ TEST_ONLY_FLAGS = ("--test-nonroot",)
+ ARG_RE = re.compile(r"[A-Za-z0-9._/=:-]{1,4096}")
+ PATH_RE = re.compile(r"/[A-Za-z0-9._/-]{1,4095}")
+@@ -62,6 +71,9 @@ class DpuTransport(Protocol):
+     def run_root(self, script_path: str, args: list[str], stdin: bytes,
+                  timeout: float) -> tuple[int, dict]: ...
+ 
++    def run_root_text(self, script_path: str, args: list[str], stdin: bytes,
++                      timeout: float) -> tuple[int, bytes]: ...
++
+ 
+ # ---- arguments and the report -------------------------------------------------------------------
+ 
+@@ -132,6 +144,66 @@ def _run(run: Callable, argv: list[str], stdin: bytes, timeout: float, env) -> t
+     return p.returncode, report
+ 
+ 
++def _pump(p, stdin: bytes, deadline: float) -> bytes:
++    """Write stdin and read stdout at the same time (either can be larger than a pipe holds),
++    until stdout ends. Raises TransportError past MAX_TEXT bytes or the deadline."""
++    out, sent = bytearray(), 0
++    view = memoryview(stdin)
++    with selectors.DefaultSelector() as sel:
++        for pipe, event in ((p.stdin, selectors.EVENT_WRITE), (p.stdout, selectors.EVENT_READ)):
++            os.set_blocking(pipe.fileno(), False)
++            sel.register(pipe, event)
++        while True:
++            left = deadline - time.monotonic()
++            if left <= 0:
++                raise TransportError("dputransport:timeout")
++            for key, _ in sel.select(left):
++                if key.fileobj is p.stdout:
++                    chunk = os.read(key.fd, 65536)
++                    if not chunk:
++                        return bytes(out)
++                    out += chunk
++                    if len(out) > MAX_TEXT:
++                        raise TransportError("dputransport:too_large")
++                    continue
++                try:
++                    sent += os.write(key.fd, view[sent:sent + 65536])
++                except BlockingIOError:
++                    continue
++                except BrokenPipeError:             # it stopped reading; its answer still counts
++                    sent = len(view)
++                if sent >= len(view):
++                    sel.unregister(p.stdin)
++                    p.stdin.close()
++
++
++def _run_text(argv: list[str], stdin: bytes, timeout: float, env) -> tuple[int, bytes]:
++    deadline = time.monotonic() + timeout
++    try:
++        p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
++                             stderr=subprocess.DEVNULL, env=env, bufsize=0)
++    except OSError:
++        log.warning("event=dpu_run_text rc=none status=exec_failed")
++        raise TransportError("dputransport:exec") from None
++    try:
++        out = _pump(p, stdin, deadline)
++        rc = p.wait(timeout=max(0.0, deadline - time.monotonic()))
++    except subprocess.TimeoutExpired:
++        log.warning("event=dpu_run_text rc=none status=timeout")
++        raise TransportError("dputransport:timeout") from None
++    except TransportError as e:
++        log.warning("event=dpu_run_text rc=none status=%s", e.code.partition(":")[2])
++        raise
++    finally:
++        if p.poll() is None:
++            p.kill()
++            p.wait()
++        for pipe in (p.stdin, p.stdout):
++            pipe.close()
++    log.info("event=dpu_run_text rc=%s", rc)
++    return rc, out
++
++
+ # ---- the inventory --------------------------------------------------------------------------------
+ 
+ def _load_yaml(path):
+@@ -252,6 +324,14 @@ class SshTransport:
+             raise TransportError("dputransport:known_hosts")
+         return _run(self._run, argv, stdin, timeout, _env())
+ 
++    def run_root_text(self, script_path: str, args: list[str], stdin: bytes,
++                      timeout: float) -> tuple[int, bytes]:
++        argv = self.argv(script_path, args)
++        if not os.path.isfile(self.known_hosts):
++            raise TransportError("dputransport:known_hosts")
++        argv.insert(len(argv) - len(args) - 1, "-B")       # python's, just before the script
++        return _run_text(argv, stdin, timeout, _env())
++
+ 
+ class LocalTransport:
+     """For tests: the same script and arguments, run locally with the same stdin. Absolute
+@@ -278,3 +358,13 @@ class LocalTransport:
+         self.calls.append({"script": script_path, "args": list(args), "argv": argv,
+                            "stdin": stdin, "env": env, "timeout": timeout})
+         return _run(self._run, argv, stdin, timeout, env)
++
++    def run_root_text(self, script_path: str, args: list[str], stdin: bytes,
++                      timeout: float) -> tuple[int, bytes]:
++        check_args(script_path, args)
++        argv = [self.python, "-I", "-B", self._map(script_path)] \
++            + [self._map(a) for a in args] + self.extra_args
++        env = _env()
++        self.calls.append({"script": script_path, "args": list(args), "argv": argv,
++                           "stdin": stdin, "env": env, "timeout": timeout})
++        return _run_text(argv, stdin, timeout, env)
+diff --git a/service/engine.py b/service/engine.py
+index f6e178c..bf1b0e8 100644
+--- a/service/engine.py
++++ b/service/engine.py
+@@ -106,6 +106,25 @@ touched, no residue. partial or a transport failure: residue restore_incomplete:
+ the SETUP is quarantined (not the slot's leased IPs, which its VMs still use; the end-of-slot
+ cleanup releases them as usual). A job crash recovery replays after `restore_started` is
+ restore_incomplete without contacting the DPU again. The snapshot row is never written.
++
++Tripwire (B-112b-2; design v1.1 §3): every verify_clean above, in all four cleanup / reconcile
++paths, is followed by the tripwire check when the DPU's recorded hw_class has a baseline in
++DAOLAB_TRIPWIRE_DIR (none: skipped, counted in TickResult.tripwire_skipped, logged; everything
++else as before). Its findings, tripwire:<class>:<count>, are residue like any other, so they go
++through the same reconcile loop and quarantine, and a later clean run frees the setup. A check
++that gives no result (bad baseline, staging, transport or output) is not clean: "tripwire: could
++not verify (<fixed code>)". The finished job's audit row records the hw_class and baseline
++version of the check.
++A two-admin tripwire_accept or tripwire_rebaseline approval (target = the hw_class) changes
++nothing by itself. The engine, not an approvals hook (those run in the API process), executes it
++in the first check after the approval that gave a result while verify_clean was clean, and that
++check uses it up whether or not it matches (else a stale one would block the class: the one-open
++index). The finding it covers is the newest one recorded before the request (audit ids order the
++two). It must be the SAME reservation's, with the same baseline version: only counts are stored,
++so without that an accept could hide another user's leftover. accept drops the items with exactly
++the class and count, once. rebaseline needs every item to match, collects the board again, checks
++that it differs from the baseline by exactly those counts, writes version N+1 (N is kept) and
++checks the board against it. A production baseline is refused.
+ """
+ import argparse
+ import json
+@@ -123,7 +142,7 @@ from dataclasses import dataclass
+ from datetime import datetime, timedelta, timezone
+ 
+ from . import agecli, config, health, hostcheck, ipam, migrations, models, otel
+-from . import runner as runner_mod, scheduler, snapshots, tickets
++from . import runner as runner_mod, scheduler, snapshots, tickets, tripwire
+ from .runner import RunResult
+ 
+ log = logging.getLogger("daolab.engine")
+@@ -160,6 +179,7 @@ class TickResult:
+     orphan_leases: int = 0   # leased addresses of terminal reservations released (B-73)
+     health_checked: int = 0  # active reservations whose health was evaluated (B-67)
+     went_down: int = 0       # ... of which flipped to `down` (webhook fired)
++    tripwire_skipped: int = 0  # tripwire checks skipped: no baseline for the DPU (B-112b-2)
+ 
+     @property
+     def total(self) -> int:
+@@ -364,17 +384,174 @@ def _maybe_free_setup(db, setup_id: int) -> None:
+         models.set_setup_availability(db, setup_id, "available")
+ 
+ 
++# ---- B-112b-2: the tripwire after every verify_clean ------------------------------------------
++
++TRIPWIRE_STEP = runner_mod.CHECK_FOR_KIND["tripwire"]
++
++
++def _dpu_hw_class(db, setup_id: int) -> str | None:
++    """What the DPU runs now (the row models.set_dpu_hw_class writes and the scheduler reads),
++    not the use case's class."""
++    row = db.execute("SELECT hw_class FROM resources WHERE setup_id = ? AND kind = 'dpu' "
++                     "ORDER BY name LIMIT 1", (setup_id,)).fetchone()
++    return row["hw_class"] if row else None
++
++
++def _tripwire_code(e: Exception) -> str:
++    """The fixed code of a failed check; never the exception's own text."""
++    if isinstance(e, (tripwire.TripwireError, *_transport_errors())):
++        return e.code
++    log.error("tripwire run failed: %s", type(e).__name__)
++    return "run_failed"
++
++
++def _verify(db, rn, res, ctx, sink, out: TickResult, seen: dict) -> RunResult:
++    """verify_clean, then the tripwire. `seen` is what the job's audit row gains: empty, or
++    {"tripwire": {"hw_class", "baseline_version"}} when the last check gave a result."""
++    seen.clear()
++    verified = _call(rn.verify_clean, ctx, sink, "verify_clean")
++    if not verified.ok and not verified.residue:
++        return verified                              # could not verify: not clean already
++    try:
++        base = tripwire.read_baseline(config.settings.tripwire_dir,
++                                      _dpu_hw_class(db, res["setup_id"]))
++        if base is None:
++            out.tripwire_skipped += 1
++            log.warning("event=tripwire_skipped reason=no_baseline count=%d",
++                        out.tripwire_skipped)
++            return verified
++        run = getattr(rn, "tripwire", None)
++        if not callable(run):
++            raise tripwire.TripwireError("no_runner")
++
++        def check(b):
++            return tripwire.check_items(*run(ctx, sink, mode="check", data=b.data))
++
++        def collect(b):
++            return run(ctx, sink, mode="collect", data=tripwire.collect_input(b.doc))
++
++        found = left = check(base)
++        if _is_clean(verified):
++            base, left = _tripwire_approvals(db, res, base, found, check, collect)
++    except Exception as e:                           # noqa: BLE001 — no result is never clean
++        error = f"tripwire: could not verify ({_tripwire_code(e)})"
++        sink(TRIPWIRE_STEP, "failed", error)
++        return RunResult(ok=False, error=error, residue=verified.residue)
++    seen["tripwire"] = {"hw_class": base.hw_class, "baseline_version": base.version}
++    sink(TRIPWIRE_STEP, "failed" if left else "ok", "; ".join(left or found) or "tripwire:ok")
++    if not left:
++        return verified
++    return RunResult(ok=False, error=verified.error or "residue found after cleanup",
++                     residue=tuple(verified.residue) + tuple(left))
++
++
++def _tripwire_finding(db, approval_id: int, hw_class: str):
++    """(reservation id, baseline version, items) of the newest finding for this hw_class that
++    was recorded before the approval was requested, or None. Both are audit rows, written in
++    the same transaction as what they record, so their ids order them; no column is needed."""
++    asked = db.execute("SELECT MIN(id) FROM audit_events WHERE action = 'approval_request' "
++                       "AND object_type = 'approval' AND object_id = ?",
++                       (approval_id,)).fetchone()[0]
++    if asked is None:
++        return None
++    for row in db.execute("SELECT object_id, detail FROM audit_events WHERE id < ? "
++                          "AND actor = 'engine' AND action IN ('cleanup', 'reconcile') "
++                          "AND object_type = 'reservation' ORDER BY id DESC", (asked,)):
++        detail = models.from_json(row["detail"])
++        ran = detail.get("tripwire")
++        items = [i for i in detail.get("residue") or ()
++                 if runner_mod.parse_residue(i)[0] == "tripwire"]
++        if ran and ran["hw_class"] == hw_class and items:
++            return row["object_id"], ran["baseline_version"], items
++    return None
++
++
++def _tripwire_execute(db, approval, items, version: int, apply=None) -> bool:
++    """Use up one approval (DDL §3.6's CAS) with its audit rows, and `apply` its effect in the
++    same transaction: an effect that fails leaves the approval open. False if it was already
++    used. Audit detail: class, count and baseline version only (design §3)."""
++    now = models.utcnow()
++    with _txn(db):
++        cas = db.execute(
++            """UPDATE admin_approvals SET executed_at = ?, updated_at = ?
++               WHERE id = ? AND state = 'approved' AND executed_at IS NULL
++                 AND (execute_after IS NULL OR execute_after <= ?)""",
++            (now, now, approval["id"], now))
++        if cas.rowcount != 1:
++            return False
++        for item in items or (None,):                # no effect: one row without a class
++            cls, count = item.split(":")[1:] if item else (None, 0)
++            models.audit(db, "engine", approval["action"], "approval", approval["id"],
++                         {"class": cls, "count": int(count), "baseline_version": version})
++        if apply is not None:
++            apply()
++    return True
++
++
++def _tripwire_approvals(db, res, base, found, check, collect):
++    """Execute the open approvals for this hw_class on a check that found `found`. Returns the
++    baseline that now applies and the items that are left."""
++    left = list(found)
++    for approval in db.execute(
++            """SELECT * FROM admin_approvals
++               WHERE action IN ('tripwire_accept', 'tripwire_rebaseline') AND target_ref = ?
++                 AND state = 'approved' AND executed_at IS NULL ORDER BY id""",
++            (base.hw_class,)).fetchall():
++        finding = _tripwire_finding(db, approval["id"], base.hw_class)
++        same = finding is not None and finding[:2] == (res["id"], base.version)
++        if approval["action"] == "tripwire_accept":
++            matched = [i for i in found if same and i in finding[2]]
++            if _tripwire_execute(db, approval, matched, base.version):
++                left = [i for i in left if i not in matched]
++            continue
++        doc = _tripwire_next(base, found, collect) if same and found == finding[2] else None
++        if doc is None:
++            _tripwire_execute(db, approval, (), base.version)
++            continue
++        try:
++            done = _tripwire_execute(db, approval, found, doc["version"],
++                                     lambda: tripwire.write_next(base, doc))
++        except tripwire.TripwireError as e:          # rolled back: the approval stays open
++            log.error("event=tripwire_rebaseline status=failed code=%s", e.code)
++            continue
++        if done:
++            base = tripwire.read_baseline(config.settings.tripwire_dir, base.hw_class)
++            if base is None:
++                raise tripwire.TripwireError("unreadable")
++            return base, check(base)                 # any other approval waits for the next run
++    return base, left
++
++
++def _tripwire_next(base, found, collect) -> dict | None:
++    """The next version of a synthetic baseline from a fresh collect, or None (refused) for a
++    production baseline, a failed collect, or a board that no longer differs by `found`."""
++    if base.kind != "synthetic":
++        log.warning("event=tripwire_rebaseline status=refused code=production")
++        return None
++    try:
++        doc = tripwire.build_baseline(tripwire.collect_text(*collect(base)), base.hw_class,
++                                      base.version + 1, tripwire.ignore_of(base.doc))
++    except Exception as e:                           # noqa: BLE001 — nothing is written
++        log.warning("event=tripwire_rebaseline status=refused code=%s", _tripwire_code(e))
++        return None
++    if tripwire.diff_items(base.doc, doc) != found:
++        log.warning("event=tripwire_rebaseline status=refused code=collect_differs")
++        return None
++    return doc
++
++
+ def _run_cleanup(db, rn, job, res, ctx, sink, out: TickResult) -> RunResult:
+     if ctx.get("snapshot_enabled"):                     # B-109c; flag off: the code below, as is
+         return _run_cleanup_snapshot(db, rn, job, res, ctx, sink, out)
+     cleaned = _call(rn.cleanup, ctx, sink, "cleanup")
+-    verified = _call(rn.verify_clean, ctx, sink, "verify_clean")   # whatever the cleanup said
++    seen: dict = {}                                  # B-112b-2: the tripwire's audit field
++    verified = _verify(db, rn, res, ctx, sink, out, seen)          # whatever the cleanup said
+     reconcile, attempts = getattr(rn, "reconcile", None), 0
+     while not _is_clean(verified) and reconcile is not None \
+             and attempts < config.settings.reconcile_attempts:
+         attempts += 1                                # B-71: reconcile x N, verifying each time
+         _call(reconcile, ctx, sink, "reconcile")
+-        verified = _call(rn.verify_clean, ctx, sink, "verify_clean")
++        verified = _verify(db, rn, res, ctx, sink, out, seen)
+     result = _residue_result(verified, "cleanup")
+     with _txn(db):          # job result + reservation move + audit commit together or not at all
+         _finish(db, job["id"], result)
+@@ -394,7 +571,8 @@ def _run_cleanup(db, rn, job, res, ctx, sink, out: TickResult) -> RunResult:
+                 out.quarantined += 1
+         _audit(db, job, "cleanup", {"ok": result.ok, "cleanup_ok": cleaned.ok,
+                                     "reconcile_attempts": attempts,
+-                                    "residue": list(verified.residue), "error": result.error})
++                                    "residue": list(verified.residue), "error": result.error,
++                                    **seen})
+     return result
+ 
+ 
+@@ -402,7 +580,8 @@ def _run_reconcile(db, rn, job, res, ctx, sink, out: TickResult) -> RunResult:
+     if ctx.get("snapshot_enabled"):                     # B-109c; flag off: the code below, as is
+         return _run_reconcile_snapshot(db, rn, job, res, ctx, sink, out)
+     reconciled = _call(rn.reconcile, ctx, sink, "reconcile")
+-    verified = _call(rn.verify_clean, ctx, sink, "verify_clean")
++    seen: dict = {}                                  # B-112b-2: the tripwire's audit field
++    verified = _verify(db, rn, res, ctx, sink, out, seen)
+     result = _residue_result(verified, "reconcile")
+     with _txn(db):
+         _finish(db, job["id"], result)
+@@ -414,7 +593,8 @@ def _run_reconcile(db, rn, job, res, ctx, sink, out: TickResult) -> RunResult:
+         else:
+             _quarantine_setup(db, res)
+         _audit(db, job, "reconcile", {"ok": result.ok, "reconcile_ok": reconciled.ok,
+-                                      "residue": list(verified.residue), "error": result.error})
++                                      "residue": list(verified.residue), "error": result.error,
++                                      **seen})
+     return result
+ 
+ 
+@@ -478,13 +658,14 @@ def _run_cleanup_snapshot(db, rn, job, res, ctx, sink, out: TickResult) -> RunRe
+     saved = _snapshot_save(db, rn, job, res, ctx, sink)              # revoke + capture + saved
+     cleaned = _call(rn.cleanup, ctx, sink, "cleanup")               # apps cleanup + VMs
+     wiped = _snapshot_wipe(db, rn, res, ctx, sink, saved)           # gated wipe
+-    verified = _call(rn.verify_clean, ctx, sink, "verify_clean")    # with the home check
++    seen: dict = {}                                  # B-112b-2: the tripwire's audit field
++    verified = _verify(db, rn, res, ctx, sink, out, seen)           # with the home check
+     reconcile, attempts = getattr(rn, "reconcile", None), 0
+     while not _is_clean(verified) and reconcile is not None \
+             and attempts < config.settings.reconcile_attempts:
+         attempts += 1
+         _call(reconcile, ctx, sink, "reconcile")
+-        verified = _call(rn.verify_clean, ctx, sink, "verify_clean")
++        verified = _verify(db, rn, res, ctx, sink, out, seen)
+     _snapshot_prune(db, res, saved)
+     result = _residue_result(verified, "cleanup")
+     with _txn(db):
+@@ -503,7 +684,7 @@ def _run_cleanup_snapshot(db, rn, job, res, ctx, sink, out: TickResult) -> RunRe
+                                     "reconcile_attempts": attempts,
+                                     "residue": list(verified.residue), "error": result.error,
+                                     "snapshot": saved.status, "snapshot_reason": saved.reason,
+-                                    "wiped": wiped})
++                                    "wiped": wiped, **seen})
+     return result
+ 
+ 
+@@ -511,7 +692,8 @@ def _run_reconcile_snapshot(db, rn, job, res, ctx, sink, out: TickResult) -> Run
+     saved = _snapshot_save(db, rn, job, res, ctx, sink)              # D-7-4 retry, or the saved row
+     reconciled = _call(rn.reconcile, ctx, sink, "reconcile")
+     wiped = _snapshot_wipe(db, rn, res, ctx, sink, saved)
+-    verified = _call(rn.verify_clean, ctx, sink, "verify_clean")
++    seen: dict = {}                                  # B-112b-2: the tripwire's audit field
++    verified = _verify(db, rn, res, ctx, sink, out, seen)
+     _snapshot_prune(db, res, saved)
+     result = _residue_result(verified, "reconcile")
+     with _txn(db):
+@@ -526,7 +708,7 @@ def _run_reconcile_snapshot(db, rn, job, res, ctx, sink, out: TickResult) -> Run
+         _audit(db, job, "reconcile", {"ok": result.ok, "reconcile_ok": reconciled.ok,
+                                       "residue": list(verified.residue), "error": result.error,
+                                       "snapshot": saved.status, "snapshot_reason": saved.reason,
+-                                      "wiped": wiped})
++                                      "wiped": wiped, **seen})
+     return result
+ 
+ 
+diff --git a/service/models.py b/service/models.py
+index f4cae55..cb4e858 100644
+--- a/service/models.py
++++ b/service/models.py
+@@ -533,6 +533,7 @@ AUDIT_ACTIONS = (
+     "key_reset_execute", "key_reset_noop", "approval_cancel",
+     "snapshot_capture", "snapshot_delete",             # B-109c (snapshot_delete: B-108a reuses it)
+     "snapshot_restore",                                # B-110
++    "tripwire_accept", "tripwire_rebaseline",          # B-112b-2 (class, count, version only)
+ )
+ 
+ 
+diff --git a/service/runner.py b/service/runner.py
+index 79c87e8..d964534 100644
+--- a/service/runner.py
++++ b/service/runner.py
+@@ -65,6 +65,11 @@ SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+ DPU_RESTORE_DIR = "/var/lib/daolab/restore"
+ RESTORE_SCRIPT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                               "playbooks", "files", "daolab-restore.py")
++# B-112b-2: the tripwire (tripwire_stage.yml stages the checker; the baseline goes over
++# dputransport's stdin, never through Ansible)
++DPU_TRIPWIRE_SCRIPT = "/var/lib/daolab/tripwire/daolab-tripwire.py"
++TRIPWIRE_MODES = ("check", "collect")
++TRIPWIRE_TIMEOUT_SEC = 300
+ 
+ 
+ class RunnerError(Exception):
+@@ -90,8 +95,9 @@ class RunResult:
+ #   dpu_hugepages:6         512 MB hugepages still reserved above the board's baseline
+ # Phase 8 (§5.7; DDL v4.1 §4.4), only on snapshot-enabled setups:
+ #   home:lab                /home/lab is not proven equal to /etc/skel (kept: no saved snapshot)
+-#   tripwire:<class>:<n>    B-112: n findings of a tripwire class outside the home
+ #   restore_incomplete:<public_id>   B-110: a restore that did not finish
++# ... and on every setup whose DPU's hw_class has a tripwire baseline (B-112b-2):
++#   tripwire:<class>:<n>    n differences from the baseline in a tripwire class, outside the home
+ RESIDUE_KINDS = ("vm", "vf", "dpu_session", "dpu_app", "dpu_hugepages", "ip",
+                  "home", "tripwire", "restore_incomplete")
+ CHECK_FOR_KIND = {"vm": "check_vms", "vf": "check_vfs", "dpu_session": "check_sessions",
+@@ -151,6 +157,22 @@ class Runner(Protocol):
+               age_sha256: str) -> tuple[RunResult, dict | None]: ...
+     def unstage(self, res: Mapping, step: StepSink, *, public_id: str) -> RunResult: ...
+     def transport_for(self, res: Mapping): ...
++    # B-112b-2, the tripwire (optional: without it a setup that has a baseline is never clean).
++    # Stages the checker and runs it with `data` (the baseline, or the collect document) as its
++    # stdin; returns (rc, stdout) for service.tripwire to parse. Raises a fixed-code
++    # TripwireError or TransportError when it can't run.
++    def tripwire(self, res: Mapping, step: StepSink, *, mode: str,
++                 data: bytes) -> tuple[int, bytes]: ...
++
++
++def _run_checker(transport, mode: str, data: bytes) -> tuple[int, bytes]:
++    return transport.run_root_text(DPU_TRIPWIRE_SCRIPT, ["--mode", mode], stdin=data,
++                                   timeout=TRIPWIRE_TIMEOUT_SEC)
++
++
++def _check_mode(mode: str) -> None:
++    if mode not in TRIPWIRE_MODES:
++        raise ValueError(f"unknown tripwire mode; expected one of {TRIPWIRE_MODES}")
+ 
+ 
+ def stage_args_ok(public_id, src, age_sha256) -> bool:
+@@ -366,7 +388,10 @@ class MockRunner:
+     file and daolab-restore.py into <dpu_root>/var/lib/daolab/restore (0700 dir, 0600 files), as
+     the playbook does on the board, so a LocalTransport rooted there runs the real script;
+     ``fail_stage = True`` makes it fail. `transport_for` returns `transport` (a test sets it;
+-    None means this runner can't reach a DPU)."""
++    None means this runner can't reach a DPU).
++
++    B-112b-2: `tripwire` answers "tripwire:ok"; with both `transport` and `dpu_root` set it runs
++    the checker a test put on the fake DPU instead."""
+ 
+     def __init__(self, step_sec: float = 0.0, fail: frozenset[str] = frozenset(),
+                  sleep: Callable[[float], None] = time.sleep,
+@@ -596,6 +621,15 @@ class MockRunner:
+             raise RunnerError("this runner has no DPU transport")
+         return self.transport
+ 
++    def tripwire(self, res: Mapping, step: StepSink, *, mode: str,
++                 data: bytes) -> tuple[int, bytes]:
++        """B-112b-2: tripwire_stage.yml and the checker without a DPU."""
++        _check_mode(mode)
++        self._sleep(self.step_sec)
++        if self.transport is not None and self.dpu_root is not None:
++            return _run_checker(self.transport, mode, data)
++        return 0, b"tripwire:ok\n"
++
+     def verify_clean(self, res: Mapping, step: StepSink) -> RunResult:
+         residue = self._residue(res)
+         if _field(res, "snapshot_enabled", False):                 # B-109c, enabled setups only
+@@ -634,6 +668,7 @@ class AnsibleRunner:
+       probe         probe.yml         (verify only)   reconcile   reconcile.yml (B-72)
+       verify_clean  verify_clean.yml  (B-70)          orphans     orphans.yml   (B-73)
+       capture       snapshot_capture.yml (B-109)      wipe        home_wipe.yml (B-109)
++      tripwire      tripwire_stage.yml (B-112b-2), then the checker over dputransport
+ 
+     Extra vars are the playbook contract (plan/04): the reservation context's scalars plus the
+     structured `daolab_*` facts, the API URL + internal secret for the callbacks, and the
+@@ -652,7 +687,8 @@ class AnsibleRunner:
+     PLAYBOOKS = {"deploy": "deploy.yml", "cleanup": "cleanup.yml", "probe": "probe.yml",
+                  "verify_clean": "verify_clean.yml", "reconcile": "reconcile.yml",
+                  "orphans": "orphans.yml", "snapshot_capture": "snapshot_capture.yml",
+-                 "home_wipe": "home_wipe.yml", "snapshot_stage": "snapshot_stage.yml"}
++                 "home_wipe": "home_wipe.yml", "snapshot_stage": "snapshot_stage.yml",
++                 "tripwire_stage": "tripwire_stage.yml"}
+     STEP_PREFIX = "step: "
+     _DONE = {"runner_on_ok": "ok", "runner_on_skipped": "skipped",
+              "runner_on_failed": "failed", "runner_on_unreachable": "failed"}
+@@ -867,6 +903,16 @@ class AnsibleRunner:
+         return dputransport.SshTransport.from_inventory(
+             os.path.abspath(self.s.inventory), dpu_member(res), self.s.ssh_known_hosts)
+ 
++    def tripwire(self, res, step, *, mode, data):
++        """B-112b-2: stage the checker again (the user was root), then run it with `data` on its
++        stdin. Nothing but the fixed script path and the mode is an argument or extra var."""
++        from . import tripwire
++        _check_mode(mode)
++        transport = self.transport_for(res)          # a bad inventory stops before the staging
++        if not self._play("tripwire_stage", "tripwire_stage", res, step)[0].ok:
++            raise tripwire.TripwireError("stage_failed")
++        return _run_checker(transport, mode, data)
++
+     def verify_clean(self, res, step):
+         # B-109c: the home check only for a snapshot-enabled setup; otherwise today's extra vars
+         extra = {"daolab_snapshot_enabled": True} if _field(res, "snapshot_enabled", False) else None
+diff --git a/service/tripwire.py b/service/tripwire.py
+index 1b1dc41..e664fd1 100644
+--- a/service/tripwire.py
++++ b/service/tripwire.py
+@@ -3,11 +3,16 @@
+ The authoritative baseline lives on the controller: the DPU's copy is not trusted, because the
+ user was root during the slot. This module loads and verifies a baseline, parses the checker's
+ output (playbooks/files/daolab-tripwire.py) and builds synthetic baselines from its collect mode.
+-Nothing calls it yet; B-112b wires it into the runner/engine.
++The engine calls it after every verify_clean (B-112b-2).
+ 
++  read_baseline(dir, hw_class) -> Baseline | None the hw_class's baseline in settings.tripwire_dir,
++                                                  with the exact bytes the checker is sent
++  write_next(baseline, doc)                       replace a SYNTHETIC baseline by the next version,
++                                                  keeping the old one
+   load_baseline(path, hw_class) -> (doc, sha256)  the closed daolab-tripwire/1 format; the sha256
+-                                                  is of the exact file bytes (B-112b records it in
+-                                                  the audit trail and streams those bytes)
++                                                  is of the exact file bytes
++  check_items(rc, stdout) -> [residue items]      a check run's answer (parse_output + its rc)
++  collect_text(rc, stdout) -> str                 a collect run's answer, for build_baseline
+   parse_output(text) -> [residue items]           "tripwire:<class>:<count>", [] for "tripwire:ok"
+   build_baseline(collect_json, hw_class, version, ignore) -> doc
+ 
+@@ -18,11 +23,16 @@ tests check that both refuse the same baselines).
+ """
+ import hashlib
+ import json
++import os
+ import re
++import stat
++import tempfile
++from dataclasses import dataclass
+ 
+ from .catalog import KEBAB
+ 
+ FORMAT = "daolab-tripwire/1"
++COLLECT_FORMAT = "daolab-tripwire-collect/1"
+ CLASSES = ("identity", "sudo", "ssh", "sched", "boot", "bin", "kmod", "mount", "proc", "tmp",
+            "daolab")
+ CHECKER_ERRORS = ("bad_input", "bad_baseline", "internal")
+@@ -41,7 +51,9 @@ class TripwireError(Exception):
+     """A refused baseline or checker output. `code` is one of:
+     loader/builder: unreadable, bad_format, unknown_key, missing_key, bad_class, bad_version,
+                     bad_hw_class, hw_class_mismatch, bad_hex, duplicate, bad_glob;
+-    parser:         bad_output, or the checker's own bad_input, bad_baseline, internal."""
++    parser:         bad_output, or the checker's own bad_input, bad_baseline, internal;
++    write_next:     production, changed, version_kept, bad_version, write_failed (or a loader code);
++    the runner:     stage_failed."""
+ 
+     def __init__(self, code: str):
+         super().__init__(code)
+@@ -154,8 +166,8 @@ def _baseline_code(doc, hw_class: str) -> str | None:
+     return _classes_code(doc["classes"], ENTRY_KEYS)
+ 
+ 
+-def load_baseline(path: str, hw_class: str) -> tuple[dict, str]:
+-    """The baseline at `path` for `hw_class`, and the sha256 hex of the file's exact bytes."""
++def _load(path: str, hw_class: str) -> tuple[dict, bytes]:
++    """The baseline at `path` for `hw_class`, and the exact bytes that were checked."""
+     if not _hw_class_ok(hw_class):
+         raise TripwireError("bad_hw_class")
+     data = None
+@@ -172,9 +184,168 @@ def load_baseline(path: str, hw_class: str) -> tuple[dict, str]:
+     code = _baseline_code(doc, hw_class)
+     if code:
+         raise TripwireError(code)
++    return doc, data
++
++
++def load_baseline(path: str, hw_class: str) -> tuple[dict, str]:
++    """The baseline at `path` for `hw_class`, and the sha256 hex of the file's exact bytes."""
++    doc, data = _load(path, hw_class)
+     return doc, hashlib.sha256(data).hexdigest()
+ 
+ 
++@dataclass(frozen=True)
++class Baseline:
++    """One baseline as read once: `data` is what was checked and what the checker is sent."""
++    path: str
++    kind: str                         # "production" | "synthetic"
++    doc: dict
++    data: bytes
++
++    @property
++    def version(self) -> int:
++        return self.doc["version"]
++
++    @property
++    def hw_class(self) -> str:
++        return self.doc["hw_class"]
++
++    @property
++    def sha256(self) -> str:
++        return hashlib.sha256(self.data).hexdigest()
++
++
++def _production_path(directory: str, hw_class: str) -> str:
++    return os.path.join(directory, f"{hw_class}.json")
++
++
++def _synthetic_path(directory: str, hw_class: str) -> str:
++    return os.path.join(directory, f"synthetic-{hw_class}.json")
++
++
++def _exists(path: str) -> bool:
++    """Only a path that is certainly absent is absent: one that can't be looked at (or is a
++    dangling link) must not read as "no baseline", which would skip the check."""
++    denied = False
++    try:
++        os.lstat(path)
++    except (FileNotFoundError, NotADirectoryError):
++        return False
++    except OSError:
++        denied = True
++    if denied:
++        raise TripwireError("unreadable")
++    return True
++
++
++def read_baseline(directory: str, hw_class: str | None) -> Baseline | None:
++    """The hw_class's baseline, or None when there is none. The file name says which kind it is
++    (the format has no such field): <hw_class>.json is production, synthetic-<hw_class>.json is
++    synthetic, and production wins. A baseline that is there but can't be used is a
++    TripwireError, never None. A class that is not kebab-case can't name a file: None."""
++    if not _hw_class_ok(hw_class):
++        return None
++    for kind, path in (("production", _production_path(directory, hw_class)),
++                       ("synthetic", _synthetic_path(directory, hw_class))):
++        if _exists(path):
++            doc, data = _load(path, hw_class)
++            return Baseline(path, kind, doc, data)
++    return None
++
++
++def ignore_of(doc: dict) -> dict:
++    return {cls: list(doc["classes"][cls]["ignore"]) for cls in CLASSES}
++
++
++def collect_input(doc: dict) -> bytes:
++    """The collect run's input: the baseline's own ignore globs (build_baseline needs the same)."""
++    return json.dumps({"format": COLLECT_FORMAT, "ignore": ignore_of(doc)}).encode("ascii")
++
++
++def diff_items(old: dict, new: dict) -> list[str]:
++    """What the checker would report for a board that looks like `new`, checked against `old`."""
++    counts = ((cls, len(set(old["classes"][cls]["fingerprints"])
++                        ^ set(new["classes"][cls]["fingerprints"]))) for cls in CLASSES)
++    return [f"tripwire:{cls}:{n}" for cls, n in counts if n]
++
++
++def _temp_copy(directory: str, data: bytes, mode: int) -> str:
++    """`data` in a new file in `directory`, on disk (fsync), ready to be linked or renamed."""
++    fd, tmp = tempfile.mkstemp(prefix=".daolab-tripwire-", suffix=".tmp", dir=directory)
++    try:
++        with os.fdopen(fd, "wb") as fh:
++            fh.write(data)
++            fh.flush()
++            os.fchmod(fh.fileno(), mode)
++            os.fsync(fh.fileno())
++    except BaseException:
++        os.unlink(tmp)
++        raise
++    return tmp
++
++
++def _keep(base: Baseline, directory: str, mode: int) -> None:
++    """Version N under its own name. os.link never replaces a file; one that is already there
++    (an earlier write that failed after this step) must hold the same bytes."""
++    kept = os.path.join(directory, f"synthetic-{base.hw_class}.v{base.version}.json")
++    tmp = _temp_copy(directory, base.data, mode)
++    try:
++        os.link(tmp, kept)
++        return
++    except FileExistsError:
++        pass
++    finally:
++        os.unlink(tmp)
++    with open(kept, "rb") as fh:
++        same = fh.read(MAX_BYTES + 1) == base.data
++    if not same:
++        raise TripwireError("version_kept")
++
++
++def _write_next(base: Baseline, data: bytes) -> None:
++    directory = os.path.dirname(base.path)
++    with open(base.path, "rb") as fh:
++        current = fh.read(MAX_BYTES + 1)
++        mode = stat.S_IMODE(os.fstat(fh.fileno()).st_mode)
++    if current != base.data:
++        raise TripwireError("changed")
++    _keep(base, directory, mode)
++    tmp = _temp_copy(directory, data, mode)
++    try:
++        os.replace(tmp, base.path)
++    except BaseException:
++        os.unlink(tmp)
++        raise
++    fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
++    try:
++        os.fsync(fd)
++    finally:
++        os.close(fd)
++
++
++def write_next(base: Baseline, doc: dict) -> None:
++    """Replace the synthetic baseline `base` by `doc`, its next version: version N is kept as
++    synthetic-<hw_class>.v<N>.json, then N+1 takes its place with os.replace. Refused for a
++    production baseline, and when the file is no longer the one that was read."""
++    if base.kind != "synthetic" or \
++            _exists(_production_path(os.path.dirname(base.path), base.hw_class)):
++        raise TripwireError("production")
++    code = _baseline_code(doc, base.hw_class)
++    if code is None and doc["version"] != base.version + 1:
++        code = "bad_version"
++    if code:
++        raise TripwireError(code)
++    data = (json.dumps(doc, indent=2) + "\n").encode("ascii")
++    if len(data) > MAX_BYTES:                       # neither the loader nor the checker reads it
++        raise TripwireError("bad_format")
++    failed = False
++    try:
++        _write_next(base, data)
++    except OSError:
++        failed = True
++    if failed:                                      # outside the handler: no path is chained
++        raise TripwireError("write_failed")
++
++
+ def parse_output(text: str) -> list[str]:
+     """The checker's stdout -> residue items "tripwire:<class>:<count>" ([] when clean).
+     Anything but exactly that contract is refused; an error line raises its own code."""
+@@ -199,6 +370,29 @@ def parse_output(text: str) -> list[str]:
+     return items
+ 
+ 
++def _answer(rc: int, stdout: bytes) -> str:
++    text = None
++    if isinstance(stdout, bytes) and len(stdout) <= MAX_BYTES and stdout.isascii():
++        text = stdout.decode("ascii")
++    if text is None:
++        raise TripwireError("bad_output")
++    if text.startswith("tripwire:error:"):
++        parse_output(text)                          # raises the checker's own code
++    if rc != 0:
++        raise TripwireError("bad_output")
++    return text
++
++
++def check_items(rc: int, stdout: bytes) -> list[str]:
++    """A check run's residue items. Only rc 0 with exactly the contract's output is a result."""
++    return parse_output(_answer(rc, stdout))
++
++
++def collect_text(rc: int, stdout: bytes) -> str:
++    """A collect run's line for build_baseline, which checks its contents."""
++    return _answer(rc, stdout)
++
++
+ def build_baseline(collect_json: str | bytes, hw_class: str, version: int,
+                    ignore: dict | None) -> dict:
+     """A baseline from the checker's collect-mode line. The collect run must have used the same
+diff --git a/tests/test_engine_tripwire.py b/tests/test_engine_tripwire.py
+new file mode 100644
+index 0000000..4ad89c1
+--- /dev/null
++++ b/tests/test_engine_tripwire.py
+@@ -0,0 +1,779 @@
++"""B-112b-2: the tripwire in the engine (design v1.1 §3; task list Q-BASELINE).
++
++After every verify_clean (cleanup and reconcile jobs, snapshot-enabled or not), a setup whose
++DPU's hw_class has a baseline in settings.tripwire_dir is checked: findings are residue
++(tripwire:<class>:<count>), so the existing quarantine path applies and a later clean run frees
++the setup. No baseline: skipped and counted, everything else exactly as before. A check that
++can't give a result is never clean.
++
++Two admins can accept a finding (once, the same reservation, exactly that class + count +
++baseline version) or have the synthetic baseline replaced (version N+1, N kept). The engine
++executes the approved request in the next run; approval alone frees nothing.
++
++`Board` is a mock runner with a fake DPU: {class: set of fingerprints}, compared with the
++baseline it is handed exactly as playbooks/files/daolab-tripwire.py compares. Every fingerprint
++and planted name is made at run time.
++"""
++import dataclasses
++import hashlib
++import json
++import logging
++import os
++import stat
++
++import pytest
++
++from service import approvals, config, dputransport, engine, ipam, models, runner, tripwire
++from service.runner import (CLEANUP_STEPS, RECONCILE_STEPS, VERIFY_CLEAN_STEPS, AnsibleRunner,
++                            MockRunner, RunResult)
++from service.scheduler import SchedConfig
++from tests.conftest import NOW, T, mk_res, mk_setup, mk_usecase, mk_user
++from tests.test_ansible_runner import FakeRun, Steps, ev
++from tests.test_snapshots import World, fake_age, snap_settings  # noqa: F401
++
++HW = "c"                                     # what the fixtures' DPUs run
++PLANT = "zq7plant"
++
++
++def fp(text):
++    return hashlib.sha256(text.encode()).hexdigest()
++
++
++def clean_board():
++    return {c: {fp(f"{c}-base-{i}") for i in range(3)} for c in tripwire.CLASSES}
++
++
++def collect_line(board):
++    return (json.dumps({"classes": {c: {"fingerprints": sorted(board[c])}
++                                    for c in tripwire.CLASSES}}) + "\n").encode()
++
++
++class Board(MockRunner):
++    """MockRunner plus a fake DPU for the tripwire. `fail` modes: `broken` replaces the answer
++    (a tuple) or raises (an exception); `swap` runs just before a collect."""
++
++    def __init__(self, **kw):
++        super().__init__(**kw)
++        self.board = clean_board()
++        self.runs, self.docs, self.broken, self.swap = [], [], None, None
++        self.order = []
++
++    def verify_clean(self, res, step):
++        self.order.append("verify")
++        return super().verify_clean(res, step)
++
++    def wipe(self, res, step, *, allowed):
++        self.order.append("wipe")
++        return super().wipe(res, step, allowed=allowed)
++
++    def tripwire(self, res, step, *, mode, data):
++        self.order.append("tripwire")
++        self.runs.append(mode)
++        self.docs.append(data)
++        if mode == "collect" and self.swap is not None:
++            self.swap()
++        if isinstance(self.broken, Exception):
++            raise self.broken
++        if self.broken is not None:
++            return self.broken
++        doc = json.loads(data)
++        if mode == "collect":
++            assert set(doc) == {"format", "ignore"}
++            return 0, collect_line(self.board)
++        lines = [f"tripwire:{c}:{len(self.board[c] ^ set(doc['classes'][c]['fingerprints']))}"
++                 for c in tripwire.CLASSES
++                 if self.board[c] != set(doc["classes"][c]["fingerprints"])]
++        return 0, ("\n".join(lines or ["tripwire:ok"]) + "\n").encode()
++
++    def plant(self, cls, n=1, tag=""):
++        for i in range(n):
++            self.board[cls].add(fp(f"{PLANT}-{cls}-{tag}-{i}"))
++
++
++class Env:
++    def __init__(self, db, tdir):
++        self.db, self.dir = db, tdir
++        self.sid = mk_setup(db, "tb", ["wire"], dpu_hw_class=HW)
++        # the use case's own class differs: the DPU's recorded class is what counts
++        self.uc = mk_usecase(db, "uc", ["wire"], hw_class="other-class")
++        models.insert(db, "ip_pools", {"name": ipam.DEFAULT_POOL, "range_start": "10.30.0.100",
++                                       "range_end": "10.30.0.109"})
++        for name in ("adm-a", "adm-b"):
++            mk_user(db, name, "admin")
++
++    def admin(self, name):
++        return self.db.execute("SELECT * FROM users WHERE username = ?", (name,)).fetchone()
++
++    def book(self, state="cleaning", setup=None, hour=7):
++        return mk_res(self.db, setup or self.sid, self.uc, T(hour), T(hour + 1), state=state)
++
++    def job(self, rid, kind="cleanup"):
++        return models.create_job(self.db, rid, kind)
++
++    def tick(self, rn):
++        return engine.tick(self.db, NOW, rn, SchedConfig())
++
++    def state(self, rid):
++        return models.reservation_by_id(self.db, rid)["state"]
++
++    def availability(self, sid=None):
++        return self.db.execute("SELECT availability FROM setups WHERE id = ?",
++                               (sid or self.sid,)).fetchone()[0]
++
++    def audits(self, action):
++        return [json.loads(a["detail"]) for a in reversed(models.list_audit_events(self.db, 500))
++                if a["action"] == action]
++
++    def steps(self, jid):
++        return [(s["name"], s["state"], s.get("detail"))
++                for s in models.job_steps(models.job_by_id(self.db, jid))]
++
++    def approval(self, aid):
++        return self.db.execute("SELECT * FROM admin_approvals WHERE id = ?", (aid,)).fetchone()
++
++    def request(self, action, target=HW):
++        return approvals.request(self.db, action, target, self.admin("adm-a"))
++
++    def approve(self, aid):
++        approvals.decide(self.db, aid, self.admin("adm-b"), True, models.utcnow())
++
++    def approved(self, action, target=HW):
++        aid = self.request(action, target)
++        self.approve(aid)
++        return aid
++
++    def force_clean(self, rn, rid):
++        jid = self.job(rid, "reconcile")
++        self.tick(rn)
++        return jid
++
++    def hit(self, rn, **plants):
++        """A finished booking whose cleanup found something: quarantined."""
++        for cls, n in plants.items():
++            rn.plant(cls, n)
++        rid = self.book()
++        self.job(rid)
++        self.tick(rn)
++        assert self.state(rid) == "quarantined" and self.availability() == "quarantined"
++        return rid
++
++
++def baseline(version=1, board=None, hw=HW, ignore=None):
++    return tripwire.build_baseline(collect_line(board or clean_board()), hw, version, ignore)
++
++
++def write(tdir, doc, name=None):
++    path = os.path.join(tdir, name or f"synthetic-{doc['hw_class']}.json")
++    with open(path, "wb") as fh:
++        fh.write((json.dumps(doc, indent=2) + "\n").encode())
++    return path
++
++
++@pytest.fixture
++def tdir(tmp_path, monkeypatch):
++    d = tmp_path / "tripwire"
++    d.mkdir()
++    monkeypatch.setattr(config, "settings",
++                        dataclasses.replace(config.settings, tripwire_dir=str(d)))
++    return str(d)
++
++
++@pytest.fixture
++def env(db, tdir):
++    return Env(db, tdir)
++
++
++@pytest.fixture
++def path(env, tdir):
++    return write(tdir, baseline(ignore={"tmp": ["tmp/noise-*"]}))
++
++
++# ---- settings ---------------------------------------------------------------------------------
++
++def test_tripwire_dir_is_a_setting(monkeypatch):
++    monkeypatch.delenv("DAOLAB_TRIPWIRE_DIR", raising=False)
++    assert config.Settings.from_env().tripwire_dir == "./deploy/tripwire"
++    monkeypatch.setenv("DAOLAB_TRIPWIRE_DIR", "/etc/daolab/tripwire")
++    assert config.Settings.from_env().tripwire_dir == "/etc/daolab/tripwire"
++
++
++def test_the_audit_actions_are_listed():
++    assert {"tripwire_accept", "tripwire_rebaseline"} <= set(models.AUDIT_ACTIONS)
++
++
++# ---- no baseline: exactly as before -----------------------------------------------------------
++
++@pytest.mark.parametrize("kind,state,steps,audit_keys", [
++    ("cleanup", "cleaning", CLEANUP_STEPS,
++     {"job", "attempt", "ok", "cleanup_ok", "reconcile_attempts", "residue", "error"}),
++    ("reconcile", "quarantined", RECONCILE_STEPS,
++     {"job", "attempt", "ok", "reconcile_ok", "residue", "error"})])
++def test_without_a_baseline_the_check_is_skipped_counted_and_nothing_else_changes(
++        env, caplog, kind, state, steps, audit_keys):
++    rn = Board()
++    rn.plant("sudo")
++    rid = env.book(state)
++    jid = env.job(rid, kind)
++    with caplog.at_level(logging.WARNING):
++        out = env.tick(rn)
++    assert env.state(rid) == "released" and env.availability() == "available"
++    assert rn.runs == [] and out.tripwire_skipped == 1
++    assert "event=tripwire_skipped" in caplog.text and "count=1" in caplog.text
++    assert [s[0] for s in env.steps(jid)] == list(steps) + list(VERIFY_CLEAN_STEPS)
++    [detail] = env.audits(kind)
++    assert set(detail) == audit_keys                     # no new key
++
++
++def test_a_baseline_for_another_class_or_the_use_cases_class_is_no_baseline(env, tdir):
++    write(tdir, baseline(hw="other-class"))              # the use case's class, not the DPU's
++    rn, rid = Board(), env.book()
++    env.job(rid)
++    assert env.tick(rn).tripwire_skipped == 1
++    assert rn.runs == [] and env.state(rid) == "released"
++
++
++@pytest.mark.parametrize("hw", [None, "../c", "C", "c\n"])
++def test_a_dpu_class_that_cannot_name_a_baseline_is_no_baseline(env, path, hw):
++    env.db.execute("UPDATE resources SET hw_class = ? WHERE kind = 'dpu'", (hw,))
++    rn, rid = Board(), env.book()
++    env.job(rid)
++    assert env.tick(rn).tripwire_skipped == 1
++    assert rn.runs == [] and env.state(rid) == "released"
++
++
++def test_the_shipped_baselines_cover_only_the_test_class():
++    d = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
++                     "deploy", "tripwire")
++    assert sorted(f for f in os.listdir(d) if f.endswith(".json")) == ["synthetic-test.json"]
++
++
++# ---- a check that ran -------------------------------------------------------------------------
++
++def test_a_clean_check_frees_the_setup_and_gets_the_exact_baseline_bytes(env, path):
++    rn, rid = Board(), env.book()
++    jid = env.job(rid)
++    out = env.tick(rn)
++    assert env.state(rid) == "released" and out.tripwire_skipped == 0
++    with open(path, "rb") as fh:
++        assert rn.docs == [fh.read()] and rn.runs == ["check"]
++    assert env.steps(jid)[-1] == ("check_tripwire", "ok", "tripwire:ok")
++    [detail] = env.audits("cleanup")
++    assert detail["tripwire"] == {"hw_class": HW, "baseline_version": 1}
++    assert detail["residue"] == []
++
++
++def test_a_hit_quarantines_and_a_clean_rerun_frees_the_setup(env, path):
++    rn = Board()
++    rid = env.hit(rn, sudo=2, kmod=1)
++    items = ["tripwire:sudo:2", "tripwire:kmod:1"]
++    [detail] = env.audits("cleanup")
++    assert detail["residue"] == items
++    assert detail["reconcile_attempts"] == config.settings.reconcile_attempts
++    job = models.jobs_for_reservation(env.db, rid)[-1]
++    assert job["error"] == "residue after cleanup: " + ", ".join(items)
++    assert ("check_tripwire", "failed", "; ".join(items)) in env.steps(job["id"])
++    env.force_clean(rn, rid)                             # still there
++    assert env.state(rid) == "quarantined" and env.availability() == "quarantined"
++    rn.board = clean_board()
++    env.force_clean(rn, rid)
++    assert env.state(rid) == "released" and env.availability() == "available"
++
++
++def test_a_hit_that_the_reconcile_loop_clears_is_clean(env, path):
++    class Healing(Board):
++        def reconcile(self, res, step):
++            self.board = clean_board()
++            return super().reconcile(res, step)
++
++    rn, rid = Healing(), env.book()
++    rn.plant("boot")
++    env.job(rid)
++    env.tick(rn)
++    assert env.state(rid) == "released" and rn.runs == ["check", "check"]
++
++
++def test_tripwire_items_are_added_to_what_verify_clean_found(env, path):
++    rn = Board(fail=frozenset({"cleanup"}))
++    rn.plant("tmp")
++    rid = env.book()
++    env.job(rid)
++    env.tick(rn)
++    [detail] = env.audits("cleanup")
++    assert detail["residue"][-1] == "tripwire:tmp:1" and len(detail["residue"]) > 1
++
++
++def test_a_verify_that_could_not_run_skips_the_check_and_is_not_clean(env, path):
++    class Down(Board):
++        def verify_clean(self, res, step):
++            return RunResult(ok=False, error="unreachable")
++
++    rn, rid = Down(), env.book()
++    env.job(rid)
++    out = env.tick(rn)
++    assert rn.runs == [] and out.tripwire_skipped == 0
++    assert env.state(rid) == "quarantined"
++
++
++@pytest.mark.parametrize("kind", ["cleanup", "reconcile"])
++def test_the_snapshot_paths_check_after_the_wipe(db, tdir, snap_settings, fake_age, kind,  # noqa: F811
++                                                 monkeypatch):
++    monkeypatch.setattr(config, "settings",
++                        dataclasses.replace(config.settings, tripwire_dir=tdir))
++    write(tdir, baseline())
++    w = World(db, snap_settings.snapshot_root,
++              state="cleaning" if kind == "cleanup" else "quarantined")
++    rn = Board()
++    rn.plant("ssh")
++    jid = models.create_job(db, w.rid, kind)
++    engine.tick(db, NOW, rn, SchedConfig())
++    assert rn.order[:3] == ["wipe", "verify", "tripwire"]
++    detail = json.loads([a for a in models.list_audit_events(db, 50)
++                         if a["action"] == kind][0]["detail"])
++    assert detail["residue"] == ["tripwire:ssh:1"] and detail["snapshot"] == "saved"
++    assert detail["tripwire"] == {"hw_class": HW, "baseline_version": 1}
++    assert models.job_by_id(db, jid)["state"] == "failed"
++    assert w.res()["state"] == "quarantined"
++    rn.board = clean_board()
++    models.create_job(db, w.rid, "reconcile")
++    engine.tick(db, NOW, rn, SchedConfig())
++    assert w.res()["state"] == "released"
++
++
++# ---- no result is never clean -----------------------------------------------------------------
++
++@pytest.mark.parametrize("broken,code", [
++    ((0, b""), "bad_output"),
++    ((0, b"tripwire:sudo:1\n" + PLANT.encode()), "bad_output"),
++    ((0, b"\xff\xfe"), "bad_output"),
++    ((1, b"tripwire:ok\n"), "bad_output"),
++    ((255, b""), "bad_output"),
++    ((2, b"tripwire:error:bad_baseline\n"), "bad_baseline"),
++    ((0, b"tripwire:error:internal\n"), "internal"),
++    (None, "no_runner"),
++    (dputransport.TransportError("dputransport:timeout"), "dputransport:timeout"),
++    (RuntimeError(PLANT), "run_failed"),
++], ids=lambda v: v if isinstance(v, str) else "")
++def test_a_check_without_a_result_is_not_clean(env, path, caplog, broken, code):
++    rn = Board()
++    rn.broken = broken
++    if broken is None:
++        rn.tripwire = None
++    rid = env.book()
++    jid = env.job(rid)
++    with caplog.at_level(logging.DEBUG):
++        env.tick(rn)
++    assert env.state(rid) == "quarantined" and env.availability() == "quarantined"
++    job = models.job_by_id(env.db, jid)
++    assert job["error"] == f"residue after cleanup: tripwire: could not verify ({code})"
++    assert "tripwire" not in env.audits("cleanup")[0]    # nothing to accept
++    assert PLANT not in "\n".join(env.db.iterdump()) + caplog.text
++
++
++@pytest.mark.parametrize("data,code", [
++    (b"not json " + PLANT.encode(), "bad_format"),
++    ((json.dumps({"format": "daolab-tripwire/1", "version": 1}) + "\n").encode(), "missing_key")])
++def test_a_baseline_that_cannot_be_used_is_not_clean(env, tdir, caplog, data, code):
++    with open(os.path.join(tdir, f"synthetic-{HW}.json"), "wb") as fh:
++        fh.write(data)
++    rn, rid = Board(), env.book()
++    jid = env.job(rid)
++    env.tick(rn)
++    assert env.state(rid) == "quarantined" and rn.runs == []
++    assert f"could not verify ({code})" in models.job_by_id(env.db, jid)["error"]
++    assert PLANT not in "\n".join(env.db.iterdump()) + caplog.text
++
++
++def test_a_dangling_or_unreadable_baseline_is_not_no_baseline(env, tdir, monkeypatch):
++    os.symlink(os.path.join(tdir, "gone"), os.path.join(tdir, f"synthetic-{HW}.json"))
++    with pytest.raises(tripwire.TripwireError, match="unreadable"):
++        tripwire.read_baseline(tdir, HW)
++    os.unlink(os.path.join(tdir, f"synthetic-{HW}.json"))
++    assert tripwire.read_baseline(tdir, HW) is None
++    assert tripwire.read_baseline(os.path.join(tdir, "missing-dir"), HW) is None
++
++    def denied(p, *a, **k):
++        raise PermissionError(13, "denied", p)
++
++    monkeypatch.setattr(tripwire.os, "lstat", denied)
++    with pytest.raises(tripwire.TripwireError, match="unreadable") as e:
++        tripwire.read_baseline(tdir, HW)
++    assert e.value.__cause__ is None and e.value.__context__ is None
++
++
++def test_a_production_baseline_wins_over_a_synthetic_one(env, tdir):
++    write(tdir, baseline(1))
++    assert tripwire.read_baseline(tdir, HW).kind == "synthetic"
++    p = write(tdir, baseline(7), f"{HW}.json")
++    b = tripwire.read_baseline(tdir, HW)
++    assert (b.kind, b.version, b.path) == ("production", 7, p)
++    with open(p, "rb") as fh:
++        assert b.data == fh.read()
++    assert b.sha256 == hashlib.sha256(b.data).hexdigest() == tripwire.load_baseline(p, HW)[1]
++
++
++# ---- accept -----------------------------------------------------------------------------------
++
++@pytest.mark.parametrize("action", ["tripwire_accept", "tripwire_rebaseline"])
++def test_both_actions_need_two_different_admins(env, path, action):
++    rn = Board()
++    rid = env.hit(rn, sudo=2)
++    aid = env.request(action)
++    with pytest.raises(approvals.ApprovalServiceError):
++        approvals.decide(env.db, aid, env.admin("adm-a"), True, models.utcnow())
++    env.force_clean(rn, rid)                             # only pending: nothing is ignored
++    assert env.state(rid) == "quarantined" and env.approval(aid)["executed_at"] is None
++    env.approve(aid)
++    assert env.state(rid) == "quarantined" and env.availability() == "quarantined"   # not yet
++    env.force_clean(rn, rid)
++    row = env.approval(aid)
++    assert env.state(rid) == "released" and env.availability() == "available"
++    assert row["executed_at"] and row["decided_by"] != row["requested_by"]
++
++
++@pytest.mark.parametrize("action", ["tripwire_accept", "tripwire_rebaseline"])
++def test_a_rejected_request_does_nothing(env, path, action):
++    rn = Board()
++    rid = env.hit(rn, sudo=2)
++    aid = env.request(action)
++    approvals.decide(env.db, aid, env.admin("adm-b"), False, models.utcnow())
++    env.force_clean(rn, rid)
++    assert env.state(rid) == "quarantined" and env.audits(action) == []
++    assert os.listdir(env.dir) == [os.path.basename(path)]
++
++
++def test_accept_ignores_exactly_that_finding_once(env, path):
++    rn = Board()
++    rid = env.hit(rn, sudo=2, tmp=1)
++    aid = env.approved("tripwire_accept")
++    jid = env.force_clean(rn, rid)
++    assert env.state(rid) == "released" and env.availability() == "available"
++    assert env.audits("tripwire_accept") == [
++        {"class": "sudo", "count": 2, "baseline_version": 1},
++        {"class": "tmp", "count": 1, "baseline_version": 1}]
++    rows = [a for a in models.list_audit_events(env.db, 100) if a["action"] == "tripwire_accept"]
++    assert {(a["actor"], a["object_type"], a["object_id"]) for a in rows} == \
++        {("engine", "approval", aid)}
++    assert env.steps(jid)[-1] == ("check_tripwire", "ok", "tripwire:sudo:2; tripwire:tmp:1")
++    nxt = env.book(hour=10)                              # once: the next cleanup reports it
++    env.job(nxt)
++    env.tick(rn)
++    assert env.state(nxt) == "quarantined"
++    assert env.audits("cleanup")[-1]["residue"] == ["tripwire:sudo:2", "tripwire:tmp:1"]
++    assert len(env.audits("tripwire_accept")) == 2
++
++
++NO_EFFECT = {"class": None, "count": 0, "baseline_version": 1}
++
++
++def test_accept_does_not_cover_another_count_or_class(env, path):
++    rn = Board()
++    rid = env.hit(rn, sudo=2, tmp=1)
++    aid = env.approved("tripwire_accept")
++    rn.plant("tmp", 1, "more")                           # tmp is now 2
++    rn.plant("kmod")
++    env.force_clean(rn, rid)
++    assert env.state(rid) == "quarantined"
++    assert env.audits("reconcile")[-1]["residue"] == ["tripwire:kmod:1", "tripwire:tmp:2"]
++    assert env.audits("tripwire_accept") == [
++        {"class": "sudo", "count": 2, "baseline_version": 1}]
++    assert env.approval(aid)["executed_at"]
++    env.force_clean(rn, rid)                             # used up: sudo is reported again
++    assert "tripwire:sudo:2" in env.audits("reconcile")[-1]["residue"]
++
++
++def test_accept_does_not_cover_another_baseline_version(env, path, tdir):
++    rn = Board()
++    rid = env.hit(rn, sudo=2)
++    aid = env.approved("tripwire_accept")
++    write(tdir, baseline(2))
++    env.force_clean(rn, rid)
++    assert env.state(rid) == "quarantined" and env.approval(aid)["executed_at"]
++    assert env.audits("tripwire_accept") == [{**NO_EFFECT, "baseline_version": 2}]
++
++
++@pytest.mark.parametrize("action", ["tripwire_accept", "tripwire_rebaseline"])
++def test_an_approval_for_one_reservation_never_hides_anothers_finding(env, path, action):
++    """Q-5: the same class, count and version left by another booking is not covered."""
++    sid2 = mk_setup(env.db, "tb2", ["wire"], dpu_hw_class=HW)
++    rn = Board()
++    first = env.hit(rn, sudo=2)
++    aid = env.approved(action)
++    other = env.book(setup=sid2, hour=10)
++    env.job(other)
++    env.tick(rn)
++    assert env.state(other) == "quarantined" and env.availability(sid2) == "quarantined"
++    assert env.approval(aid)["executed_at"]              # the next run for the class used it
++    assert env.audits(action) == [NO_EFFECT]
++    assert os.listdir(env.dir) == [os.path.basename(path)]
++    env.force_clean(rn, first)
++    assert env.state(first) == "quarantined"
++
++
++def test_a_finding_made_after_the_request_is_not_accepted(env, path):
++    rn = Board()
++    rid = env.hit(rn, sudo=2)
++    aid = env.request("tripwire_accept")
++    rn.plant("kmod")                                     # what the request never saw
++    env.force_clean(rn, rid)
++    env.approve(aid)
++    env.force_clean(rn, rid)
++    assert env.audits("reconcile")[-1]["residue"] == ["tripwire:kmod:1"]
++    assert env.state(rid) == "quarantined"
++
++
++def test_a_clean_run_uses_up_a_stale_approval_so_it_cannot_block_the_class(env, path):
++    rn, rid = Board(), env.book()
++    aid = env.approved("tripwire_accept")                # no finding at all
++    env.job(rid)
++    env.tick(rn)
++    assert env.state(rid) == "released" and env.approval(aid)["executed_at"]
++    assert env.audits("tripwire_accept") == [NO_EFFECT]
++    env.request("tripwire_accept")                       # not blocked
++
++
++def test_other_residue_or_no_result_leaves_the_approval_open(env, path):
++    rn = Board()
++    rid = env.hit(rn, sudo=2)
++    aid = env.approved("tripwire_accept")
++    rn.fail = frozenset({"cleanup"})
++    env.force_clean(rn, rid)
++    rn.fail = frozenset()
++    rn.broken = (255, b"")
++    env.force_clean(rn, rid)
++    assert env.state(rid) == "quarantined" and env.approval(aid)["executed_at"] is None
++    rn.broken = None
++    env.force_clean(rn, rid)
++    assert env.state(rid) == "released"
++
++
++def test_an_approval_for_another_class_is_left_alone(env, path):
++    rn = Board()
++    rid = env.hit(rn, sudo=2)
++    aid = env.approved("tripwire_accept", "another-class")
++    env.force_clean(rn, rid)
++    assert env.state(rid) == "quarantined" and env.approval(aid)["executed_at"] is None
++
++
++def test_an_approval_another_engine_already_executed_ignores_nothing(env, path, monkeypatch):
++    rn = Board()
++    rid = env.hit(rn, sudo=2)
++    aid = env.approved("tripwire_accept")
++    real = engine._tripwire_finding
++
++    def raced(db, approval_id, hw_class):
++        db.execute("UPDATE admin_approvals SET executed_at = ? WHERE id = ?",
++                   (models.utcnow(), approval_id))
++        return real(db, approval_id, hw_class)
++
++    monkeypatch.setattr(engine, "_tripwire_finding", raced)
++    env.force_clean(rn, rid)
++    assert env.state(rid) == "quarantined" and env.audits("tripwire_accept") == []
++    assert env.approval(aid)["executed_at"]
++
++
++# ---- re-baseline ------------------------------------------------------------------------------
++
++def test_rebaseline_writes_the_next_version_keeps_the_old_one_and_checks_again(env, path):
++    os.chmod(path, 0o640)
++    with open(path, "rb") as fh:
++        old = fh.read()
++    rn = Board()
++    rid = env.hit(rn, sudo=2, kmod=1)
++    aid = env.approved("tripwire_rebaseline")
++    del rn.runs[:], rn.docs[:]
++    env.force_clean(rn, rid)
++    assert rn.runs == ["check", "collect", "check"]
++    assert json.loads(rn.docs[1]) == {"format": "daolab-tripwire-collect/1",
++                                      "ignore": {c: (["tmp/noise-*"] if c == "tmp" else [])
++                                                 for c in tripwire.CLASSES}}
++    assert env.state(rid) == "released" and env.availability() == "available"
++    assert sorted(os.listdir(env.dir)) == [f"synthetic-{HW}.json", f"synthetic-{HW}.v1.json"]
++    with open(os.path.join(env.dir, f"synthetic-{HW}.v1.json"), "rb") as fh:
++        assert fh.read() == old
++    new = tripwire.read_baseline(env.dir, HW)
++    assert new.version == 2 and rn.docs[2] == new.data
++    assert new.doc["classes"]["tmp"]["ignore"] == ["tmp/noise-*"]
++    assert set(new.doc["classes"]["sudo"]["fingerprints"]) == rn.board["sudo"]
++    assert stat.S_IMODE(os.stat(path).st_mode) == 0o640
++    assert env.audits("tripwire_rebaseline") == [
++        {"class": "sudo", "count": 2, "baseline_version": 2},
++        {"class": "kmod", "count": 1, "baseline_version": 2}]
++    assert env.approval(aid)["executed_at"]
++    assert env.audits("reconcile")[-1]["tripwire"] == {"hw_class": HW, "baseline_version": 2}
++    nxt = env.book(hour=10)                              # the new baseline stays
++    env.job(nxt)
++    env.tick(rn)
++    assert env.state(nxt) == "released"
++
++
++def no_write(env, aid, path, old, version=1):
++    with open(path, "rb") as fh:
++        assert fh.read() == old
++    assert os.listdir(env.dir) == [os.path.basename(path)]
++    assert env.approval(aid)["executed_at"]
++    assert env.audits("tripwire_rebaseline") == [{**NO_EFFECT, "baseline_version": version}]
++
++
++def test_a_production_baseline_is_never_rebaselined(env, tdir):
++    path = write(tdir, baseline(), f"{HW}.json")
++    with open(path, "rb") as fh:
++        old = fh.read()
++    rn = Board()
++    rid = env.hit(rn, sudo=2)
++    aid = env.approved("tripwire_rebaseline")
++    env.force_clean(rn, rid)
++    assert env.state(rid) == "quarantined" and "collect" not in rn.runs
++    no_write(env, aid, path, old)
++    with pytest.raises(tripwire.TripwireError, match="production"):
++        tripwire.write_next(tripwire.read_baseline(tdir, HW), baseline(2))
++
++
++def test_rebaseline_refuses_findings_the_admins_did_not_see(env, path):
++    with open(path, "rb") as fh:
++        old = fh.read()
++    rn = Board()
++    rid = env.hit(rn, sudo=2)
++    aid = env.approved("tripwire_rebaseline")
++    rn.plant("kmod")
++    env.force_clean(rn, rid)
++    assert env.state(rid) == "quarantined" and "collect" not in rn.runs
++    no_write(env, aid, path, old)
++
++
++def test_rebaseline_refuses_a_collect_that_differs_from_the_check(env, path):
++    with open(path, "rb") as fh:
++        old = fh.read()
++    rn = Board()
++    rid = env.hit(rn, sudo=2)
++    aid = env.approved("tripwire_rebaseline")
++    rn.swap = lambda: rn.plant("sudo", 1, "between")     # changed between check and collect
++    env.force_clean(rn, rid)
++    assert env.state(rid) == "quarantined"
++    no_write(env, aid, path, old)
++
++
++def test_a_failed_write_changes_nothing_and_leaves_the_approval_open(env, path, monkeypatch):
++    with open(path, "rb") as fh:
++        old = fh.read()
++    rn = Board()
++    rid = env.hit(rn, sudo=2)
++    aid = env.approved("tripwire_rebaseline")
++    real = os.replace
++
++    def broken(src, dst, *a, **k):
++        if str(dst) == path:
++            raise OSError(28, "No space left", PLANT)
++        return real(src, dst, *a, **k)
++
++    monkeypatch.setattr(os, "replace", broken)
++    env.force_clean(rn, rid)
++    monkeypatch.setattr(os, "replace", real)
++    assert env.state(rid) == "quarantined" and env.approval(aid)["executed_at"] is None
++    assert env.audits("tripwire_rebaseline") == []
++    with open(path, "rb") as fh:
++        assert fh.read() == old
++    assert not [f for f in os.listdir(env.dir) if f.startswith(".") or f.endswith(".tmp")]
++    assert PLANT not in "\n".join(env.db.iterdump())
++    env.force_clean(rn, rid)                             # the kept copy of N is already there
++    assert env.state(rid) == "released" and tripwire.read_baseline(env.dir, HW).version == 2
++
++
++def test_an_old_version_is_never_overwritten(env, path, tdir):
++    keep = os.path.join(tdir, f"synthetic-{HW}.v1.json")
++    with open(keep, "wb") as fh:
++        fh.write(b"something else")
++    with pytest.raises(tripwire.TripwireError, match="version_kept"):
++        tripwire.write_next(tripwire.read_baseline(tdir, HW), baseline(2))
++    with open(keep, "rb") as fh:
++        assert fh.read() == b"something else"
++    assert tripwire.read_baseline(tdir, HW).version == 1
++
++
++def test_a_baseline_edited_since_it_was_read_is_not_replaced(env, path, tdir):
++    b = tripwire.read_baseline(tdir, HW)
++    write(tdir, baseline(5))
++    with pytest.raises(tripwire.TripwireError, match="changed"):
++        tripwire.write_next(b, baseline(2))
++    assert tripwire.read_baseline(tdir, HW).version == 5
++
++
++def test_only_the_next_version_can_be_written(env, path, tdir):
++    with pytest.raises(tripwire.TripwireError, match="bad_version"):
++        tripwire.write_next(tripwire.read_baseline(tdir, HW), baseline(3))
++
++
++# ---- safe output --------------------------------------------------------------------------------
++
++def test_only_items_and_fixed_text_reach_the_db_and_the_logs(env, path, caplog):
++    caplog.set_level(logging.DEBUG)
++    rn = Board()
++    rid = env.hit(rn, sudo=2)
++    env.approved("tripwire_rebaseline")
++    env.force_clean(rn, rid)
++    assert env.state(rid) == "released"
++    seen = "\n".join(env.db.iterdump()) + caplog.text
++    for cls in tripwire.CLASSES:
++        assert not any(f in seen for f in rn.board[cls])
++    assert env.dir not in seen and PLANT not in seen
++    for a in ("tripwire_accept", "tripwire_rebaseline"):
++        assert all(set(d) == {"class", "count", "baseline_version"} for d in env.audits(a))
++
++
++# ---- the Ansible runner's side ------------------------------------------------------------------
++
++class Transport:
++    def __init__(self, answer=(0, b"tripwire:ok\n")):
++        self.answer, self.calls = answer, []
++
++    def run_root_text(self, script_path, args, stdin, timeout):
++        self.calls.append((script_path, list(args), stdin, timeout))
++        return self.answer
++
++
++def ansible(tmp_path, fake, transport, monkeypatch):
++    s = dataclasses.replace(config.settings, artifacts_dir=str(tmp_path / "jobs"),
++                            internal_secret="", otel_endpoint="")
++    rn = AnsibleRunner(s, run=fake)
++    monkeypatch.setattr(rn, "transport_for", lambda res: transport)
++    return rn
++
++
++@pytest.mark.parametrize("mode", ["check", "collect"])
++def test_the_runner_stages_the_checker_then_streams_the_document(tmp_path, monkeypatch, mode):
++    fake, t = FakeRun(), Transport()
++    data = (PLANT + "-baseline").encode()
++    rn = ansible(tmp_path, fake, t, monkeypatch)
++    ctx = {"id": 12, "job_id": 7, "members": [{"name": "dpu-01", "kind": "dpu"}]}
++    assert rn.tripwire(ctx, Steps(), mode=mode, data=data) == t.answer
++    [kw] = fake.calls
++    assert kw["playbook"] == "tripwire_stage.yml"
++    assert t.calls == [("/var/lib/daolab/tripwire/daolab-tripwire.py", ["--mode", mode], data,
++                        runner.TRIPWIRE_TIMEOUT_SEC)]
++    # stdin only: never the job dir, the extra vars or the environment
++    assert PLANT not in json.dumps(kw["extravars"]) + json.dumps(kw["envvars"])
++    for dirpath, _, files in os.walk(tmp_path):
++        for f in files:
++            with open(os.path.join(dirpath, f), "rb") as fh:
++                assert PLANT.encode() not in fh.read()
++
++
++def test_a_failed_staging_runs_nothing_on_the_dpu(tmp_path, monkeypatch):
++    fake, t = FakeRun(events=[ev("runner_on_failed", "x", res={"msg": "m"})],
++                      status="failed", rc=2), Transport()
++    rn = ansible(tmp_path, fake, t, monkeypatch)
++    with pytest.raises(tripwire.TripwireError, match="stage_failed"):
++        rn.tripwire({"id": 12, "job_id": 7}, Steps(), mode="check", data=b"{}")
++    assert t.calls == []
++
++
++def test_an_unknown_mode_is_refused_before_anything_runs(tmp_path, monkeypatch):
++    fake, t = FakeRun(), Transport()
++    rn = ansible(tmp_path, fake, t, monkeypatch)
++    with pytest.raises(ValueError):
++        rn.tripwire({"id": 12, "job_id": 7}, Steps(), mode="--root", data=b"{}")
++    assert fake.calls == [] and t.calls == []
++
++
++def test_the_mock_runner_answers_ok_by_default():
++    assert MockRunner().tripwire({"id": 1}, Steps(), mode="check", data=b"{}") == \
++        (0, b"tripwire:ok\n")
+diff --git a/tests/test_playbooks_cleanup_residue.py b/tests/test_playbooks_cleanup_residue.py
+index bc7fdbe..ed89136 100644
+--- a/tests/test_playbooks_cleanup_residue.py
++++ b/tests/test_playbooks_cleanup_residue.py
+@@ -260,9 +260,9 @@ def test_vpp_and_tls_cleanup_remove_the_exporter_unit(lab, api, dpu, app, arg):
+ # ---- reconcile (force-clean): the previous user's name does not stay -----------------------
+ 
+ def test_reconcile_removes_the_otel_config_and_what_the_app_left(lab, api, dpu):
+-    """A booking whose cleanup never ran, reconciled twice. Reconcile does not stop the otel
+-    agent (it never did: a follow-up), so its unit's enable link stays and boot is not compared
+-    on this path; every other class is."""
++    """A booking whose cleanup never ran, reconciled twice. Nothing is ignored here, so boot is
++    not compared (the steady daolab-otel.service unit file is new); every other class is. Boot on
++    this path: test_the_otel_agent_is_stopped_and_disabled."""
+     pristine, before = dpu.items(), dpu.collect()
+     assert deploy(lab, api, dpu, 12, "alice", "dao-smartnic") == 0, lab.stdout[-3000:]
+     assert dpu.names_left(USERS) == 1                    # the otel config names alice
+@@ -302,3 +302,121 @@ def test_an_enable_link_left_without_its_unit_file_goes_too(lab, dpu):
+     dpu.link.symlink_to(dpu.unit)                        # dangling
+     assert cleanup(lab, dpu, 12, "alice", "dao-smartnic") == 0, lab.stdout[-3000:]
+     assert not os.path.lexists(dpu.link)
++
++
++# ---- B-112b-2: the otel agent is off, and a failure to turn it off shows ----------------------
++
++OTEL_UNIT = "daolab-otel.service"
++SYSTEMCTL = """#!/bin/sh
++# the fake systemctl, except that one verb answers rc {rc} for the otel agent
++if [ "$1" = "{verb}" ]; then
++  case "$*" in *daolab-otel*) echo "{noise}" >&2; exit {rc};; esac
++fi
++exec "{fakelab}" "$@"
++"""
++
++
++def break_systemctl(lab, verb, rc):
++    """One systemctl verb answers `rc` for the otel agent; everything else is the fake's."""
++    real = lab.bindir / "real"
++    real.mkdir(exist_ok=True)
++    if not (real / "systemctl").exists():
++        (real / "systemctl").symlink_to(lab.bindir / "fakelab")
++        (lab.bindir / "systemctl").unlink()
++    shim = lab.bindir / "systemctl"
++    shim.write_text(SYSTEMCTL.format(verb=verb, rc=rc, noise="zq7noise",
++                                     fakelab=real / "systemctl"))
++    shim.chmod(0o755)
++
++
++@pytest.mark.parametrize("playbook", ["cleanup.yml", "reconcile.yml"])
++def test_the_otel_agent_is_stopped_and_disabled(lab, api, dpu, playbook):
++    """Boot included: with the enable link gone, only the steady unit file is new."""
++    before = dpu.collect(FIRST_BOOKING)
++    assert deploy(lab, api, dpu, 12, "alice", "dao-smartnic") == 0, lab.stdout[-3000:]
++    otel_link = dpu.wants / OTEL_UNIT
++    assert lab.state()["units"][OTEL_UNIT] == "active" and otel_link.is_symlink()
++    for _ in range(2):                                   # twice: harmless
++        assert cleanup(lab, dpu, 12, "alice", "dao-smartnic", playbook=playbook) == 0, \
++            lab.stdout[-3000:]
++        assert lab.state()["units"][OTEL_UNIT] == "inactive"
++        assert not os.path.lexists(otel_link) and not dpu.otel.exists()
++        assert differ(before, dpu.collect(FIRST_BOOKING)) == {}
++
++
++@pytest.mark.parametrize("playbook", ["cleanup.yml", "reconcile.yml"])
++@pytest.mark.parametrize("verb", ["stop", "disable"])
++def test_a_failed_stop_or_disable_shows_after_everything_else_ran(lab, api, dpu, playbook, verb):
++    assert deploy(lab, api, dpu, 12, "alice", "dao-smartnic") == 0, lab.stdout[-3000:]
++    break_systemctl(lab, verb, 1)
++    assert cleanup(lab, dpu, 12, "alice", "dao-smartnic", playbook=playbook) != 0
++    assert f"otel agent: {verb} failed" in lab.stdout
++    assert "zq7noise" not in lab.stdout                  # fixed text only
++    assert dpu.present() == []                           # config, app files: all cleaned
++    assert "dao-smart-nic" not in lab.state().get("procs", [])
++
++
++@pytest.mark.parametrize("playbook", ["cleanup.yml", "reconcile.yml"])
++def test_a_missing_otel_unit_is_fine(lab, dpu, playbook):
++    """The return code systemctl gives for `stop` on a unit that is not loaded."""
++    break_systemctl(lab, "stop", 5)
++    assert cleanup(lab, dpu, 12, "alice", "none", playbook=playbook) == 0, lab.stdout[-3000:]
++    assert not [c for c in lab.calls("systemctl") if c[1:2] == ["disable"]
++                and any("daolab-otel" in a for a in c)]
++
++
++# ---- B-112b-2: stale restore ciphertext (B-110's follow-up) -----------------------------------
++
++def restore_dir(dpu):
++    d = dpu.root / "var" / "lib" / "daolab" / "restore"
++    d.mkdir(parents=True)
++    d.chmod(0o700)
++    return d
++
++
++def test_cleanup_removes_stale_restore_ciphertext_only(lab, dpu):
++    d = restore_dir(dpu)
++    canary = "AGE-SECRET-" + "KEY-1" + "Q" * 58           # S-shaped, built at run time
++    names = ["0" * 32 + ".age", ".hidden.age", "zq7name.age"]
++    for n in names:
++        (d / n).write_text(canary)
++    precious = lab.dir / "precious.age"
++    precious.write_text("keep\n")
++    (d / "link.age").symlink_to(precious)
++    (d / "daolab-restore.py").write_text("script\n")
++    (d / "dir.age").mkdir()
++    (d / "dir.age" / "inner.age").write_text("keep\n")
++    capture = d.parent / "capture"
++    capture.mkdir()
++    (capture / "kept.age").write_text("keep\n")
++    for _ in range(2):
++        assert cleanup(lab, dpu, 12, "alice", "none") == 0, lab.stdout[-3000:]
++        assert sorted(os.listdir(d)) == ["daolab-restore.py", "dir.age"]
++        assert canary not in lab.stdout and "zq7name" not in lab.stdout
++    assert precious.read_text() == "keep\n" and (d / "dir.age" / "inner.age").exists()
++    assert (capture / "kept.age").exists()
++
++
++def test_a_link_planted_at_the_restore_dir_is_not_followed(lab, dpu):
++    other = lab.dir / "other"
++    other.mkdir()
++    (other / "x.age").write_text("keep\n")
++    parent = dpu.root / "var" / "lib" / "daolab"
++    parent.mkdir(parents=True)
++    (parent / "restore").symlink_to(other)
++    assert cleanup(lab, dpu, 12, "alice", "none") == 0, lab.stdout[-3000:]
++    assert (other / "x.age").exists()
++
++
++@pytest.mark.skipif(os.geteuid() == 0, reason="root can delete from a read-only directory")
++def test_ciphertext_that_cannot_be_removed_shows_after_everything_else_ran(lab, api, dpu):
++    assert deploy(lab, api, dpu, 12, "alice", "dao-smartnic") == 0, lab.stdout[-3000:]
++    d = restore_dir(dpu)
++    (d / "zq7name.age").write_text("x")
++    d.chmod(0o500)
++    try:
++        assert cleanup(lab, dpu, 12, "alice", "dao-smartnic") != 0
++    finally:
++        d.chmod(0o700)
++    assert "restore ciphertext: removal failed" in lab.stdout and "zq7name" not in lab.stdout
++    assert dpu.present() == []
+diff --git a/tests/test_playbooks_tripwire.py b/tests/test_playbooks_tripwire.py
+new file mode 100644
+index 0000000..2530803
+--- /dev/null
++++ b/tests/test_playbooks_tripwire.py
+@@ -0,0 +1,357 @@
++"""B-112b-2: how the tripwire checker reaches the DPU and gives its answer back.
++
++  tripwire_stage.yml        (real ansible-playbook on the fake lab) removes whatever is at
++                            /var/lib/daolab/tripwire, makes it again 0700, copies the checker
++                            0600 and compares its sha256 with the controller's file. Fixed
++                            failure text only. The baseline never goes through Ansible.
++  run_root_text             dputransport's raw-output method: the same checks as run_root, no
++                            report format, at most MAX_TEXT bytes of stdout, nothing but the rc
++                            in the logs. run_root (the restore) is unchanged.
++  the real checker          staged and run through LocalTransport on a fake board (--root,
++                            --proc), and the same through the engine, quarantine to re-baseline.
++
++Nothing here runs ssh or touches this machine's real paths: the DPU is a directory under
++tmp_path. The fake board is the one tests/dpu/test_tripwire.py builds.
++"""
++import dataclasses
++import hashlib
++import json
++import logging
++import os
++import shutil
++import stat
++import subprocess
++import sys
++import time
++
++import pytest
++
++from service import approvals, config, dputransport, engine, models, tripwire
++from service.dputransport import LocalTransport, SshTransport, TransportError
++from service.runner import DPU_TRIPWIRE_SCRIPT, MockRunner
++from service.scheduler import SchedConfig
++from tests.conftest import NOW, T, mk_res, mk_setup, mk_usecase, mk_user
++from tests.test_playbooks import ANSIBLE, REPO, Lab
++from tests.test_tripwire import dpu
++
++needs_ansible = pytest.mark.skipif(not ANSIBLE, reason="ansible-playbook not installed "
++                                                       "(pip install -e .[ansible])")
++CHECKER = os.path.join(REPO, "playbooks", "files", "daolab-tripwire.py")
++PLANT = "zq7plant"
++ARGS = ["--mode", "check"]
++
++
++# ============================================================================================
++# tripwire_stage.yml
++# ============================================================================================
++@pytest.fixture
++def lab(tmp_path):
++    return Lab(tmp_path)
++
++
++def stage(lab, **over):
++    assert os.path.isfile(os.path.join(REPO, "playbooks", "tripwire_stage.yml")), \
++        "playbooks/tripwire_stage.yml is not written yet"
++    root = lab.dir / "root"
++    ev = {"daolab_dpu_root": str(root), "ansible_become": False,
++          "ansible_remote_tmp": str(lab.dir / "ansible-remote-tmp")}
++    ev.update(over)
++    return lab.run("tripwire_stage.yml", **ev), root / "var" / "lib" / "daolab" / "tripwire"
++
++
++def mode(p):
++    return stat.S_IMODE(os.lstat(p).st_mode)
++
++
++def checker_bytes():
++    with open(CHECKER, "rb") as fh:
++        return fh.read()
++
++
++@needs_ansible
++def test_staging_puts_the_checker_root_only_and_can_run_again(lab):
++    for _ in range(2):
++        rc, d = stage(lab)
++        assert rc == 0, lab.stdout[-3000:]
++        assert mode(d) == 0o700 and os.listdir(d) == ["daolab-tripwire.py"]
++        assert (d / "daolab-tripwire.py").read_bytes() == checker_bytes()
++        assert mode(d / "daolab-tripwire.py") == 0o600
++        (d / "daolab-tripwire.py").write_text("tampered\n")       # the next staging replaces it
++        (d / "left").write_text("x")
++    assert "step: " not in lab.stdout                             # no extra job step
++
++
++@needs_ansible
++def test_a_link_planted_at_the_staging_dir_goes_and_its_target_stays(lab):
++    precious = lab.dir / "precious"
++    precious.mkdir()
++    (precious / "daolab-tripwire.py").write_text("keep\n")
++    parent = lab.dir / "root" / "var" / "lib" / "daolab"
++    parent.mkdir(parents=True)
++    (parent / "tripwire").symlink_to(precious)
++    rc, d = stage(lab)
++    assert rc == 0, lab.stdout[-3000:]
++    assert not d.is_symlink() and (d / "daolab-tripwire.py").read_bytes() == checker_bytes()
++    assert (precious / "daolab-tripwire.py").read_text() == "keep\n"
++
++
++@needs_ansible
++def test_a_failed_staging_says_only_fixed_text(lab):
++    parent = lab.dir / "root" / "var" / "lib"
++    parent.mkdir(parents=True)
++    (parent / "daolab").write_text(PLANT)                         # a file where the dir goes
++    rc, _ = stage(lab)
++    assert rc != 0 and "tripwire stage: failed" in lab.stdout
++    assert PLANT not in lab.stdout
++
++
++@needs_ansible
++@pytest.mark.parametrize("root", ["relative", "/a/../b", "/a b", "/a;id"])
++def test_a_bad_prefix_is_refused(lab, root):
++    rc, _ = stage(lab, daolab_dpu_root=root)
++    assert rc != 0 and "tripwire stage: bad input" in lab.stdout
++
++
++# ============================================================================================
++# dputransport.run_root_text
++# ============================================================================================
++@pytest.fixture
++def known_hosts(tmp_path):
++    p = tmp_path / "known_hosts"
++    p.write_text("10.68.0.190 ssh-ed25519 AAAAtest\n")
++    return str(p)
++
++
++@pytest.fixture
++def recorded(monkeypatch):
++    calls = []
++
++    def fake(argv, stdin, timeout, env):
++        calls.append({"argv": list(argv), "stdin": stdin, "timeout": timeout, "env": env})
++        return 0, b"tripwire:ok\n"
++
++    monkeypatch.setattr(dputransport, "_run_text", fake)
++    return calls
++
++
++def test_the_raw_ssh_argv_is_the_restores_plus_dash_b(known_hosts, recorded, monkeypatch):
++    monkeypatch.setenv("DAOLAB_UNRELATED", "x")
++    t = SshTransport("10.68.0.190", "dao-test", known_hosts)
++    data = PLANT.encode()
++    assert t.run_root_text(DPU_TRIPWIRE_SCRIPT, ARGS, stdin=data, timeout=9) == \
++        (0, b"tripwire:ok\n")
++    [call] = recorded
++    assert call["argv"] == ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
++                            "-o", f"UserKnownHostsFile={known_hosts}", "-l", "dao-test",
++                            "10.68.0.190", "sudo", "-n", "/usr/bin/python3", "-I", "-B",
++                            DPU_TRIPWIRE_SCRIPT, "--mode", "check"]
++    assert (call["stdin"], call["timeout"]) == (data, 9)
++    assert set(call["env"]) <= {"PATH", "HOME", "LC_ALL", "SSH_AUTH_SOCK"}
++    # the restore's own argv has not changed
++    assert t.argv("/a/x.py", ["--n", "1"])[-5:] == ["/usr/bin/python3", "-I", "/a/x.py",
++                                                    "--n", "1"]
++
++
++@pytest.mark.parametrize("script,args", [
++    (DPU_TRIPWIRE_SCRIPT, ["--mode", "check;id"]), (DPU_TRIPWIRE_SCRIPT, ["$(id)"]),
++    (DPU_TRIPWIRE_SCRIPT, ["a b"]), (DPU_TRIPWIRE_SCRIPT, ["--test-nonroot"]),
++    (DPU_TRIPWIRE_SCRIPT, "--mode"), ("relative.py", ARGS), ("/a/../b.py", ARGS),
++    ("/a/b.sh", ARGS)])
++def test_the_raw_method_refuses_what_run_root_refuses(known_hosts, recorded, tmp_path, script,
++                                                      args):
++    for t in (SshTransport("10.68.0.190", "dao-test", known_hosts),
++              LocalTransport(prefix=str(tmp_path))):
++        with pytest.raises(TransportError, match="dputransport:bad_args"):
++            t.run_root_text(script, args, stdin=b"", timeout=5)
++    assert recorded == []
++
++
++def test_the_raw_method_needs_the_known_hosts_file(tmp_path, recorded):
++    t = SshTransport("10.68.0.190", "dao-test", str(tmp_path / "nope"))
++    with pytest.raises(TransportError, match="dputransport:known_hosts"):
++        t.run_root_text(DPU_TRIPWIRE_SCRIPT, ARGS, stdin=b"", timeout=5)
++    assert recorded == []
++
++
++def local(tmp_path, body):
++    """A LocalTransport whose staged script is `body`."""
++    script = tmp_path / "dpu" / DPU_TRIPWIRE_SCRIPT.lstrip("/")
++    script.parent.mkdir(parents=True)
++    script.write_text(body)
++    return LocalTransport(prefix=str(tmp_path / "dpu"))
++
++
++def test_raw_output_and_rc_come_back_and_only_the_rc_is_logged(tmp_path, caplog):
++    caplog.set_level(logging.DEBUG)
++    t = local(tmp_path, "import sys\nd = sys.stdin.buffer.read()\n"
++                        "sys.stdout.buffer.write(b'not a report ' + d)\n"
++                        "sys.stderr.write('err ' + d.decode())\nsys.exit(2)\n")
++    assert t.run_root_text(DPU_TRIPWIRE_SCRIPT, ARGS, stdin=PLANT.encode(), timeout=30) == \
++        (2, b"not a report " + PLANT.encode())
++    assert t.calls[0]["args"] == ARGS and t.calls[0]["argv"][1:3] == ["-I", "-B"]
++    assert PLANT not in json.dumps(t.calls[0]["argv"])
++    assert "event=dpu_run_text rc=2" in caplog.text
++    assert PLANT not in caplog.text
++
++
++def test_large_input_and_output_do_not_block_each_other(tmp_path):
++    """Both bigger than any pipe buffer: the output starts before the input is all read."""
++    t = local(tmp_path, "import sys\nn = 0\nwhile True:\n"
++                        "    d = sys.stdin.buffer.read(65536)\n    if not d: break\n"
++                        "    sys.stdout.buffer.write(d)\n    sys.stdout.buffer.flush()\n")
++    data = os.urandom(1024) * 4096                                 # 4 MiB
++    rc, out = t.run_root_text(DPU_TRIPWIRE_SCRIPT, ARGS, stdin=data, timeout=60)
++    assert rc == 0 and hashlib.sha256(out).digest() == hashlib.sha256(data).digest()
++
++
++def test_output_over_the_limit_stops_the_process(tmp_path, monkeypatch, caplog):
++    assert dputransport.MAX_TEXT == 16 * 1024 * 1024
++    monkeypatch.setattr(dputransport, "MAX_TEXT", 100_000)
++    t = local(tmp_path, f"import sys\nwhile True:\n    sys.stdout.write('{PLANT}' * 1000)\n")
++    start = time.monotonic()
++    with pytest.raises(TransportError, match="dputransport:too_large") as e:
++        t.run_root_text(DPU_TRIPWIRE_SCRIPT, ARGS, stdin=b"", timeout=60)
++    assert time.monotonic() - start < 30
++    assert e.value.__cause__ is None and PLANT not in caplog.text
++
++
++def test_output_of_exactly_the_limit_is_fine(tmp_path, monkeypatch):
++    monkeypatch.setattr(dputransport, "MAX_TEXT", 100_000)
++    t = local(tmp_path, "import sys\nsys.stdout.write('x' * 100000)\n")
++    rc, out = t.run_root_text(DPU_TRIPWIRE_SCRIPT, ARGS, stdin=b"", timeout=60)
++    assert rc == 0 and len(out) == 100_000
++
++
++@pytest.mark.parametrize("body", [
++    "import time\ntime.sleep(60)\n",                               # silent, stdout open
++    "import os, time\nos.close(1)\ntime.sleep(60)\n"])             # stdout closed, still running
++def test_the_raw_method_times_out(tmp_path, body):
++    start = time.monotonic()
++    with pytest.raises(TransportError, match="dputransport:timeout") as e:
++        local(tmp_path, body).run_root_text(DPU_TRIPWIRE_SCRIPT, ARGS, stdin=b"x" * 2_000_000,
++                                            timeout=1)
++    assert time.monotonic() - start < 30
++    assert e.value.__cause__ is None
++
++
++def test_a_script_that_never_reads_its_input_still_answers(tmp_path):
++    t = local(tmp_path, "print('tripwire:ok')\n")
++    assert t.run_root_text(DPU_TRIPWIRE_SCRIPT, ARGS, stdin=b"x" * 2_000_000, timeout=30) == \
++        (0, b"tripwire:ok\n")
++
++
++def test_a_process_that_cannot_start_is_a_fixed_error(tmp_path):
++    t = LocalTransport(prefix=str(tmp_path), python=str(tmp_path / PLANT))
++    with pytest.raises(TransportError, match="dputransport:exec") as e:
++        t.run_root_text(DPU_TRIPWIRE_SCRIPT, ARGS, stdin=b"", timeout=5)
++    assert PLANT not in str(e.value) and e.value.__cause__ is None
++
++
++def test_run_root_still_accepts_only_a_restore_report(tmp_path):
++    t = local(tmp_path, "print('tripwire:ok')\n")
++    with pytest.raises(TransportError, match="dputransport:bad_report"):
++        t.run_root(DPU_TRIPWIRE_SCRIPT, ARGS, stdin=b"", timeout=30)
++
++
++# ============================================================================================
++# The real checker through the chosen delivery, on a fake board
++# ============================================================================================
++class FakeDpu:
++    """The fake board plus the place the checker is staged: <top>/dpu/var/lib/daolab/tripwire."""
++
++    def __init__(self, top):
++        self.root, self.proc = dpu().make_tree(str(top / "board"))
++        self.prefix = str(top / "dpu")
++        self.transport = LocalTransport(prefix=self.prefix,
++                                        extra_args=["--root", self.root, "--proc", self.proc])
++
++    def run(self, mode, data):
++        return self.transport.run_root_text(DPU_TRIPWIRE_SCRIPT, ["--mode", mode], stdin=data,
++                                            timeout=60)
++
++    def baseline(self, ignore=None, version=1):
++        rc, out = self.run("collect", json.dumps(dpu().collect_doc(ignore)).encode())
++        assert rc == 0
++        return tripwire.build_baseline(out, "test", version, ignore)
++
++    def plant(self):
++        dpu().write(self.root, f"etc/sudoers.d/{PLANT}", f"{PLANT} ALL=(ALL) ALL\n", 0o440)
++        dpu().write(self.root, f"tmp/{PLANT}-1", "x")
++        dpu().write(self.root, f"tmp/{PLANT}-2", "x")
++
++
++PLANTED = ["tripwire:sudo:1", "tripwire:tmp:2"]
++
++
++@needs_ansible
++def test_the_staged_checker_checks_and_collects_a_fake_board(lab, caplog):
++    caplog.set_level(logging.DEBUG)
++    d = FakeDpu(lab.dir)
++    rc, _ = stage(lab, daolab_dpu_root=d.prefix)
++    assert rc == 0, lab.stdout[-3000:]
++    data = json.dumps(d.baseline()).encode()
++    assert tripwire.check_items(*d.run("check", data)) == []
++    d.plant()
++    rc, out = d.run("check", data)
++    assert tripwire.check_items(rc, out) == PLANTED
++    assert PLANT.encode() not in out and PLANT not in caplog.text
++    # the baseline went over stdin only: it is nowhere on the "DPU", nor in the argv
++    for dirpath, _, files in os.walk(d.prefix):
++        assert [f for f in files if f != "daolab-tripwire.py"] == []
++    assert all(len(a) < 4096 for c in d.transport.calls for a in c["argv"])
++    with pytest.raises(tripwire.TripwireError, match="bad_input"):
++        tripwire.check_items(*d.run("check", b"{}"))
++    with pytest.raises(tripwire.TripwireError, match="bad_input"):
++        tripwire.collect_text(*d.run("collect", b"{}"))
++
++
++def test_the_engine_with_the_real_checker_from_quarantine_to_rebaseline(db, tmp_path,
++                                                                        monkeypatch, caplog):
++    caplog.set_level(logging.DEBUG)
++    d = FakeDpu(tmp_path)
++    staged = d.prefix + DPU_TRIPWIRE_SCRIPT
++    os.makedirs(os.path.dirname(staged))
++    shutil.copyfile(CHECKER, staged)
++    tdir = tmp_path / "baselines"
++    tdir.mkdir()
++    doc = d.baseline({"tmp": ["tmp/pci-after.txt"]})
++    (tdir / "synthetic-test.json").write_text(json.dumps(doc, indent=2) + "\n")
++    monkeypatch.setattr(config, "settings",
++                        dataclasses.replace(config.settings, tripwire_dir=str(tdir)))
++    sid = mk_setup(db, "tb", ["wire"], dpu_hw_class="test")
++    rid = mk_res(db, sid, mk_usecase(db, "uc", ["wire"], hw_class="test"), T(7), T(8),
++                 state="cleaning")
++    for name in ("adm-a", "adm-b"):
++        mk_user(db, name, "admin")
++    admins = [db.execute("SELECT * FROM users WHERE username = ?", (n,)).fetchone()
++              for n in ("adm-a", "adm-b")]
++    rn = MockRunner()
++    rn.transport, rn.dpu_root = d.transport, d.prefix
++
++    def job(kind):
++        jid = models.create_job(db, rid, kind)
++        engine.tick(db, NOW, rn, SchedConfig())
++        return models.job_by_id(db, jid), models.reservation_by_id(db, rid)["state"]
++
++    d.plant()
++    row, state = job("cleanup")
++    assert state == "quarantined"
++    assert row["error"] == "residue after cleanup: " + ", ".join(PLANTED)
++    aid = approvals.request(db, "tripwire_rebaseline", "test", admins[0])
++    approvals.decide(db, aid, admins[1], True, models.utcnow())
++    row, state = job("reconcile")
++    assert (row["state"], state) == ("succeeded", "released")
++    assert tripwire.read_baseline(str(tdir), "test").version == 2
++    assert sorted(os.listdir(tdir)) == ["synthetic-test.json", "synthetic-test.v1.json"]
++    assert PLANT not in "\n".join(db.iterdump()) + caplog.text
++
++
++def test_python_dash_b_leaves_no_bytecode_next_to_the_checker(tmp_path):
++    d = FakeDpu(tmp_path)
++    staged = d.prefix + DPU_TRIPWIRE_SCRIPT
++    os.makedirs(os.path.dirname(staged))
++    shutil.copyfile(CHECKER, staged)
++    d.baseline()
++    assert os.listdir(os.path.dirname(staged)) == ["daolab-tripwire.py"]
++    assert subprocess.run([sys.executable, "-I", "-B", staged], input=b"",
++                          capture_output=True).returncode == 2
