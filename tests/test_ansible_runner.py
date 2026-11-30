@@ -251,6 +251,12 @@ def lab(tmp_path, monkeypatch):
         pytest.skip("ansible-playbook not installed")
     lab = Lab(tmp_path)
     monkeypatch.setenv("PATH", f"{lab.bindir}:{os.path.dirname(ANSIBLE)}:{os.environ['PATH']}")
+    # X-PATH: the runner puts its ansible-playbook's directory first on PATH, and in /usr/bin the
+    # real pgrep, systemctl and ping sit beside it. Run the same ansible-playbook through a link
+    # in the fakes' directory, so that directory is the one that comes first.
+    link = lab.bindir / "ansible-playbook"
+    link.symlink_to(os.path.abspath(runner.ansible_playbook_path()))
+    monkeypatch.setattr(runner, "ansible_playbook_path", lambda: str(link))
     monkeypatch.setenv("FAKELAB_STATE", str(lab.state_path))
     monkeypatch.setenv("FAKELAB_LOG", str(lab.log_path))
     monkeypatch.setenv("DAOLAB_XO_CMD", "daolab-xo")         # B-93: the fake XO client
