@@ -49,6 +49,22 @@ bdf:
     - "0002:20:02.7"
     - "0002:20:03.0"
   ml: "0000:00:10.0"               # device a092, the MLIP (ML PF); vfio-pci while ml-tvm runs
+  rpm_pf_a: "0002:03:00.0"         # device a063, RPM PF enP2p3s0; SmartNIC's port
+  rpm_pf_b: "0002:04:00.0"         # device a063, RPM PF enP2p4s0; VPP's live port, nginx-tls's
+  pem: "0001:00:10.0"              # device a06c, the PEM; NEVER touched (one digit from ml)
+
+# The device profile (B-111a, playbooks/files/daolab-profile.py). Unsafe roles are never recorded
+# or rebound, and neither is any device whose LIVE id or driver is listed here, whatever its
+# role. The script has the same lists built in; these can only add to them.
+unsafe_roles: [sdp_pf, pem]
+unsafe_ids: ["177d:a065", "177d:a06c"]
+unsafe_drivers: [rvu_af]
+# Q-REPLAY: the roles a replay may rebind, by use case. Only the devices that use case takes at
+# deploy, because only its own cleanup gives them back. A use case not listed replays none.
+replay_roles:
+  vpp: [rpm_pf_b]
+  smartnic: [rpm_pf_a]
+  ml-tvm: [ml]
 
 # ml-tvm (playbooks/apps/ml-tvm/): the MLIP, confirmed on this board on 2026-11-18.
 # ML PF 177d:a092. The PEM is 0001:00:10.0 - one digit away; never confuse them.

@@ -18,6 +18,10 @@
 # for the runner. A refused capture leaves the home untouched and fails this playbook with
 # "capture refused: <reason>" (a fixed code); the engine then keeps the home and quarantines.
 #
+# B-111a: with daolab_profile_enabled true (off by default) the report of a saved capture gains
+# one last key, `profile` (tasks/profile_capture.yml; null when it can't be recorded). Only
+# B-111b's runner may turn it on: the controller accepts exactly the five keys until then.
+#
 # Extra vars: reservation_id, setup + what play 0 reads (tasks/resolve.yml),
 #   daolab_snapshot_recipient   age1... (S's public recipient)
 #   daolab_snapshot_public_id   32 lowercase hex (the snapshot row's public_id)
@@ -168,6 +172,12 @@
             fail_on_missing: true
           when: _report.status == 'saved'
 
+        - name: the device profile (B-111a; off by default, B-111b turns it on)
+          ansible.builtin.include_tasks: tasks/profile_capture.yml
+          when:
+            - daolab_profile_enabled | default(false) | bool
+            - _report.status == 'saved'
+
       always:
         - name: the sealed file leaves the DPU, whatever happened
           become: true
@@ -182,12 +192,6 @@
             dest: "{{ daolab_output_file }}"
             mode: "0600"
           when: (_report_ok | default(false)) and daolab_output_file is defined
-
-    - name: the device profile (B-111 adds tasks/profile_capture.yml; skipped until then)
-      ansible.builtin.include_tasks: tasks/profile_capture.yml
-      when:
-        - daolab_profile_enabled | default(false) | bool
-        - _report.status == 'saved'
 
     - name: a refused capture keeps the home and stops here
       ansible.builtin.fail:

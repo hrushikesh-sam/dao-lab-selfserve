@@ -1,0 +1,160 @@
+# playbooks/profile_replay.yml — B-111a: put back the recorded hugepages and driver bindings
+# after a restore (design v1.1 §6, restore step 4; Rama, 23 Nov). Nothing calls this yet: the
+# engine does in B-111b.
+#
+#   play 0   localhost  resolve the setup
+#   play 1   the DPU    check every input's strict shape and the owner's sign-off before any use,
+#                       copy the profile to a root-only dir (0700, file 0600), run
+#                       daolab-profile.py --mode replay as root with `python3 -I`, remove the copy
+#                       whatever happened, and write the script's one JSON line
+#                       {"status", "reason", "bound", "unsafe", "skipped", "mismatch"}
+#                       to daolab_output_file
+#
+# It runs in an active slot, after the deploy. So only a profile of the same use case is replayed,
+# and of its roles only the ones that use case takes at deploy (replay_roles in host_vars), which
+# are the ones its cleanup gives back. Of the hugepages only the pool that
+# tasks/release_hugepages.yml resets is written, never below the resting count. Normally the
+# deploy has already set the same drivers and nothing is written but the marker,
+# /run/daolab/profile-applied. VF counts are never replayed. The script's header has the rest.
+#
+# The play fails on refused and partial ("profile replay: <status> (<reason>)"), after the report
+# is written. The home has been restored by then, so the caller must treat these, and a run
+# without a report, as restore_incomplete and quarantine.
+#
+# The profile was recorded on a board its user was root on: it arrives as a FILE, is copied and
+# never read into a variable, so its text is never templated (P-0).
+#
+# Extra vars: reservation_id, setup + what play 0 reads (tasks/resolve.yml),
+#   usecase                     the booking's use case (the runner's usual extra var)
+#   allow_destructive_changes   the owner's sign-off, as for the deploys' rebinds
+#   daolab_profile_file         controller path of the profile (the runner's _play(files=...))
+#   daolab_output_file          where the report goes (the runner)
+# From the DPU's inventory: bdf, unsafe_roles, unsafe_ids, unsafe_drivers, replay_roles.
+# For tests only: daolab_sysfs, daolab_procfs, daolab_vfio_dir, and daolab_dpu_root (a prefix for
+# /var/lib/daolab and /run/daolab).
+- name: resolve the setup
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: resolve
+      ansible.builtin.import_tasks: tasks/resolve.yml
+
+- name: replay the device profile on the DPU
+  hosts: r_dpu
+  gather_facts: false
+  vars:
+    _dpu_root: "{{ daolab_dpu_root | default('') }}"
+    _staging: "{{ _dpu_root }}/var/lib/daolab/profile"
+    _marker: "{{ _dpu_root }}/run/daolab/profile-applied"
+    _roles: "{{ bdf | default({}) | dict2items | selectattr('value', 'string') | list }}"
+    _owned: "{{ (replay_roles | default({})).get(usecase, []) }}"
+    _role_re: '^[a-z][a-z0-9_]{0,31}$'
+    _reasons: [ok, bad_args, bad_profile, usecase_differs, hugepages_missing, marker_failed,
+               unsafe_device, device_mismatch, device_busy, driver_missing, hugepages_limit,
+               hugepages_mismatch, readback_mismatch, write_failed, read_failed]
+  tasks:
+    - name: every input has its strict shape (before any use)
+      ansible.builtin.assert:
+        that:
+          - daolab_profile_file is defined
+          - daolab_profile_file is string
+          - daolab_profile_file is match('^/[A-Za-z0-9._/-]+$')
+          - "'/../' not in daolab_profile_file and '/./' not in daolab_profile_file"
+          - "'//' not in daolab_profile_file"
+          - usecase is defined
+          - usecase is string
+          - usecase is match('^[a-z0-9]+(-[a-z0-9]+)*$')
+          - _roles | length > 0
+          - _roles | map(attribute='key') | reject('match', _role_re) | list | length == 0
+          - _roles | map(attribute='value') | reject('match', '^[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}[.][0-7]$') | list | length == 0
+          - unsafe_roles is defined and unsafe_ids is defined and unsafe_drivers is defined
+          - unsafe_roles | reject('match', _role_re) | list | length == 0
+          - unsafe_ids | reject('match', '^[0-9a-f]{4}:[0-9a-f]{4}$') | list | length == 0
+          - unsafe_drivers | reject('match', '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$') | list | length == 0
+          - _owned | reject('match', _role_re) | list | length == 0
+          - (daolab_hugepage_kb | string) is match('^[1-9][0-9]{0,9}$')
+          - (daolab_hugepages_baseline | string) is match('^[0-9]{1,4}$')
+          - _dpu_root == '' or _dpu_root is match('^/[A-Za-z0-9._/-]+$')
+        fail_msg: "profile replay: bad input"
+        quiet: true
+
+    - name: the board changes need sign-off (DAOLAB_ALLOW_DESTRUCTIVE)
+      ansible.builtin.assert:
+        that: allow_destructive_changes | default(false) | bool
+        fail_msg: "profile replay: needs the owner's sign-off (DAOLAB_ALLOW_DESTRUCTIVE)"
+        quiet: true
+
+    - name: the staging dir exists, 0700
+      become: true
+      ansible.builtin.file:
+        path: "{{ _staging }}"
+        state: directory
+        mode: "0700"
+
+    - name: replay
+      block:
+        - name: the profile, root-only (copied, never templated)
+          become: true
+          ansible.builtin.copy:
+            src: "{{ daolab_profile_file }}"
+            dest: "{{ _staging }}/profile.json"
+            mode: "0600"
+          no_log: true
+
+        # --hugepage-max 24: the most the repo documents for this board, one 512 MB page per CPU
+        # (tasks/nginx_tls_crypto.yml)
+        - name: "step: replay_profile"
+          become: true
+          ansible.builtin.script:
+            cmd: >-
+              daolab-profile.py --mode=replay --usecase={{ usecase }}
+              --profile={{ (_staging ~ '/profile.json') | quote }} --marker={{ _marker | quote }}
+              --sysfs={{ daolab_sysfs | default('/sys') | quote }}
+              --procfs={{ daolab_procfs | default('/proc') | quote }}
+              --vfio-dir={{ daolab_vfio_dir | default('/dev/vfio') | quote }}
+              --hugepage-kb={{ daolab_hugepage_kb }}
+              --hugepage-min={{ daolab_hugepages_baseline }} --hugepage-max=24
+              {% for r in _roles %}--role={{ r.key }}={{ r.value }} {% endfor %}
+              {% for x in _owned %}--replay-role={{ x }} {% endfor %}
+              {% for x in unsafe_roles %}--unsafe-role={{ x }} {% endfor %}
+              {% for x in unsafe_ids %}--unsafe-id={{ x }} {% endfor %}
+              {% for x in unsafe_drivers %}--unsafe-driver={{ x }} {% endfor %}
+            executable: /usr/bin/python3 -I
+          register: _run
+          changed_when: false
+          failed_when: _run.rc not in [0, 1]
+
+        - name: the report (one JSON line, counts only)
+          ansible.builtin.set_fact:
+            _rreport: "{{ _run.stdout_lines | map('trim') | select | list | last | from_json }}"
+
+        - name: the report has the contract's shape
+          ansible.builtin.assert:
+            that:
+              - _rreport is mapping
+              - (_rreport.keys() | list) == ['status', 'reason', 'bound', 'unsafe', 'skipped', 'mismatch']
+              - _rreport.status in ['applied', 'skipped', 'refused', 'partial']
+              - _rreport.reason in _reasons
+              - (_rreport.status in ['applied', 'skipped']) == (_run.rc == 0)
+            fail_msg: "profile replay: bad report"
+            quiet: true
+
+      always:
+        - name: the copy leaves the DPU, whatever happened
+          become: true
+          ansible.builtin.file:
+            path: "{{ _staging }}/profile.json"
+            state: absent
+
+    - name: the report for the runner
+      delegate_to: localhost
+      ansible.builtin.copy:
+        content: "{{ _rreport | to_json }}"
+        dest: "{{ daolab_output_file }}"
+        mode: "0600"
+      when: daolab_output_file is defined
+
+    - name: anything but applied or skipped fails the play
+      ansible.builtin.fail:
+        msg: "profile replay: {{ _rreport.status }} ({{ _rreport.reason }})"
+      when: _rreport.status not in ['applied', 'skipped']
