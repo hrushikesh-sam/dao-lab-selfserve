@@ -158,10 +158,13 @@ def test_the_replay_roles_are_the_devices_the_runbooks_take():
 
 def test_no_inventory_or_playbook_default_turns_the_profile_on():
     """Q1: B-111b enables it together with the controller's parser."""
-    out = subprocess.run(["git", "grep", "-nE", r"daolab_profile_enabled['\"]?\s*[:=]", "--",
-                          "inventory", "playbooks", "service"], cwd=REPO, capture_output=True,
-                         text=True)
-    assert out.stdout == ""
+    def hits(*where):
+        out = subprocess.run(["git", "grep", "-nE", r"daolab_profile_enabled['\"]?\s*[:=]",
+                              "--", *where], cwd=REPO, capture_output=True, text=True)
+        return out.stdout.splitlines()
+    assert hits("inventory", "playbooks") == []
+    [hit] = hits("service")                  # B-111b: only the runner, snapshot-enabled only
+    assert hit.startswith("service/runner.py:") and '"snapshot_enabled"' in hit
 
 
 # ---- capture ----------------------------------------------------------------------------------

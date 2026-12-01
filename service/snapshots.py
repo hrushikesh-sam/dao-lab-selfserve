@@ -22,6 +22,10 @@ wipe; the wipe is allowed only for a `saved` row (with its three files) or a hom
 found equal to skel (`wipe_allowed`). Every failure keeps the home: the caller raises home:lab
 and quarantines.
 
+The device profile (B-111b): a saved report may end with one more key, `profile`, which goes into
+hdr.json for the restore's replay. It comes from a board its user was root on, so `profile_ok`
+checks all of it. A profile that can't be used is stored as null and never costs the save.
+
 Safe diagnostics only: audits and logs carry ids, public ids, states, counts and fixed reason
 codes (REASONS). Never a path, a file name or key material.
 """
@@ -46,6 +50,7 @@ HEADROOM_MARGIN = 64 << 20                 # free >= 2 x cap + this before a cap
 PUBLIC_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 REPORT_KEYS = ("status", "reason", "raw_bytes", "age_bytes", "age_sha256")
+PROFILE_KEY = "profile"                    # B-111b: the one key a saved report may have after them
 STATUSES = ("saved", "empty", "refused")
 # daolab-capture.py's closed list (B-109a)
 SCRIPT_REASONS = ("ok", "empty_home", "path_unsafe", "home_missing", "home_not_dir", "home_owner",
@@ -175,9 +180,74 @@ def _count(value) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and 0 <= value < 2 ** 63
 
 
+# daolab-profile/1: the rules of playbooks/files/daolab-profile.py's `_valid` and its size limit
+# (a DPU script, so it can't be imported here; tests/test_snapshots.py compares the two).
+PROFILE_SCHEMA = "daolab-profile/1"
+PROFILE_MAX = 1 << 16                      # the most the replay reads
+_PROFILE_KEYS = {"schema", "hw_class", "usecase", "devices", "hugepages", "vf_counts"}
+_DEVICE_KEYS = {"role", "bdf", "id", "driver"}
+_NAME_RE = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
+_ROLE_RE = re.compile(r"[a-z][a-z0-9_]{0,31}")
+_BDF_RE = re.compile(r"[0-9a-f]{4}:[0-9a-f]{2}:[01][0-9a-f]\.[0-7]")
+_ID_RE = re.compile(r"[0-9a-f]{4}:[0-9a-f]{4}")
+_DRIVER_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
+_SIZE_RE = re.compile(r"[1-9][0-9]{0,9}")
+
+
+def _shape(value, regex) -> bool:
+    return isinstance(value, str) and regex.fullmatch(value) is not None
+
+
+def _name(value) -> bool:
+    return _shape(value, _NAME_RE) and len(value) <= 64
+
+
+def _upto(value, top: int) -> bool:
+    return type(value) is int and 0 <= value <= top
+
+
+def profile_ok(doc) -> bool:
+    """True only for exactly daolab-profile/1, small enough for the replay to read."""
+    if not isinstance(doc, dict) or set(doc) != _PROFILE_KEYS or doc["schema"] != PROFILE_SCHEMA:
+        return False
+    if not (_name(doc["usecase"]) and (doc["hw_class"] == "" or _name(doc["hw_class"]))):
+        return False
+    devices, pages, vfs = doc["devices"], doc["hugepages"], doc["vf_counts"]
+    if not (isinstance(devices, list) and len(devices) <= 32
+            and isinstance(pages, dict) and isinstance(vfs, dict)):
+        return False
+    for d in devices:
+        if not (isinstance(d, dict) and set(d) == _DEVICE_KEYS and _shape(d["role"], _ROLE_RE)
+                and _shape(d["bdf"], _BDF_RE) and _shape(d["id"], _ID_RE)
+                and (d["driver"] == "" or _shape(d["driver"], _DRIVER_RE))):
+            return False
+    roles = {d["role"] for d in devices}
+    if len(roles) != len(devices) or len({d["bdf"] for d in devices}) != len(devices):
+        return False
+    return (all(_shape(k, _SIZE_RE) and _upto(v, 2 ** 31 - 1) for k, v in pages.items())
+            and all(k in roles and _upto(v, 65535) for k, v in vfs.items())
+            and len(json.dumps(doc).encode()) <= PROFILE_MAX)
+
+
+def _drop_bad_profile(report, ctx):
+    """B-111a Q6: a profile that isn't valid, or isn't about this booking's use case and
+    hw_class, becomes null before check_report. Nothing else in the report changes."""
+    profile = report.get(PROFILE_KEY) if isinstance(report, dict) else None
+    if profile is None or (profile_ok(profile) and profile["usecase"] == ctx.get("usecase")
+                           and profile["hw_class"] == (ctx.get("hw_class") or "")):
+        return report
+    log.warning("event=snapshot_profile status=dropped")
+    return {**report, PROFILE_KEY: None}
+
+
 def check_report(doc) -> dict:
-    """The capture script's JSON exactly as its contract says, else bad_report."""
-    if not isinstance(doc, dict) or list(doc) != list(REPORT_KEYS):
+    """The capture script's JSON exactly as its contract says, else bad_report. Only a saved
+    report may have the sixth key, `profile` (B-111b): daolab-profile/1 or null."""
+    if not isinstance(doc, dict) or list(doc) not in ([*REPORT_KEYS],
+                                                      [*REPORT_KEYS, PROFILE_KEY]):
+        raise SnapshotError("bad_report")
+    if PROFILE_KEY in doc and not (doc["status"] == "saved" and (
+            doc[PROFILE_KEY] is None or profile_ok(doc[PROFILE_KEY]))):
         raise SnapshotError("bad_report")
     status, reason, sha = doc["status"], doc["reason"], doc["age_sha256"]
     if status not in STATUSES or reason not in SCRIPT_REASONS or not isinstance(sha, str):
@@ -218,12 +288,12 @@ def verify_fetched(path: str, doc: dict) -> None:
 
 
 def header(ctx, row, doc: dict, s_recipient: str) -> dict:
-    """hdr.json (§5.8): plaintext, no user data. `profile` stays null until B-111."""
+    """hdr.json (§5.8): plaintext, no user data. `profile` is the report's, or null (B-111b)."""
     return {"format": FORMAT, "compression": COMPRESSION, "public_id": row["public_id"],
             "user_id": row["user_id"], "setup": ctx.get("setup"), "hw_class": ctx.get("hw_class"),
             "usecase": ctx.get("usecase"), "created_at": row["created_at"],
             "raw_bytes": doc["raw_bytes"], "age_sha256": doc["age_sha256"],
-            "s_recipient": s_recipient, "profile": None}
+            "s_recipient": s_recipient, "profile": doc.get(PROFILE_KEY)}
 
 
 # ---- rows ---------------------------------------------------------------------------------
@@ -407,7 +477,7 @@ def save(conn, rn, job, res, ctx, sink, settings=None) -> Outcome:
                                      cap_bytes=int(s.snapshot_cap_bytes), fetch_to=part)
         except Exception:                                      # noqa: BLE001 — fail closed
             raise SnapshotError("runner_error") from None
-        doc = check_report(report)
+        doc = check_report(_drop_bad_profile(report, ctx))
         if doc["status"] == "refused":
             return _fail(conn, job, res, root, sid, pid, "refused", doc["reason"])
         if doc["status"] == "empty":

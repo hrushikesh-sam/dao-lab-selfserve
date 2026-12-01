@@ -466,7 +466,7 @@ def test_restored_stages_then_marks_then_runs_with_s_on_stdin_and_audits(rw, fak
     assert rw.row() == before
     [a] = audits(rw.db, "snapshot_restore")
     assert a == {"job": jid, "attempt": 1, "snapshot_id": rw.sid, "public_id": rw.pid,
-                 "status": "restored", "reason": "ok", "files": 4}
+                 "status": "restored", "reason": "ok", "files": 4, "replay": "none"}
     assert rw.availability() == "available" and rw.lease_states() == ["leased"]
     assert rw.ticket_files() == []
 
@@ -500,7 +500,7 @@ def test_the_profile_replay_hook_is_skipped_by_default(rw, fake_recipient):
     jid = rw.job()
     tick(rw.db, rn)
     assert rw.jobrow(jid)["state"] == "succeeded" and called == []
-    assert engine.RESTORE_REPLAY_ENABLED is False
+    assert engine.RESTORE_REPLAY_ENABLED is True
 
 
 # ---- refused / partial / transport failure ----------------------------------------------------

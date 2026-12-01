@@ -18,6 +18,7 @@ from datetime import timedelta
 import pytest
 
 from service import agecli, config, hostcheck, keys, models, snapshots
+from service.runner import MockRunner
 from tests.conftest import NOW, T, mk_res, mk_setup, mk_usecase, mk_user
 
 FAKE_S = ("AGE-SECRET-KEY-1" + "Q" * 58 + "\n").encode()
@@ -227,6 +228,123 @@ def test_check_report_refuses_anything_else(doc):
     with pytest.raises(snapshots.SnapshotError) as e:
         snapshots.check_report(doc)
     assert str(e.value) == "bad_report"
+
+
+# ---- the device profile in the report (B-111b) --------------------------------------------------
+
+def _dpu_tests():
+    """tests/dpu/test_profile.py: its profile builders and its list of bad profiles."""
+    from tests.test_playbooks_profile import _board
+    return _board
+
+
+def good_profile(**over):
+    b = _dpu_tests()
+    return {**b.prof(b.dev("ml", ""), b.dev("rpm_pf_b", "vfio-pci"), usecase="uc", hw_class="c",
+                     hugepages={"2048": 0, "524288": 4}, vf_counts={"rpm_pf_b": 0}), **over}
+
+
+BAD_PROFILE_NAMES = ["extra-top", "extra-in-device", "missing-top", "schema", "usecase-shape",
+                     "hw-class-type", "devices-type", "role-shape", "bdf-shape", "bdf-newline",
+                     "driver-shape", "driver-dots", "duplicate-role", "duplicate-bdf",
+                     "count-bool", "count-negative", "count-float", "size-shape",
+                     "vf-role-unknown", "vf-count-type", "not-an-object"]
+
+
+def test_every_bad_profile_of_the_dpu_tests_is_covered_here():
+    assert sorted(BAD_PROFILE_NAMES) == sorted(_dpu_tests().BAD_PROFILES)
+
+
+@pytest.mark.parametrize("profile", [None, "good", "no-hw-class", "no-devices"])
+def test_check_report_accepts_a_valid_or_null_profile_as_the_last_key(profile):
+    b = _dpu_tests()
+    value = {None: None, "good": good_profile(), "no-hw-class": good_profile(hw_class=""),
+             "no-devices": b.prof()}[profile]
+    doc = {**GOOD, "profile": value}
+    assert snapshots.check_report(doc) == doc
+
+
+@pytest.mark.parametrize("name", BAD_PROFILE_NAMES)
+def test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does(name):
+    bad = _dpu_tests().BAD_PROFILES[name]
+    script = _dpu_tests().load_module()
+    assert script._valid(good_profile()) and snapshots.profile_ok(good_profile())
+    assert not script._valid(bad) and not snapshots.profile_ok(bad)
+    with pytest.raises(snapshots.SnapshotError) as e:
+        snapshots.check_report({**GOOD, "profile": bad})
+    assert str(e.value) == "bad_report"
+
+
+def test_a_profile_the_replay_would_not_load_is_not_valid():
+    """The script reads at most PROFILE_MAX bytes of it."""
+    assert snapshots.PROFILE_MAX == _dpu_tests().load_module().PROFILE_MAX
+    big = good_profile(hugepages={str(n): 0 for n in range(1, 9000)})
+    assert not snapshots.profile_ok(big)
+
+
+EMPTY = {"status": "empty", "reason": "empty_home", "raw_bytes": 0, "age_bytes": 0,
+         "age_sha256": ""}
+
+
+@pytest.mark.parametrize("doc", [
+    {"profile": None, **GOOD},                                  # not the last key
+    {**GOOD, "profile": None, "extra": 1},
+    {**GOOD, "profiles": None},
+    {**EMPTY, "profile": None},                                 # only a saved report has one
+    {**EMPTY, "status": "refused", "reason": "home_owner", "profile": None},
+], ids=["order", "seventh", "other-name", "empty", "refused"])
+def test_check_report_takes_no_other_extra_key(doc):
+    with pytest.raises(snapshots.SnapshotError) as e:
+        snapshots.check_report(doc)
+    assert str(e.value) == "bad_report"
+
+
+def _save(world, profile):
+    """One save whose capture reports `profile`; returns (the outcome, hdr.json or None)."""
+    class Rn(MockRunner):
+        def capture(self, res, step, **kw):
+            result, report = super().capture(res, step, **kw)
+            return result, {**{k: report[k] for k in snapshots.REPORT_KEYS}, **profile}
+    jid = models.create_job(world.db, world.rid, "cleanup")
+    models.transition_job(world.db, jid, "running")
+    ctx = {**models.reservation_context(world.db, world.rid), "snapshot_enabled": True}
+    out = snapshots.save(world.db, Rn(), models.job_by_id(world.db, jid), world.res(), ctx,
+                         lambda *a, **k: None)
+    if out.status != "saved":
+        return out, None
+    with open(snapshots.paths(world.root, world.uid, out.public_id)["hdr"]) as fh:
+        return out, json.load(fh)
+
+
+def test_the_profile_goes_into_hdr_json(world, fake_age):
+    out, hdr = _save(world, {"profile": good_profile()})
+    assert out.status == "saved" and hdr["profile"] == good_profile()
+
+
+@pytest.mark.parametrize("report", [{}, {"profile": None}], ids=["five-keys", "null"])
+def test_no_profile_is_null_in_hdr_json(world, fake_age, report):
+    out, hdr = _save(world, report)
+    assert out.status == "saved" and hdr["profile"] is None
+
+
+@pytest.mark.parametrize("value", [
+    "extra-top", "driver-shape", "not-an-object", "text", "usecase", "hw_class"])
+def test_a_bad_profile_never_costs_the_save(world, fake_age, caplog, value):
+    """B-111a Q6. The profile comes from a board its user was root on, so it must also be about
+    this booking's use case and hw_class, which the controller knows."""
+    made = {"text": "PLANTED-b111b", "usecase": good_profile(usecase="vpp"),
+            "hw_class": good_profile(hw_class="other")}
+    bad = made[value] if value in made else _dpu_tests().BAD_PROFILES[value]
+    out, hdr = _save(world, {"profile": bad})
+    assert (out.status, out.reason) == ("saved", "ok") and hdr["profile"] is None
+    assert world.rows()[0]["state"] == "saved"
+    assert "event=snapshot_profile status=dropped" in caplog.text
+    assert "PLANTED" not in caplog.text
+
+
+def test_another_extra_key_still_fails_the_save(world, fake_age):
+    out, _ = _save(world, {"profile": None, "extra": 1})
+    assert (out.status, out.reason) == ("failed", "bad_report")
 
 
 def test_verify_fetched_checks_size_and_sha(tmp_path):

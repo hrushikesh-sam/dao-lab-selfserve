@@ -101,11 +101,25 @@ files and a strict hdr.json; the runner can stage and reach the DPU), the swap c
 ticket is taken with the wall clock at that moment (its 5-minute TTL runs from the API's write,
 so it is taken before the slow copy) and S checked against hdr.json's s_recipient, then the
 staging (snapshot_stage.yml: ciphertext only), a `restore_started` step, and the DPU script over
-dputransport with S on its stdin. restored: audited. refused: the job fails, the home was not
-touched, no residue. partial or a transport failure: residue restore_incomplete:<public_id> and
-the SETUP is quarantined (not the slot's leased IPs, which its VMs still use; the end-of-slot
-cleanup releases them as usual). A job crash recovery replays after `restore_started` is
-restore_incomplete without contacting the DPU again. The snapshot row is never written.
+dputransport with S on its stdin. restored: the profile replay below, then audited. refused: the
+job fails, the home was not touched, no residue. partial or a transport failure: residue
+restore_incomplete:<public_id> and the SETUP is quarantined (not the slot's leased IPs, which its
+VMs still use; the end-of-slot cleanup releases them as usual). A job crash recovery replays after
+`restore_started` is restore_incomplete without contacting the DPU again. The snapshot row is
+never written.
+
+Device profile (B-111b; design v1.1 §6 restore step 4, Q-REPLAY): the save of a snapshot-enabled
+setup also records hdr.json's `profile` (or null). After `restored`, when it is not null, the
+engine first decides whether the replay may run. Another use case than the booking's
+(usecase_differs), or no owner's sign-off (DAOLAB_ALLOW_DESTRUCTIVE off: replay_not_allowed): it is
+skipped, the playbook is not started, and the job succeeds, because nothing on the board was
+touched. Otherwise it records a `replay_started` step and runs profile_replay.yml BEFORE the job
+is finished. applied (or skipped by the script's own use case check): the job succeeds. A replay
+that ran with any other result (refused, partial, a failed run, a missing or invalid report) is
+restore_incomplete as above; the home stays restored. `replay_started` comes after
+`restore_started`, so a crash during the replay follows the same rule. Every snapshot_restore audit
+row has the result as `replay`. Its `reason` is replay:<code> when the replay was skipped or went
+wrong, and `replayed` (as above) after a crash.
 
 Tripwire (B-112b-2; design v1.1 §3): every verify_clean above, in all four cleanup / reconcile
 paths, is followed by the tripwire check when the DPU's recorded hw_class has a baseline in
@@ -715,7 +729,8 @@ def _run_reconcile_snapshot(db, rn, job, res, ctx, sink, out: TickResult) -> Run
 # ---- B-110: restore a saved snapshot into the owner's live home -------------------------------
 
 RESTORE_STARTED = "restore_started"               # the step recorded just before the DPU run
-RESTORE_REPLAY_ENABLED = False                    # B-111's profile replay hook (off until B-111)
+REPLAY_STARTED = "replay_started"                 # ... and just before the profile replay
+RESTORE_REPLAY_ENABLED = True                     # B-111b: replay hdr.json's profile, if any
 TICKET_MOUNTINFO = tickets.DEFAULT_MOUNTINFO
 DPU_RESTORE_DIR = runner_mod.DPU_RESTORE_DIR
 DPU_RESTORE_SCRIPT = DPU_RESTORE_DIR + "/daolab-restore.py"
@@ -755,7 +770,8 @@ def _restore_header(path: str, row, ctx) -> dict:
           and isinstance(hdr["age_sha256"], str)
           and snapshots.SHA256_RE.fullmatch(hdr["age_sha256"]) is not None
           and isinstance(hdr["s_recipient"], str)
-          and agecli.RECIPIENT_RE.fullmatch(hdr["s_recipient"]) is not None)
+          and agecli.RECIPIENT_RE.fullmatch(hdr["s_recipient"]) is not None
+          and (hdr["profile"] is None or snapshots.profile_ok(hdr["profile"])))
     if not ok:
         raise _RestoreFail("restore:bad_header")
     return hdr
@@ -801,9 +817,12 @@ def _restore_checks(db, rn, job, res, ctx):
     return row, paths, hdr, transport
 
 
-def _restore_audit(db, job, row_id, public_id, status, reason, files=0) -> None:
+def _restore_audit(db, job, row_id, public_id, status, reason, files=0, replay="none") -> None:
+    """`replay` (B-111b): none (no replay ran), applied, skipped, refused, partial, failed (the
+    run), bad_report, or interrupted (a crash after `replay_started`)."""
     _audit(db, job, "snapshot_restore", {"snapshot_id": row_id, "public_id": public_id,
-                                         "status": status, "reason": reason, "files": files})
+                                         "status": status, "reason": reason, "files": files,
+                                         "replay": replay})
 
 
 def _quarantine_setup_only(db, res) -> None:
@@ -816,14 +835,15 @@ def _quarantine_setup_only(db, res) -> None:
         models.set_setup_availability(db, res["setup_id"], "quarantined")
 
 
-def _restore_incomplete(db, job, res, row_id, public_id, reason, files=0) -> RunResult:
+def _restore_incomplete(db, job, res, row_id, public_id, reason, files=0,
+                        replay="none") -> RunResult:
     result = RunResult(ok=False, residue=(runner_mod.residue_item("restore_incomplete",
                                                                   public_id),),
                        error=f"residue after restore: restore_incomplete:{public_id}")
     with _txn(db):
         _finish(db, job["id"], result)
         _quarantine_setup_only(db, res)
-        _restore_audit(db, job, row_id, public_id, "partial", reason, files)
+        _restore_audit(db, job, row_id, public_id, "partial", reason, files, replay)
     log.warning("event=restore_incomplete reservation=%s public_id=%s reason=%s",
                 res["id"], public_id, reason)
     return result
@@ -843,12 +863,41 @@ def _unstage(rn, ctx, sink, public_id) -> None:
         _call(lambda c, s: unstage(c, s, public_id=public_id), ctx, sink, "unstage")
 
 
+def _replay_profile(rn, ctx, sink, public_id, profile) -> tuple[str, str]:
+    """B-111b: put the recorded profile back. Returns the audit's replay status and a fixed
+    reason; only `applied` and `skipped` are good. The two skips decided here start nothing;
+    profile_replay.yml and its script check both again."""
+    if profile["usecase"] != ctx["usecase"]:         # Q-REPLAY
+        return "skipped", "usecase_differs"
+    if not config.settings.allow_destructive:        # the owner's sign-off, as for the deploys
+        return "skipped", "replay_not_allowed"
+    sink(REPLAY_STARTED, "ok", public_id)            # also counts as job activity (B-26)
+    replay = getattr(rn, "replay", None)
+    if not callable(replay):
+        return "failed", "no_runner"
+    try:
+        result, report = replay(ctx, sink, profile=profile)
+    except Exception as e:                           # noqa: BLE001 — not proven: fail closed
+        log.error("profile replay of reservation %s failed: %s", ctx["id"], type(e).__name__)
+        return "failed", "run_failed"
+    if report is None and not result.ok:
+        return "failed", "run_failed"
+    if not runner_mod.replay_report_ok(report):
+        return "bad_report", "bad_report"
+    if report["status"] in ("applied", "skipped") and not result.ok:
+        return "failed", "run_failed"
+    return report["status"], report["reason"]
+
+
 def _run_restore(db, rn, job, res, ctx, sink) -> RunResult:
     job = models.job_by_id(db, job["id"])
-    started = [s for s in models.job_steps(job) if s["name"] == RESTORE_STARTED]
+    done = models.job_steps(job)
+    started = [s for s in done if s["name"] == RESTORE_STARTED]
     if started:                                      # Q-2: a replay after the DPU run began
         public_id = started[-1].get("detail") or "unknown"
-        return _restore_incomplete(db, job, res, job["snapshot_id"], public_id, "replayed")
+        cut = any(s["name"] == REPLAY_STARTED for s in done)
+        return _restore_incomplete(db, job, res, job["snapshot_id"], public_id, "replayed",
+                                   replay="interrupted" if cut else "none")
     try:
         row, paths, hdr, transport = _restore_checks(db, rn, job, res, ctx)
     except _RestoreFail as e:
@@ -899,12 +948,17 @@ def _run_restore(db, rn, job, res, ctx, sink) -> RunResult:
         del s                                        # Python can't zero memory; drop the reference
     status, reason, files = out["status"], out["reason"], out["files"]
     if status == "restored" and rc == 0:
+        replay = "none"
+        if RESTORE_REPLAY_ENABLED and hdr["profile"] is not None:   # before the job succeeds
+            replay, why = _replay_profile(rn, ctx, sink, pid, hdr["profile"])
+            if replay not in ("applied", "skipped"):
+                return _restore_incomplete(db, job, res, sid, pid, f"replay:{why}", files, replay)
+            if replay == "skipped":
+                reason = f"replay:{why}"
         result = RunResult(ok=True)
         with _txn(db):
             _finish(db, job["id"], result)
-            _restore_audit(db, job, sid, pid, "restored", reason, files)
-        if RESTORE_REPLAY_ENABLED and callable(getattr(rn, "replay", None)):
-            pass                                     # B-111 adds the profile replay here
+            _restore_audit(db, job, sid, pid, "restored", reason, files, replay)
         return result
     if status == "refused" and rc != 0:              # the script left the home untouched
         code = f"restore_refused:{reason}"
