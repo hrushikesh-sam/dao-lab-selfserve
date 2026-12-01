@@ -1,0 +1,13 @@
+date: 2026-12-01T16:15:48Z
+workdir: /home/akshay/xwire1 (working tree, uncommitted)
+HEAD: 999bf965f3a07c93eb66ce2bb4cc1df73c68780b
+venv: /home/akshay/xwire1/.venv
+python: Python 3.12.13
+ansible-core: ansible-playbook [core 2.21.6]
+command: python -m pytest tests/test_engine_wiring.py -q -p no:cacheprovider -rsf --tb=short
+----
+ M service/engine.py
+?? tests/test_engine_wiring.py
+..................                                                       [100%]
+18 passed in 1.32s
+exit: 0

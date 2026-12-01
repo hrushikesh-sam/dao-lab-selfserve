@@ -1,0 +1,14 @@
+14bb9bbdc827adeccaf431f1745e196de1f3b2dca3dd0fd962f61b2ef5b8c226  ./COMMIT_MSG.txt
+0804fffe158b12ebef14683ead7f7ddbb6bfe4b2a29e4765dfe5e06c80761923  ./FINDINGS.md
+1adac3724dc4e449d0f02f8e279a5f23cda6cec2824c373c3d16d0be960453d5  ./logs/01-baseline-full-venv.txt
+3b12cb63d4626b9a2a2e8c2b0b4768aba4f9e55f9e94ebe04a930ae748123312  ./logs/02-red-new-file-venv.txt
+084514c6673b0f45270b884838ea7512657de9951f3cbe40fc0ea453950590b6  ./logs/03-red-new-file-venv-rerun.txt
+1a16560b50a56effd4c92ef11f58329406e19d75032b52d57bbc16df0586a1b1  ./logs/04-green-new-file-venv.txt
+0b591cc9c883710c664d302934c3f8f498e7f768a88d6c2498667459debacd66  ./logs/05-hashes-before-final.txt
+fdd4abd1fd25a360e1668a09d0a175ad7ed7a72d3e0281f3524ee636fed29a57  ./logs/06-final-A-full-venv.txt
+0c313bb2c99da99e36a7c69bccceac3c695eea69b10f4ddcb8e3f7e61dd2b4aa  ./logs/07-final-B-ansible-files-venv220.txt
+2c000717dbc4a59adb279e7c89850eaed26f8482b09627f94f6d8bdcfe2f310a  ./logs/08-apply-check.txt
+510b74fc88e9c65c6119b419b8c25861886db08409c697865b63a00799f7c788  ./PROGRESS.md
+32cd3c83567deec6acb1f69d83a1b2e8d2a1c97f8f476ec4912fc2c2575e438f  ./README.md
+b9cb6f896e82618a3be5fc30be7e5c213de79eccc7e03805a988fa64bf4f8fda  ./TREE.txt
+5501aeeed4c38d61e074efa53801267de5a19bf7538e3c7d5bc189ff703d3be7  ./XWIRE1-engine-wiring.patch

@@ -1,0 +1,123 @@
+Wire ticket sweep, key resets and swap check into engine (X-WIRE-1)
+
+What
+- Two new tick steps, after the pending jobs and before the orphan
+  sweep. Each catches its own failure and logs a fixed message plus
+  the error class, so the other steps and the tick go on.
+  - tickets.sweep, every tick. It already logs its count, and only
+    the count, so the engine adds no second line.
+  - keys.execute_due_resets with the tick's now as a UTC string, and
+    snapshots.delete_snapshot with snapshot_root bound (B-109c). A due
+    reset revokes the key and deletes each of its snapshots, files
+    then row. The engine logs the count when it is not 0.
+- engine.main() checks swap after the schema checks and before the
+  runner is built, if a setup has snapshot_enabled = 1 (Q-SWAP). On
+  unsafe swap it prints the fixed message and returns 1. With no such
+  setup, the check never runs.
+- Tick order, with line numbers at the base commit: recover stale
+  jobs (1181), fail stale captures (1182), promote, expire and start
+  (1183-1185), jobs (1186), ticket sweep and key resets (new), orphan
+  sweep (1187), health (1188-1190). B-112b-2 executes its approvals
+  inside the cleanup and reconcile jobs, so "after it" means after
+  the jobs.
+
+Why
+- These functions were merged but the engine did not call them, so
+  nothing removed expired tickets and no approved reset was executed.
+- The sweep uses the engine's wall clock (_clock) at that moment, not
+  the tick's now, which is where this departs from the literal
+  sweep(now) in the task. The jobs run first and can take many
+  minutes. A ticket written in that time would be more than 5 s ahead
+  of the tick's now, so the sweep would delete a valid ticket as one
+  from the future. B-110's DECISION 1 uses the same clock for the
+  ticket take.
+- A sweep before the jobs would remove an expired ticket before the
+  take sees it, and change the job's error from ticket:invalid to
+  ticket:missing. An existing test expects ticket:invalid.
+- Resets use the tick's now: it can be late but never early, so no
+  reset runs before its hold ends.
+
+Files
+- service/engine.py
+- tests/test_engine_wiring.py (new)
+
+Verified
+Python 3.12.13. Every run had ansible pinned
+(DAOLAB_TEST_ANSIBLE_PLAYBOOK).
+- Baseline at the base commit, full suite, ansible-core 2.21.6:
+  2884 passed, 4 skipped, 0 failed.
+- Red, tests only: 13 failed, 5 passed. The 13 fail because the steps
+  or the startup check are missing; the 5 are guards that already
+  hold at the base. In an earlier red run, 7 of 14 failures came from
+  an error in the test setup (an approval's created_at). Only the
+  setup was changed before this run. Both logs are kept.
+- Green, the new test file: 18 passed.
+- Final, full suite, ansible-core 2.21.6: 2902 passed, 4 skipped,
+  0 failed. That is the baseline plus the 18 new tests, with the same
+  skips (playwright, sshd x3). No existing test file changed.
+- Final, the 33 test files that mention ansible plus the new file (34
+  in all), ansible-core 2.20.11: 1610 passed, 1 skipped (sshd),
+  0 failed.
+- The Python 3.10 run was not needed: no DPU script and no file in
+  tests/dpu changed.
+- The new tests run the real sweep, reset execution and snapshot
+  deletion on files under pytest's temporary directory, with the mock
+  runner and a frozen clock. They include a ticket written during a
+  long job (simulated), and a real file deletion failure that is
+  rolled back and retried on the next tick. The startup tests run the
+  real swap check on a fake /proc/swaps.
+- Parity: with snapshots off, one ended slot ticked twice gives the
+  same TickResults and the same DB dump as with the two functions
+  stubbed out. No swap check runs.
+- Safe output: the tests that check the new steps' logs find no
+  ticket name, snapshot public id, ticket directory or snapshot root
+  in them. This change does not read S or a nonce, so there is no
+  canary.
+- The staged files match the hashes taken before the final runs. The
+  patch applies to the base commit with git apply --index and gives
+  the same tree. git diff --cached --check is clean.
+
+Interface
+- No new setting, migration, audit action or TickResult field.
+- tickets.sweep's own INFO line ("ticket sweep: removed N") now
+  appears on every tick that can read the directory or finds none.
+- New log lines: "event=key_resets executed=N" (only when N > 0; N
+  counts every approval used up, including those with no effect),
+  "ticket sweep step failed: <class>" and
+  "key reset step failed: <class>".
+- B-108a's snapshot_holds.delete_snapshot will replace the reset
+  callback. The callback shape stays the same: (conn, row).
+
+For Rama
+- Please confirm the wall clock for the sweep (see Why).
+- keys.execute_due_resets uses one transaction for all due resets. If
+  one snapshot cannot be deleted, no due reset is executed and all
+  are retried on every tick. Files already deleted stay deleted after
+  the rollback, while their rows remain until a retry succeeds. One
+  transaction per approval would keep the other resets going. keys.py
+  is not changed here.
+
+Follow-ups
+- X-WIRE part 2, after B-108a: the delete sweep, the home-discard
+  execution and the new callback.
+- tests/conftest.py does not isolate ticket_dir. Tests that tick with
+  the default setting now look at /run/daolab/tickets. On a host
+  where that directory exists and passes the sweep's checks, they
+  could remove expired tickets. Do not run the suite as the service
+  user on a live controller until conftest sets a temporary
+  directory.
+- The sweep runs once per tick, after the jobs, so an expired ticket
+  can stay on tmpfs past its 5 minutes during a long tick. The take
+  still refuses it. If an earlier step raises out of the tick, the
+  two new steps wait for the next tick.
+- The startup check runs only at start. If snapshots are enabled
+  later, it first applies at the next start. The save, the ticket
+  write and the restore each check swap themselves.
+
+Patch
+XWIRE1-engine-wiring.patch (git diff --cached --binary against the
+base commit 999bf965f3a07c93eb66ce2bb4cc1df73c68780b)
+sha256 5501aeeed4c38d61e074efa53801267de5a19bf7538e3c7d5bc189ff703d3be7
+tree cc0162d70710599713704afd1d89f4fc295425ea
+
+Evidence: branch akshay-p8-gate, plan/design/p8-impl/xwire1-akshay/

@@ -1,0 +1,14 @@
+date: 2026-12-01T17:15:51Z
+BASE: 999bf965f3a07c93eb66ce2bb4cc1df73c68780b
+patch sha256: 5501aeeed4c38d61e074efa53801267de5a19bf7538e3c7d5bc189ff703d3be7
+command: git apply --index <patch>; git write-tree (fresh worktree at BASE)
+----
+apply --index: ok
+staged tree:  cc0162d70710599713704afd1d89f4fc295425ea
+applied tree: cc0162d70710599713704afd1d89f4fc295425ea
+TREE MATCH
+git diff --cached --check: clean
+ service/engine.py           |  47 ++++-
+ tests/test_engine_wiring.py | 406 ++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 450 insertions(+), 3 deletions(-)
+ create mode 100644 tests/test_engine_wiring.py

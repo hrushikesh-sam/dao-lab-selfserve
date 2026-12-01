@@ -1,0 +1,120 @@
+date: 2026-12-01T16:15:29Z
+workdir: /home/akshay/xwire1 (code unchanged; new test file only, approval setup fixed)
+HEAD: 999bf965f3a07c93eb66ce2bb4cc1df73c68780b
+venv: /home/akshay/xwire1/.venv
+python: Python 3.12.13
+ansible-core: ansible-playbook [core 2.21.6]
+command: python -m pytest tests/test_engine_wiring.py -q -p no:cacheprovider -rsf --tb=short
+----
+?? tests/test_engine_wiring.py
+FFFFFF.FFFF..FFF..                                                       [100%]
+=================================== FAILURES ===================================
+__________ test_every_tick_sweeps_the_tickets_and_logs_only_the_count __________
+tests/test_engine_wiring.py:124: in test_every_tick_sweeps_the_tickets_and_logs_only_the_count
+    assert os.listdir(settings.ticket_dir) == [fresh]
+E   AssertionError: assert ['00000000000...cccccccccccc'] == ['00000000000...cccccccccccc']
+E     
+E     At index 0 diff: '00000000000000000000000000000001-1-cccccccccccccccccccccccccccccccc' != '00000000000000000000000000000003-1-cccccccccccccccccccccccccccccccc'
+E     Left contains 2 more items, first extra item: '00000000000000000000000000000002-1-cccccccccccccccccccccccccccccccc'
+E     Use -v to get more diff
+____ test_the_sweep_gets_the_clock_of_that_moment_and_the_engines_mountinfo ____
+tests/test_engine_wiring.py:142: in test_the_sweep_gets_the_clock_of_that_moment_and_the_engines_mountinfo
+    assert calls == [(later, engine.TICKET_MOUNTINFO)] * 2
+E   AssertionError: assert [] == [(datetime.da...0/mountinfo')]
+E     
+E     Right contains 2 more items, first extra item: (datetime.datetime(2026, 9, 1, 9, 20, tzinfo=datetime.timezone.utc), '/tmp/pytest-of-akshay/pytest-3/test_the_sweep_gets_the_clock_0/mountinfo')
+E     Use -v to get more diff
+______________ test_a_ticket_written_while_a_long_job_ran_is_kept ______________
+tests/test_engine_wiring.py:159: in test_a_ticket_written_while_a_long_job_ran_is_kept
+    assert expired not in left
+E   AssertionError: assert '00000000000000000000000000000001-1-cccccccccccccccccccccccccccccccc' not in ['00000000000000000000000000000001-1-cccccccccccccccccccccccccccccccc', '00000000000000000000000000000002-1-cccccccccccccccccccccccccccccccc']
+______ test_a_due_reset_revokes_the_key_and_deletes_every_snapshot_of_it _______
+tests/test_engine_wiring.py:170: in test_a_due_reset_revokes_the_key_and_deletes_every_snapshot_of_it
+    assert r.key_state() == "revoked"
+E   AssertionError: assert 'active' == 'revoked'
+E     
+E     - revoked
+E     + active
+_______________________ test_the_files_go_before_the_row _______________________
+tests/test_engine_wiring.py:201: in test_the_files_go_before_the_row
+    assert rows_at_file_delete == [1] * 4 and r.rows() == []
+E   assert ([] == [1, 1, 1, 1]
+E     
+E     Right contains 4 more items, first extra item: 1
+E     Use -v to get more diff)
+__________________ test_a_reset_that_is_not_due_does_nothing ___________________
+tests/test_engine_wiring.py:210: in test_a_reset_that_is_not_due_does_nothing
+    assert r.key_state() == "revoked" and r.rows() == [] and r.files() == []
+E   AssertionError: assert ('active' == 'revoked'
+E     
+E     - revoked
+E     + active)
+______________ test_the_steps_run_after_the_jobs_in_a_fixed_order ______________
+tests/test_engine_wiring.py:242: in test_the_steps_run_after_the_jobs_in_a_fixed_order
+    assert order == ["recover", "stale_captures", "promote", "expire", "start", "jobs",
+E   AssertionError: assert ['recover', '..., 'jobs', ...] == ['recover', '..., 'jobs', ...]
+E     
+E     At index 6 diff: 'orphans' != 'ticket_sweep'
+E     Right contains 2 more items, first extra item: 'key_resets'
+E     Use -v to get more diff
+__________ test_a_failing_sweep_does_not_stop_the_resets_or_the_tick ___________
+tests/test_engine_wiring.py:258: in test_a_failing_sweep_does_not_stop_the_resets_or_the_tick
+    assert r.key_state() == "revoked" and r.rows() == [] and orphans == [1]
+E   AssertionError: assert ('active' == 'revoked'
+E     
+E     - revoked
+E     + active)
+__________ test_an_unsafe_ticket_dir_is_reported_and_the_tick_goes_on __________
+tests/test_engine_wiring.py:271: in test_an_unsafe_ticket_dir_is_reported_and_the_tick_goes_on
+    assert "ticket sweep step failed: TicketError" in caplog.text
+E   AssertionError: assert 'ticket sweep step failed: TicketError' in ''
+E    +  where '' = <_pytest.logging.LogCaptureFixture object at 0x722c5aa09bb0>.text
+______ test_a_reset_that_cannot_delete_a_file_is_rolled_back_and_retried _______
+tests/test_engine_wiring.py:288: in test_a_reset_that_cannot_delete_a_file_is_rolled_back_and_retried
+    assert "key reset step failed: " in caplog.text
+E   AssertionError: assert 'key reset step failed: ' in ''
+E    +  where '' = <_pytest.logging.LogCaptureFixture object at 0x722c5ac4d8b0>.text
+____ test_start_is_refused_on_unsafe_swap_when_snapshots_are_in_use[argv0] _____
+tests/test_engine_wiring.py:381: in test_start_is_refused_on_unsafe_swap_when_snapshots_are_in_use
+    assert engine.main(argv) == 1
+           ^^^^^^^^^^^^^^^^^
+service/engine.py:1249: in main
+    result = tick(db, datetime.now(timezone.utc), rn)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_engine_wiring.py:378: in <lambda>
+    monkeypatch.setattr(engine, "tick", lambda *a, **k: pytest.fail("ticked"))
+                                                        ^^^^^^^^^^^^^^^^^^^^^
+E   Failed: ticked
+____ test_start_is_refused_on_unsafe_swap_when_snapshots_are_in_use[argv1] _____
+tests/test_engine_wiring.py:381: in test_start_is_refused_on_unsafe_swap_when_snapshots_are_in_use
+    assert engine.main(argv) == 1
+           ^^^^^^^^^^^^^^^^^
+service/engine.py:1254: in main
+    run_loop(db, config.settings.engine_interval_sec, rn)
+tests/test_engine_wiring.py:379: in <lambda>
+    monkeypatch.setattr(engine, "run_loop", lambda *a, **k: pytest.fail("looped"))
+                                                            ^^^^^^^^^^^^^^^^^^^^^
+E   Failed: looped
+_________ test_start_is_allowed_on_safe_swap_when_snapshots_are_in_use _________
+tests/test_engine_wiring.py:391: in test_start_is_allowed_on_safe_swap_when_snapshots_are_in_use
+    assert (start.checks, start.built) == (1, 1)
+E   assert (0, 1) == (1, 1)
+E     
+E     At index 0 diff: 0 != 1
+E     Use -v to get more diff
+=========================== short test summary info ============================
+FAILED tests/test_engine_wiring.py::test_every_tick_sweeps_the_tickets_and_logs_only_the_count
+FAILED tests/test_engine_wiring.py::test_the_sweep_gets_the_clock_of_that_moment_and_the_engines_mountinfo
+FAILED tests/test_engine_wiring.py::test_a_ticket_written_while_a_long_job_ran_is_kept
+FAILED tests/test_engine_wiring.py::test_a_due_reset_revokes_the_key_and_deletes_every_snapshot_of_it
+FAILED tests/test_engine_wiring.py::test_the_files_go_before_the_row - assert...
+FAILED tests/test_engine_wiring.py::test_a_reset_that_is_not_due_does_nothing
+FAILED tests/test_engine_wiring.py::test_the_steps_run_after_the_jobs_in_a_fixed_order
+FAILED tests/test_engine_wiring.py::test_a_failing_sweep_does_not_stop_the_resets_or_the_tick
+FAILED tests/test_engine_wiring.py::test_an_unsafe_ticket_dir_is_reported_and_the_tick_goes_on
+FAILED tests/test_engine_wiring.py::test_a_reset_that_cannot_delete_a_file_is_rolled_back_and_retried
+FAILED tests/test_engine_wiring.py::test_start_is_refused_on_unsafe_swap_when_snapshots_are_in_use[argv0]
+FAILED tests/test_engine_wiring.py::test_start_is_refused_on_unsafe_swap_when_snapshots_are_in_use[argv1]
+FAILED tests/test_engine_wiring.py::test_start_is_allowed_on_safe_swap_when_snapshots_are_in_use
+13 failed, 5 passed in 1.55s
+exit: 1
