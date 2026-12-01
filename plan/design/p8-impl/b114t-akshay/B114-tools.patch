@@ -1,0 +1,3482 @@
+diff --git a/docs/acceptance/p9-signoff.md b/docs/acceptance/p9-signoff.md
+new file mode 100644
+index 0000000..f842abb
+--- /dev/null
++++ b/docs/acceptance/p9-signoff.md
+@@ -0,0 +1,90 @@
++# Phase 9 sign-off: workspace snapshots on the real board
++
++**Template.** Every result and signature is blank on purpose. The people who ran or checked a step fill it in by
++hand, in a copy, never in this file. No setup may have snapshots enabled before both people have signed
++(design v1.1 §10.2).
++
++How to run each step, and what it needs first: `scripts/acceptance/README.md`. The commands below leave out the
++file options explained there. Record only counts, states, ids, public ids, hashes and times. Never write down
++a token, an identity, S or a file name from a home.
++
++## The run
++
++| | |
++|---|---|
++| Date and time (UTC) | |
++| Setup, board, hw_class (expected `sdp-pf1-vf8`) | |
++| Controller host and commit | |
++| Tripwire baseline version | |
++| Use case or use cases run | |
++| Operator | |
++| Second admin (a different person) | |
++
++## Before the board run
++
++| # | Check | Command or source | Expected | Result | Operator | Second admin |
++|---|---|---|---|---|---|---|
++| 0.1 | The mock groups (§10.1) | `scripts/acceptance/mock_suite.sh` | every row `ok`, on both venvs | | | |
++| 0.2 | Quotas and key rotation, which 0.1 does not cover | the B-108a and B-106b tests | passed, and in a mock group | | | |
++| 0.3 | The controller's swap (E-2) | the engine's startup check | swap is off, encrypted or zram | | | |
++| 0.4 | age on the controller and the board | `age --version` on each | `v1.1.1` on both | | | |
++| 0.5 | The baseline | Rama's production `sdp-pf1-vf8.json` | in place; a normal cleanup says `tripwire:ok` | | | |
++| 0.6 | The current home (E-13) | the legacy-home decision for this setup | decided; the home equals skel before row 1 | | | |
++| 0.7 | The board is booked for testing | the booking | nobody else uses it | | | |
++
++## Real-board items (§10.2)
++
++| # | Item | Command | Expected | Result | Operator | Second admin |
++|---|---|---|---|---|---|---|
++| 1 | **A->B->A** | `scripts/acceptance/aba.py --board-booked-for-testing ...` | one new `saved` snapshot; B has `differ=0` and `tree=0` and is refused A's key; both manifest hashes are equal; `A->B->A: PASS`; every slot released | | | |
++| 1a | Login before a restore | B's line in row 1 | `login_files=0`; if it is 1, Rama's decision is written here | | | |
++| 2 | **512 MiB timing** | `scripts/acceptance/timing.py`: `capture`, `fetch`, `finish`, `compare` | `fits=1` with the real `DAOLAB_CLEANUP_MIN` and `DAOLAB_JOB_TIMEOUT_SEC`; `/tmp/daolab-timing` is gone | | | |
++| 3 | **Board readback** | `scripts/acceptance/readback.py`: `collect` before and after a restore, then `compare` | `problems=0`, `unsafe` and `replayed` above 0, `readback: PASS` (so VF counts are unchanged) | | | |
++| 4 | **Plant matrix**: each class is found, then removed | `scripts/acceptance/plant_matrix.py run --board-booked-for-testing --log ...` | the class table below | | | |
++| 5 | **Plant matrix**: quarantine | on the idle board `plant_matrix.py hold ...`, then book a slot and end it | the setup is quarantined, with `tripwire:<class>:1` for each held class | | | |
++| 6 | **Plant matrix**: only a clean re-run clears it | force-clean while the plants are still there, then `plant_matrix.py recover ...`, then force-clean again (never `skip_verify`) | still quarantined after the first; `tripwire:ok` from `recover`; available after the second | | | |
++| 7 | The board is back at its baseline | `plant_matrix.py recover ...` again, at least 5 minutes later | `no open plants; tripwire:ok` | | | |
++| 8 | Snapshots are still off | the setup's snapshot flag | off until this page is signed | | | |
++
++### Plant classes (row 4)
++For each real class, the expected line is `<class>: found tripwire:<class>:1, removed, tripwire:ok`.
++Q-PLANTS: `boot` and `kmod` run only with `--mock`.
++
++| Class | Where | Result | Operator | Second admin |
++|---|---|---|---|---|
++| `identity` | board | | | |
++| `sudo` | board | | | |
++| `ssh` | board | | | |
++| `sched` | board | | | |
++| `boot` | **mock only** (`run --mock`) | | | |
++| `bin` | board | | | |
++| `kmod` | **mock only** (`run --mock`) | | | |
++| `mount` | board | | | |
++| `proc` | board | | | |
++| `tmp` | board | | | |
++| `daolab` | board | | | |
++
++## Stop the run if
++- a secret, a token, S or a file name from a home appears anywhere;
++- B can see any of A's files, snapshots or keys;
++- a save fails but the home is wiped anyway;
++- an un-plant fails, or the board does not return to `tripwire:ok`;
++- an unsafe device or a VF count has changed.
++
++Keep the logs, write down which row it was, and tell Rama. A failed row stays failed: run it again in a new
++copy of this page.
++
++## Open points and exceptions
++Each needs a reason and a name. A skipped row is an exception, not a pass.
++
++| Row | What and why | Accepted by |
++|---|---|---|
++| | | |
++
++## Human sign-off
++Signing means: I ran or watched the steps above, the results are what I saw, and every exception is listed.
++
++| Role | Name | Date (UTC) | Signature |
++|---|---|---|---|
++| Operator | | | |
++| Second admin | | | |
+diff --git a/scripts/acceptance/README.md b/scripts/acceptance/README.md
+new file mode 100644
+index 0000000..48d1e5c
+--- /dev/null
++++ b/scripts/acceptance/README.md
+@@ -0,0 +1,139 @@
++# Phase 9 acceptance tools (B-114-tools)
++
++These tools prove Phase 8 on the real board (design v1.1 §10.2) and run its mock groups (§10.1). A person
++runs the board steps by hand and signs `docs/acceptance/p9-signoff.md`. CI only tests the tools on fakes.
++
++| Tool | What it does | Where it runs | Changes the board? |
++|---|---|---|---|
++| `mock_suite.sh` | the §10.1 groups on both venvs, as a table | dev machine | no board |
++| `aba.py` | A saves, B sees nothing, A restores | controller | yes: three bookings |
++| `timing.py` | times a full-size save | board and controller | only `/tmp/daolab-timing` |
++| `readback.py` | drivers, VF counts and hugepages against the profile | board and controller | no |
++| `plant_matrix.py` | one plant and un-plant per tripwire class | controller | yes: plants |
++
++The 30-user capacity test is `tests/test_acceptance_capacity.py`. The `lifecycle` group and CI run it. It covers
++headroom and retention only: the quotas need B-108a.
++
++## Before any board step
++- The board is booked for testing, and nobody else uses it. `aba.py` and `plant_matrix.py` refuse to start
++  without `--board-booked-for-testing`. **A deploy stops nginx-tls until the slot ends.**
++- The controller passes the swap check (E-2). The laptop does not.
++- B-108a and B-108b are deployed. Until then `aba.py` stops with "needs B-108a" or "needs B-108b", before it
++  books anything.
++- age v1.1.1 is on the controller and the board. A and B are different users with active keys.
++- For the plants: `sdp-pf1-vf8.json` (production, from Rama) is in `--tripwire-dir`, and at least one cleanup
++  has run with it, because that stages the checker.
++- Each token, private ssh key and A's identity is in its own file of yours with mode exactly 0600. Only paths
++  go on the command line. Each ssh key has its `.pub` file next to it.
++- The board's host key is already in the known_hosts file. The tools never accept a new one.
++
++Run the controller commands from the repo root with the venv's python. Every tool exits 0 only on success.
++
++## 1. Mock groups
++```
++scripts/acceptance/mock_suite.sh                 # ./.venv and ./.venv-220
++scripts/acceptance/mock_suite.sh --list          # which file is in which group
++```
++Expected: every row says `ok`. **A new test file must be added to a group in the script**, or
++`tests/test_acceptance_tools.py` fails and names the file. Test files older than Phase 8 are exempt.
++
++## 2. A->B->A
++```
++.venv/bin/python scripts/acceptance/aba.py --board-booked-for-testing --api http://127.0.0.1:8080 \
++  --setup tb-01 --usecase vpp --known-hosts ~/.ssh/known_hosts \
++  --a-token-file A.token --a-ssh-key A.key --a-identity-file A.identity \
++  --b-token-file B.token --b-ssh-key B.key [--admin-token-file ADMIN.token]
++```
++- The API must be https, or http on loopback, because the restore request carries S.
++- With `--admin-token-file`, snapshots are turned on for the run and off again at the end, because the
++  sign-off comes before any enablement. Without it, an admin must already have turned them on.
++- **It stops before writing if A's first home differs from skel.** That is a legacy home (E-13), which a
++  save would put into A's snapshot and then wipe.
++- **Restore before any login.** A restore needs a home that equals skel, and on Ubuntu a login may create
++  `~/.cache/motd.legal-displayed` (not checked on this board). B's check counts exactly that empty file as
++  `login_files`, and anything else as `differ`. If B's line says `login_files=1`, tell Rama: a real user who
++  logs in before restoring would be refused.
++- The slots are always ended. If that or turning the flag off fails, the line says BY HAND: do it then.
++
++## 3. Timing
++Copy `timing.py`, `daolab-capture.py` and `daolab-wipe.py` into one directory on the board. `$RECIPIENT` is any
++user's public `age1...` recipient.
++```
++board (dao-test)$ python3 timing.py capture --scripts . --recipient "$RECIPIENT"
++controller$       .venv/bin/python scripts/acceptance/timing.py fetch --inventory inventory/hosts.yml \
++                    --ansible-config playbooks/ansible.cfg --dest-dir <a dir on snapshot_root's disk>
++board (dao-test)$ python3 timing.py finish --scripts .
++anywhere$         python3 timing.py compare --capture-sec N --fetch-sec N --wipe-sec N --verify-sec N \
++                    --other-sec N
++```
++- If sudo on the board needs a password, give `fetch` `--become-password-file PATH`.
++- **Always run `finish`**, even if the fetch failed. It removes `/tmp/daolab-timing`.
++- For `--other-sec`, use `cleanup_sec` from `aba.py`: an almost empty save plus the rest of the cleanup job.
++- Use the board's real `DAOLAB_CLEANUP_MIN` and `DAOLAB_JOB_TIMEOUT_SEC` if they are not 10 and 1800
++  (`--cleanup-min`, `--job-timeout-sec`). Pass = `fits=1`.
++- The fetch is Ansible's, with become, as in production. The scp time measured on 24 Nov is not comparable.
++
++## 4. Readback
++`aba.py` ends its slot right after its check, so do this in a separate booking by the snapshot's owner, with the
++**same use case** as the snapshot (otherwise the replay is skipped). Wait until it is active, then:
++```
++board$       python3 -I readback.py collect > before.json
++             (the owner restores, without logging in first; wait for the job to succeed)
++board$       python3 -I readback.py collect > after.json
++controller$  .venv/bin/python scripts/acceptance/readback.py compare --hdr <public_id>.hdr.json \
++               --before before.json --after after.json --host-vars inventory/host_vars/dpu-01.yml
++```
++Expected: `problems=0` and `readback: PASS`, with `unsafe` and `replayed` both above 0. hdr.json holds no user
++data. If the replay was skipped (another use case, or `DAOLAB_ALLOW_DESTRUCTIVE` off), nothing is proved.
++
++## 5. Plant matrix
++Try it without a board first. This runs all 11 classes, with the real checker on a fake board:
++```
++python3 scripts/acceptance/plant_matrix.py run --mock --log /tmp/mock-plants.log
++```
++On the board, in this order, **with the same `--log` every time**:
++```
++PM=".venv/bin/python scripts/acceptance/plant_matrix.py"
++$PM run --board-booked-for-testing --log plants.log        # each class: found, removed, ok
++$PM hold --board-booked-for-testing --log plants.log       # idle board: plants all nine, leaves them
++   (book a slot, wait until it is active, end it: the setup must be quarantined, with
++    tripwire:<class>:1 for all nine)
++   (an admin runs force-clean, with verification: still quarantined)
++$PM recover --board-booked-for-testing --log plants.log    # removes them; must end in tripwire:ok
++   (an admin runs force-clean again: the setup must be available)
++```
++- **Run all three only while the setup is idle**: no slot and no job, so the board is at its baseline. `run` and
++  `hold` need `tripwire:ok` before they plant. In a live slot the deployed use case is usually a difference,
++  so they would refuse and plant nothing. That is why `hold` comes before the booking.
++- End that slot within 6 h of `hold`, because the `proc` plant then ends by itself.
++- **After any error or Ctrl-C, run `recover`** with the same log. It is safe to repeat. If a plant's answer was
++  lost, the plant stays open in the log even when the board says it is absent, because it could still arrive.
++  Wait 90 s before `recover`, then run `recover` **again** a few minutes later: its check must still say
++  `tripwire:ok`. A board that hung could in theory start the plant even later.
++- Never delete or edit the log while it has open plants.
++- Never use `skip_verify`. It is refused for tripwire residue.
++
++Every plant is new, has a random name (`ID` = `daolab-plant-<16 hex>`), is made by root and has no effect. The
++un-plant removes it only if it is still exactly as planted; otherwise it stops with `not_ours`.
++
++| Class | Plant | Why it has no effect | Real board |
++|---|---|---|---|
++| `identity` | `/etc/profile.d/ID.txt` | shells read only `*.sh` there | yes |
++| `sudo` | `/etc/sudoers.d/ID.disabled`, a comment, 0440 | sudo skips names with a dot | yes |
++| `ssh` | `/etc/ssh/ID` | sshd does not read it | yes |
++| `sched` | `/etc/cron.d/ID.disabled`, a comment | cron skips names with a dot | yes |
++| `boot` | `/etc/systemd/system/ID.service` | - | **mock only** |
++| `bin` | `/usr/local/bin/ID`, 0644 | not executable | yes |
++| `kmod` | `/etc/modprobe.d/ID.conf` | - | **mock only** |
++| `mount` | a 4 KiB read-only tmpfs on `/var/lib/daolab/ID` | empty | yes |
++| `proc` | a copy of `sleep` in `/var/lib/daolab/ID`, running as root | only sleeps; ends after 6 h | yes |
++| `tmp` | `/var/tmp/ID` | a small text file | yes |
++| `daolab` | `/etc/daolab/ID` | nothing reads it | yes |
++
++If `proc` has ended by itself, its files remain until `recover`.
++
++## What the tools print
++Counts, states, ids, public ids, class and role names, page sizes, times, hashes and fixed codes. Never tokens,
++S, identities, response bodies, or file names from the board. Two files hold more, so keep them local:
++- the plant log has the plants' random names;
++- `readback.py collect` prints PCI addresses and driver names.
+diff --git a/scripts/acceptance/aba.py b/scripts/acceptance/aba.py
+new file mode 100644
+index 0000000..6f9a8e0
+--- /dev/null
++++ b/scripts/acceptance/aba.py
+@@ -0,0 +1,679 @@
++#!/usr/bin/env python3
++"""aba.py - the Phase 9 A -> B -> A run on the real board (B-114-tools; design v1.1 section 10.2).
++
++Run by hand on the controller, with the board booked for testing (scripts/acceptance/README.md):
++
++  1. A books. A's home must equal /etc/skel (else it is a legacy home, E-13: stop, nothing
++     written). Over ssh as lab, with A's own key, a known tree is written and the whole home is
++     hashed. A ends the slot: exactly one new snapshot must be `saved`.
++  2. B books. The home must equal skel, without A's tree. B must be refused A's key.age and must
++     not see A's snapshot in the list. B ends the slot.
++  3. A books again and restores BEFORE any login (a login may create a file, and a restore
++     needs a home that equals skel). The hash of the whole home must be the same as in step 1.
++
++It prints counts, states, ids, public ids, times and hashes. It never prints a token, S, an
++identity, an API response body, a file name from the board or the text of an unexpected error.
++  * Tokens, private keys and A's identity come from files given by path. Each must be a regular
++    file of yours with mode exactly 0600.
++  * S: A's key.age (ciphertext) is opened by service.agecli, with the identity on age's stdin.
++    S goes only into the body of the restore request, as the B-108b contract says. So the API
++    must be https, or http on loopback; proxies are not used and redirects are not followed.
++
++Every slot this run booked is ended, whatever happens. With --admin-token-file, snapshots are
++turned on for the setup before the first booking and turned off again at the end, because the
++sign-off comes before any enablement. Without it, the flag is never touched.
++
++B-108a and B-108b are called by their contract (task list section 8). A route the API does not
++have yet stops the run with "needs B-108a" or "needs B-108b", before anything is booked.
++
++This file also holds what the other acceptance tools share: ToolError, read_private, the board
++gate and run_tool.
++"""
++import argparse
++import base64
++import json
++import os
++import re
++import secrets
++import stat
++import subprocess
++import sys
++import tempfile
++import time
++import urllib.error
++import urllib.parse
++import urllib.request
++from datetime import datetime
++
++REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
++LOOPBACK = ("127.0.0.1", "localhost", "::1")
++TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{20,256}")               # cli.py: secrets.token_urlsafe(32)
++CODE_RE = re.compile(r"[a-z][a-z0-9_]{0,63}")
++PUBLIC_ID_RE = re.compile(r"[0-9a-f]{32}")
++NAME_RE = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
++HOST_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?")
++PUBKEY_RE = re.compile(r"(ssh|ecdsa|sk)-[a-z0-9@.-]+ [A-Za-z0-9+/=]+( [ -~]*)?")
++HEX64_RE = re.compile(r"[0-9a-f]{64}")
++MAX_BODY = 4 * 1024 * 1024
++POLL_SEC = 10
++HTTP_TIMEOUT = 60
++SSH_TIMEOUT = 300
++ENDED = ("released", "quarantined", "failed")
++BOOKED_FLAG = "--board-booked-for-testing"
++
++
++class ToolError(Exception):
++    """str() is safe to print: fixed text, ids, states, counts and hashes only."""
++
++
++class ApiError(ToolError):
++    """An HTTP error answer; `status`, and `code` when it has the API's own error shape."""
++
++    def __init__(self, where, status, code):
++        super().__init__(f"{where}: HTTP {status}" + (f" ({code})" if code else ""))
++        self.status, self.code = status, code
++
++
++# ---- shared by the acceptance tools -------------------------------------------------------------
++
++def add_board_gate(parser):
++    parser.add_argument(BOOKED_FLAG, dest="booked", action="store_true",
++                        help="required: the board is booked for this test and nobody else uses it")
++
++
++def gate_message(booked):
++    return None if booked else f"refused: give {BOOKED_FLAG} when the board is booked for testing"
++
++
++def run_tool(work):
++    """Run `work()` and turn every error into one safe line. The exit status: 0 or 1."""
++    try:
++        work()
++        return 0
++    except ToolError as e:
++        print(f"FAIL: {e}")
++    except KeyboardInterrupt:
++        print("FAIL: interrupted")
++    except Exception as e:                             # noqa: BLE001 - its text may hold a secret
++        print(f"FAIL: unexpected {type(e).__name__}")
++    return 1
++
++
++def read_private(path, what, limit=65536):
++    """The bytes of a secret file: a regular file (never a link), yours, mode exactly 0600."""
++    try:
++        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
++    except OSError:
++        raise ToolError(f"{what}: can't be opened (a link or a missing file?)") from None
++    try:
++        st = os.fstat(fd)
++        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.geteuid() \
++                or stat.S_IMODE(st.st_mode) != 0o600:
++            raise ToolError(f"{what}: must be a regular file of yours with mode 0600")
++        data = os.read(fd, limit + 1)
++    except OSError:
++        raise ToolError(f"{what}: can't be read") from None
++    finally:
++        os.close(fd)
++    if len(data) > limit:
++        raise ToolError(f"{what}: too large")
++    return data
++
++
++def read_token(path):
++    data = read_private(path, "token file", 1024)
++    try:
++        text = data.decode("ascii").strip()
++    except UnicodeDecodeError:
++        raise ToolError("token file: not one token") from None
++    if not TOKEN_RE.fullmatch(text):
++        raise ToolError("token file: not one token") from None
++    return text
++
++
++def ssh_env():
++    env = {"PATH": os.environ.get("PATH") or "/usr/bin:/bin", "LC_ALL": "C"}
++    if os.environ.get("HOME"):
++        env["HOME"] = os.environ["HOME"]
++    return env
++
++
++# ---- the API ------------------------------------------------------------------------------------
++
++class NoRedirect(urllib.request.HTTPRedirectHandler):
++    """A redirect would carry the token (and S) to another place: never follow one."""
++
++    def redirect_request(self, req, fp, code, msg, headers, newurl):
++        return None
++
++
++def default_opener():
++    return urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
++
++
++def _json(data):
++    try:
++        return json.loads(data)
++    except (ValueError, RecursionError):
++        return None
++
++
++def error_code(body):
++    """The API's own error code, only in its fixed shape, else None."""
++    doc = _json(body)
++    err = doc.get("error") if isinstance(doc, dict) else None
++    code = err.get("code") if isinstance(err, dict) else None
++    return code if isinstance(code, str) and CODE_RE.fullmatch(code) else None
++
++
++def route_missing(status, body):
++    """True when the API has no such route: FastAPI's own 404, not the API's not_found."""
++    return status == 404 and _json(body) == {"detail": "Not Found"}
++
++
++class Api:
++    """One user's API client. The token is only ever in the Authorization header."""
++
++    def __init__(self, base, token, opener=None):
++        try:
++            url = urllib.parse.urlsplit(base)
++            host, _ = url.hostname, url.port
++        except ValueError:
++            url, host = None, None
++        if url is None or not host or url.username is not None or url.query or url.fragment \
++                or url.path not in ("", "/") \
++                or not (url.scheme == "https" or (url.scheme == "http" and host in LOOPBACK)):
++            raise ToolError("--api: must be https://..., or http:// on loopback (S is sent to it)")
++        self._base, self._token = f"{url.scheme}://{url.netloc}", token
++        self._opener = opener or default_opener()
++
++    def call(self, method, path, body=None, needs=None, raw=False):
++        """The parsed JSON answer (or its bytes with raw). `needs` is the task that adds the
++        route, for the message when the API does not have it yet."""
++        where = f"{method} {path}"
++        data = None if body is None else json.dumps(body).encode()
++        req = urllib.request.Request(self._base + path, data=data, method=method)
++        req.add_header("Authorization", f"Bearer {self._token}")
++        if data is not None:
++            req.add_header("Content-Type", "application/json")
++        status, answer = None, b""
++        try:
++            with self._opener.open(req, timeout=HTTP_TIMEOUT) as r:
++                answer = r.read(MAX_BODY + 1)
++        except urllib.error.HTTPError as e:
++            status = e.code
++            try:
++                answer = e.read(MAX_BODY)
++            except Exception:                          # noqa: BLE001 - the status is enough
++                answer = b""
++        except Exception as e:                         # noqa: BLE001 - never its text
++            raise ToolError(f"{where}: no answer ({type(e).__name__})") from None
++        if status is not None:
++            if needs and route_missing(status, answer):
++                raise ToolError(f"needs {needs}: the API has no {where}") from None
++            raise ApiError(where, status, error_code(answer)) from None
++        if len(answer) > MAX_BODY:
++            raise ToolError(f"{where}: the answer is too large")
++        if raw:
++            return answer
++        doc = _json(answer)
++        if doc is None:
++            raise ToolError(f"{where}: the answer is not JSON")
++        return doc
++
++
++def field(doc, name, kind, where):
++    value = doc.get(name) if isinstance(doc, dict) else None
++    if not isinstance(value, kind) or isinstance(value, bool) and kind is int:
++        raise ToolError(f"{where}: unexpected answer")
++    return value
++
++
++# ---- the board, as lab --------------------------------------------------------------------------
++
++# Python 3.10 stdlib only: runs on the DPU as lab, `python3 -I -B - <mode> <run id> <home> <skel>`,
++# and prints one JSON line of counts or a hash, never a name. Only `write` writes, and only a new
++# directory in a home that equals skel.
++HOME_SCRIPT = r'''
++import hashlib, json, os, stat, sys
++
++LOGIN_FILE = (".cache", "motd.legal-displayed")    # pam_motd may make it (empty) at login
++
++
++def digest(path):
++    h = hashlib.sha256()
++    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
++    with os.fdopen(fd, "rb") as fh:
++        for chunk in iter(lambda: fh.read(1 << 20), b""):
++            h.update(chunk)
++    return h.hexdigest()
++
++
++def record(top, rel):
++    """(path, type, size, mode, content): content is a file's sha256 or a link's target."""
++    path = os.path.join(top, rel)
++    st = os.lstat(path)
++    mode = "%04o" % stat.S_IMODE(st.st_mode)
++    if stat.S_ISREG(st.st_mode):
++        return (rel, "file", st.st_size, mode, digest(path))
++    if stat.S_ISLNK(st.st_mode):
++        return (rel, "link", 0, "", os.readlink(path))
++    if stat.S_ISDIR(st.st_mode):
++        return (rel, "dir", 0, mode, "")
++    return (rel, "special", 0, mode, "%o" % stat.S_IFMT(st.st_mode))
++
++
++def records(top):
++    out, todo = [], [""]
++    while todo:
++        rel = todo.pop()
++        for name in os.listdir(os.path.join(top, rel)):
++            rec = record(top, os.path.join(rel, name))
++            out.append(rec)
++            if rec[1] == "dir":
++                todo.append(rec[0])
++    return out
++
++
++def manifest_hash(recs):
++    h = hashlib.sha256()
++    for rec in sorted(tuple(r) for r in recs):
++        h.update(json.dumps(rec, ensure_ascii=True).encode("ascii") + b"\n")
++    return h.hexdigest()
++
++
++def same(a, b):
++    """Equal as the capture and the restore mean it: names, types and contents; modes don't
++    count. A missing or special entry never equals anything."""
++    try:
++        sa, sb = os.lstat(a), os.lstat(b)
++        if stat.S_IFMT(sa.st_mode) != stat.S_IFMT(sb.st_mode):
++            return False
++        if stat.S_ISREG(sa.st_mode):
++            return sa.st_size == sb.st_size and digest(a) == digest(b)
++        if stat.S_ISLNK(sa.st_mode):
++            return os.readlink(a) == os.readlink(b)
++        if stat.S_ISDIR(sa.st_mode):
++            names = os.listdir(a)
++            return sorted(names) == sorted(os.listdir(b)) and \
++                all(same(os.path.join(a, n), os.path.join(b, n)) for n in names)
++    except OSError:
++        pass
++    return False
++
++
++def login_only(home):
++    """True when ~/.cache holds exactly the one empty login file."""
++    d = os.path.join(home, LOGIN_FILE[0])
++    try:
++        st = os.lstat(os.path.join(d, LOGIN_FILE[1]))
++        return (stat.S_ISDIR(os.lstat(d).st_mode) and os.listdir(d) == [LOGIN_FILE[1]]
++                and stat.S_ISREG(st.st_mode) and st.st_size == 0)
++    except OSError:
++        return False
++
++
++def check(home, skel, tree):
++    names = set(os.listdir(home)) | set(os.listdir(skel))
++    differ = {n for n in names if not same(os.path.join(home, n), os.path.join(skel, n))}
++    login = LOGIN_FILE[0] in differ and login_only(home)
++    return {"differ": len(differ) - int(login), "login_files": int(login),
++            "tree": int(os.path.lexists(os.path.join(home, tree)))}
++
++
++def blob(seed, size):
++    out = b""
++    while len(out) < size:
++        seed = hashlib.sha256(seed).digest()
++        out += seed
++    return out[:size]
++
++
++def write(home, tree):
++    """The known tree: the same for the same run id. Returns its entry count, itself included."""
++    top = os.path.join(home, tree)
++    os.mkdir(top, 0o755)
++    os.mkdir(os.path.join(top, "sub"), 0o750)
++    files = (("note.txt", 0o644, b"aba\n"), ("private.bin", 0o600, blob(tree.encode(), 65536)),
++             ("run.sh", 0o755, b"#!/bin/sh\nexit 0\n"), ("empty", 0o640, b""),
++             ("sub/deep.bin", 0o644, blob(b"deep" + tree.encode(), 1 << 20)))
++    for rel, mode, data in files:
++        fd = os.open(os.path.join(top, rel), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
++        with os.fdopen(fd, "wb") as fh:
++            fh.write(data)
++        os.chmod(os.path.join(top, rel), mode)
++    os.chmod(top, 0o755)
++    os.chmod(os.path.join(top, "sub"), 0o750)
++    os.symlink("note.txt", os.path.join(top, "link"))
++    os.link(os.path.join(top, "note.txt"), os.path.join(top, "hard"))
++    os.sync()
++    return 1 + len(records(top))
++
++
++def main(argv):
++    mode, run_id, home, skel = argv
++    tree = "aba-" + run_id
++    if mode == "check":
++        return check(home, skel, tree)
++    if mode == "manifest":
++        recs = records(home)
++        return {"hash": manifest_hash(recs), "entries": len(recs)}
++    if mode == "write":
++        if check(home, skel, tree)["differ"]:
++            return {"error": "home_not_skel"}
++        return {"files": write(home, tree)}
++    return {"error": "bad_mode"}
++
++
++if __name__ == "__main__":
++    try:
++        answer = main(sys.argv[1:])
++    except BaseException:
++        answer = {"error": "failed"}
++    print(json.dumps(answer))
++'''
++ANSWERS = {"check": ("differ", "login_files", "tree"), "write": ("files",),
++           "manifest": ("hash", "entries")}
++BOARD_ERRORS = ("home_not_skel", "bad_mode", "failed")
++
++
++class HomeShell:
++    """HOME_SCRIPT over ssh, as lab, with the reservation's own access and key."""
++
++    def __init__(self, access, key, known_hosts, run=None):
++        ok = (isinstance(access, dict) and access.get("login") == "lab"
++              and access.get("auth") == "ssh-key" and access.get("live") is True
++              and isinstance(access.get("host"), str) and HOST_RE.fullmatch(access["host"]))
++        if not ok:
++            raise ToolError("the reservation's access is not `lab` with an ssh key in a live slot")
++        read_private(key, "ssh key")
++        if not os.path.isfile(known_hosts):
++            raise ToolError("--known-hosts: no such file")
++        self._argv = ["ssh", "-F", "/dev/null", "-o", "BatchMode=yes",
++                      "-o", "StrictHostKeyChecking=yes", "-o", "IdentitiesOnly=yes",
++                      "-o", f"UserKnownHostsFile={os.path.abspath(known_hosts)}",
++                      "-i", os.path.abspath(key), "-l", "lab", access["host"]]
++        self._run = run or subprocess.run
++
++    def ask(self, mode, run_id):
++        argv = self._argv + ["/usr/bin/python3", "-I", "-B", "-", mode, run_id,
++                             "/home/lab", "/etc/skel"]
++        try:
++            p = self._run(argv, input=HOME_SCRIPT.encode(), stdout=subprocess.PIPE,
++                          stderr=subprocess.DEVNULL, timeout=SSH_TIMEOUT, env=ssh_env())
++        except (OSError, subprocess.TimeoutExpired):
++            raise ToolError(f"{mode} on the board: ssh failed or timed out") from None
++        if p.returncode == 255:
++            raise ToolError(f"{mode} on the board: ssh failed") from None
++        doc = _json(p.stdout)
++        if isinstance(doc, dict) and list(doc) == ["error"] and doc["error"] in BOARD_ERRORS:
++            raise ToolError(f"{mode} on the board: {doc['error']}")
++        if not isinstance(doc, dict) or tuple(doc) != ANSWERS[mode] or not all(
++                (isinstance(v, str) and HEX64_RE.fullmatch(v)) if k == "hash"
++                else (type(v) is int and v >= 0) for k, v in doc.items()):
++            raise ToolError(f"{mode} on the board: bad answer") from None
++        return doc
++
++
++# ---- S ------------------------------------------------------------------------------------------
++
++def unwrap(identity_path, sealed):
++    """S, from A's key.age and A's identity. Only the ciphertext is put in a (0600) file."""
++    if REPO not in sys.path:
++        sys.path.insert(0, REPO)
++    from service import agecli
++    identity = read_private(identity_path, "identity file")
++    with tempfile.TemporaryDirectory(prefix="daolab-aba-") as d:
++        path = os.path.join(d, "key.age")
++        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
++        with os.fdopen(fd, "wb") as fh:
++            fh.write(sealed)
++        try:
++            return agecli.decrypt_file(identity, path)
++        except agecli.AgeError as e:                   # its text is a fixed code
++            raise ToolError(f"key.age: {e}") from None
++
++
++# ---- the run ------------------------------------------------------------------------------------
++
++def pubkey(key_path):
++    try:
++        with open(key_path + ".pub", encoding="ascii") as fh:
++            text = fh.read(8193).strip()
++    except (OSError, UnicodeDecodeError):
++        raise ToolError("ssh key: can't read its .pub file") from None
++    if not PUBKEY_RE.fullmatch(text):
++        raise ToolError("ssh key: its .pub file is not one public key")
++    return text
++
++
++class Run:
++    def __init__(self, a, say=print):
++        self.a, self.say, self.booked, self.flag_on = a, say, [], False
++        self.id = secrets.token_hex(8)
++        for what, path in (("A's ssh key", a.a_ssh_key), ("B's ssh key", a.b_ssh_key),
++                           ("identity file", a.a_identity_file)):
++            read_private(path, what)
++        self.keys = {"A": a.a_ssh_key, "B": a.b_ssh_key}
++        self.pub = {who: pubkey(key) for who, key in self.keys.items()}
++        self.api = {"A": Api(a.api, read_token(a.a_token_file)),
++                    "B": Api(a.api, read_token(a.b_token_file))}
++        self.admin = Api(a.api, read_token(a.admin_token_file)) if a.admin_token_file else None
++        self.flag_path = f"/admin/setups/{a.setup}/snapshots"
++
++    def preflight(self):
++        ids = {who: field(api.call("GET", "/whoami"), "id", int, "GET /whoami")
++               for who, api in self.api.items()}
++        if ids["A"] == ids["B"]:
++            raise ToolError("A and B must be two different users")
++        self.say(f"users: A={ids['A']} B={ids['B']}")
++        self.snapshots("A")
++        # An empty body can't start a restore: a route that exists refuses it (422).
++        try:
++            self.api["A"].call("POST", "/reservations/0/restore", {}, needs="B-108b")
++        except ApiError as e:
++            if e.status != 422 and e.code != "not_found":
++                raise
++        else:
++            raise ToolError("POST /reservations/0/restore: accepted an empty body")
++
++    def snapshots(self, who):
++        """{public_id: state} of the user's snapshots on this setup."""
++        rows = self.api[who].call("GET", "/snapshots", needs="B-108a")
++        if not isinstance(rows, list):
++            raise ToolError("GET /snapshots: unexpected answer")
++        out = {}
++        for row in rows:
++            pid = field(row, "public_id", str, "GET /snapshots")
++            state = field(row, "state", str, "GET /snapshots")
++            if not PUBLIC_ID_RE.fullmatch(pid) or not CODE_RE.fullmatch(state):
++                raise ToolError("GET /snapshots: unexpected answer")
++            if field(row, "setup", str, "GET /snapshots") == self.a.setup:
++                out[pid] = state
++        return out
++
++    def poll(self, get, done, what):
++        deadline = time.monotonic() + self.a.wait_min * 60
++        while True:
++            state = field(doc := get(), "state", str, what)
++            if state in done:
++                return doc, state
++            if state in ENDED or state not in ("queued", "provisioning", "ready", "active",
++                                               "cleaning", "pending", "running"):
++                raise ToolError(f"{what}: {state if CODE_RE.fullmatch(state) else 'bad state'}")
++            if time.monotonic() >= deadline:
++                raise ToolError(f"{what}: still {state} after {self.a.wait_min} min")
++            time.sleep(POLL_SEC)
++
++    def reservation(self, who, rid, done):
++        return self.poll(lambda: self.api[who].call("GET", f"/reservations/{rid}"), done,
++                         f"reservation {rid}")
++
++    def book(self, who):
++        doc = self.api[who].call("POST", "/reservations", {
++            "usecase": self.a.usecase, "mode": "asap", "hours": 1, "ssh_pubkey": self.pub[who]})
++        rid = field(doc, "id", int, "POST /reservations")
++        self.booked.append((who, rid))
++        if field(doc, "setup", str, "POST /reservations") != self.a.setup:
++            raise ToolError(f"reservation {rid} is not on {self.a.setup}")
++        self.say(f"{who} booked reservation {rid}; waiting for it to be active")
++        doc, _ = self.reservation(who, rid, ("active",))
++        return rid, doc.get("access")
++
++    def shell(self, who, access):
++        return HomeShell(access, self.keys[who], self.a.known_hosts)
++
++    def end(self, who, rid):
++        """End the slot and wait until it is released; the cleanup job's duration."""
++        doc = self.api[who].call("POST", f"/reservations/{rid}/cleanup")
++        job = field(doc.get("job") if isinstance(doc, dict) else None, "id", int, "cleanup")
++        self.reservation(who, rid, ("released",))
++        self.booked.remove((who, rid))
++        done = self.api[who].call("GET", f"/jobs/{job}")
++        try:
++            t0, t1 = (datetime.strptime(done[k], "%Y-%m-%dT%H:%M:%SZ")
++                      for k in ("started_at", "finished_at"))
++            took = f"cleanup_sec={(t1 - t0).total_seconds():.0f}"
++        except (KeyError, TypeError, ValueError):
++            took = "cleanup_sec=unknown"
++        self.say(f"{who} ended reservation {rid}: released, {took}")
++
++    def first_slot(self):
++        before = self.snapshots("A")
++        rid, access = self.book("A")
++        shell = self.shell("A", access)
++        c = shell.ask("check", self.id)
++        if c["differ"]:
++            raise ToolError(f"A's home has {c['differ']} difference(s) from skel before the test "
++                            "(a legacy home, E-13?): nothing was written")
++        n = shell.ask("write", self.id)["files"]
++        m = shell.ask("manifest", self.id)
++        self.say(f"A wrote {n} entries; home entries={m['entries']} manifest={m['hash']}")
++        self.end("A", rid)
++        new = {p: s for p, s in self.snapshots("A").items() if p not in before}
++        if list(new.values()) != ["saved"]:
++            raise ToolError(f"expected one new saved snapshot, found {len(new)}: "
++                            f"{sorted(new.values())}")
++        [pid] = new
++        self.say(f"snapshot saved: {pid}")
++        return pid, m
++
++    def second_slot(self, pid):
++        rid, access = self.book("B")
++        c = self.shell("B", access).ask("check", self.id)
++        self.say("B differ={differ} login_files={login_files} tree={tree}".format(**c))
++        if c["differ"] or c["tree"]:
++            raise ToolError("B's home holds more than skel")
++        if pid in self.snapshots("B"):
++            raise ToolError("B can see A's snapshot")
++        try:
++            self.api["B"].call("GET", f"/snapshots/{pid}/key.age", needs="B-108a", raw=True)
++        except ApiError as e:
++            if e.status != 403 and not (e.status == 404 and e.code == "not_found"):
++                raise
++            self.say(f"B is refused A's key.age: HTTP {e.status}")
++        else:
++            raise ToolError("B was given A's key.age")
++        self.end("B", rid)
++
++    def third_slot(self, pid, first):
++        rid, access = self.book("A")
++        sealed = self.api["A"].call("GET", f"/snapshots/{pid}/key.age", needs="B-108a", raw=True)
++        s = unwrap(self.a.a_identity_file, sealed)
++        body = {"public_id": pid, "s_b64": base64.b64encode(s.strip()).decode("ascii")}
++        del s
++        doc = self.api["A"].call("POST", f"/reservations/{rid}/restore", body, needs="B-108b")
++        del body
++        job = field(doc, "job_id", int, "restore")
++        _, state = self.poll(lambda: self.api["A"].call("GET", f"/jobs/{job}"),
++                             ("succeeded", "failed"), f"restore job {job}")
++        if state != "succeeded":
++            raise ToolError(f"restore job {job}: {state}")
++        self.say(f"restore succeeded: job {job}")
++        m = self.shell("A", access).ask("manifest", self.id)          # the first login
++        equal = m == first
++        self.say(f"manifest before and after: {first['hash']} {'=' if equal else '!='} "
++                 f"{m['hash']}; entries {first['entries']} and {m['entries']}")
++        if not equal:
++            raise ToolError("the restored home is not the saved one")
++        self.end("A", rid)
++
++    def close(self):
++        """End every slot still open, then turn the flag off. True when all of it worked."""
++        ok = True
++        for who, rid in list(self.booked):
++            try:
++                state = self.api[who].call("GET", f"/reservations/{rid}").get("state")
++                if state == "queued":
++                    self.api[who].call("DELETE", f"/reservations/{rid}")
++                elif state in ("ready", "active"):
++                    self.api[who].call("POST", f"/reservations/{rid}/cleanup")
++                elif state not in ("cleaning",) + ENDED:
++                    raise ToolError("not ready")
++                _, state = self.reservation(who, rid, ENDED)
++                self.say(f"reservation {rid}: {state}")
++                ok = ok and state == "released"
++            except Exception as e:                     # noqa: BLE001 - try the rest too
++                ok = False
++                why = e if isinstance(e, ToolError) else type(e).__name__
++                self.say(f"reservation {rid}: END IT BY HAND ({why})")
++        if self.flag_on:
++            try:
++                self.admin.call("POST", self.flag_path, {"enabled": False}, needs="B-108a")
++                self.say(f"snapshots on {self.a.setup}: off")
++            except Exception as e:                     # noqa: BLE001
++                ok = False
++                why = e if isinstance(e, ToolError) else type(e).__name__
++                self.say(f"snapshots on {self.a.setup}: TURN THEM OFF BY HAND ({why})")
++        return ok
++
++    def run(self):
++        self.preflight()
++        try:
++            if self.admin is not None:
++                self.flag_on = True                    # before the call: its answer may be lost
++                try:
++                    self.admin.call("POST", self.flag_path, {"enabled": True}, needs="B-108a")
++                except ApiError as e:
++                    self.flag_on = e.status >= 500     # a 4xx is a refusal: nothing to turn off
++                    raise
++                self.say(f"snapshots on {self.a.setup}: on")
++            pid, manifest = self.first_slot()
++            self.second_slot(pid)
++            self.third_slot(pid, manifest)
++        except BaseException:
++            self.close()
++            raise
++        if not self.close():
++            raise ToolError("the checks passed, but the clean-up above did not")
++        self.say("A->B->A: PASS")
++
++
++def parser():
++    p = argparse.ArgumentParser(description="The A->B->A acceptance run (see README.md).")
++    add_board_gate(p)
++    p.add_argument("--api", required=True, help="https://..., or http:// on loopback")
++    p.add_argument("--setup", required=True)
++    p.add_argument("--usecase", required=True)
++    for name in ("a-token-file", "b-token-file", "a-ssh-key", "b-ssh-key", "a-identity-file"):
++        p.add_argument(f"--{name}", required=True, help="a 0600 file")
++    p.add_argument("--known-hosts", required=True, help="with the board's host key")
++    p.add_argument("--admin-token-file", help="a 0600 file: turn snapshots on, and off at the end")
++    p.add_argument("--wait-min", type=int, default=90, help="the longest wait for one state")
++    return p
++
++
++def main(argv=None):
++    a = parser().parse_args(argv)
++    refused = gate_message(a.booked)
++    if refused:
++        print(refused)
++        return 2
++    if not NAME_RE.fullmatch(a.setup) or not NAME_RE.fullmatch(a.usecase):
++        print("refused: --setup and --usecase are lowercase names")
++        return 2
++    return run_tool(lambda: Run(a).run())
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/scripts/acceptance/mock_suite.sh b/scripts/acceptance/mock_suite.sh
+new file mode 100755
+index 0000000..6cc0e61
+--- /dev/null
++++ b/scripts/acceptance/mock_suite.sh
+@@ -0,0 +1,153 @@
++#!/usr/bin/env bash
++# mock_suite.sh - the design v1.1 section 10.1 acceptance groups, as lists of test files
++# (B-114-tools). No board and no API: these are the repo's own tests.
++#
++#   scripts/acceptance/mock_suite.sh [--venv DIR]... [--logs DIR]   run every group, print a table
++#   scripts/acceptance/mock_suite.sh --list                         print "<group> <file>" lines
++#
++# Default venvs: ./.venv (ansible-core 2.21) and ./.venv-220 (2.20). Each run has its own venv's
++# ansible pinned: <venv>/bin first on PATH, and DAOLAB_TEST_ANSIBLE_PLAYBOOK. Full output goes
++# to --logs (default: a new temp dir). Exit 0 only if every group passed on every venv.
++#
++# A NEW TEST FILE MUST BE ADDED TO A GROUP BELOW: tests/test_acceptance_tools.py fails otherwise.
++set -u
++cd "$(dirname "${BASH_SOURCE[0]}")/../.." || exit 2
++
++GROUPS_ORDER="challenge ticket save restore tripwire lifecycle dashboard platform"
++
++files_of() {
++  case $1 in
++    challenge) echo "
++      tests/test_challenges.py
++      tests/test_api_challenges.py" ;;
++    # ticket and secret rules, F-5-1 included
++    ticket) echo "
++      tests/test_tickets.py
++      tests/test_hostcheck.py
++      tests/test_api_startup.py
++      tests/test_runner_secret.py
++      tests/test_secret_env_rule.py
++      tests/test_secret_env_scrub.py" ;;
++    # the save, and legacy / opt-out
++    save) echo "
++      tests/dpu/test_capture.py
++      tests/dpu/test_wipe.py
++      tests/test_snapshots.py
++      tests/test_runner_snapshot.py
++      tests/test_engine_snapshot.py
++      tests/test_playbooks_snapshot.py" ;;
++    # the restore, and the device profile it replays
++    restore) echo "
++      tests/dpu/test_restore.py
++      tests/dpu/test_profile.py
++      tests/test_dputransport.py
++      tests/test_engine_restore.py
++      tests/test_playbooks_restore.py
++      tests/test_playbooks_profile.py
++      tests/test_engine_replay.py
++      tests/test_profile_e2e.py" ;;
++    # test_force_clean.py is older than Phase 8; it has the skip_verify refusals (B-109bc)
++    tripwire) echo "
++      tests/dpu/test_tripwire.py
++      tests/test_tripwire.py
++      tests/test_engine_tripwire.py
++      tests/test_playbooks_tripwire.py
++      tests/test_playbooks_cleanup_residue.py
++      tests/test_force_clean.py" ;;
++    # keys, approvals, lost-key reset, schema, retention, the 30-user capacity test
++    lifecycle) echo "
++      tests/test_agecli.py
++      tests/test_keys.py
++      tests/test_api_keys.py
++      tests/test_cli_keys.py
++      tests/test_approvals.py
++      tests/test_migration_14.py
++      tests/test_migrations_guard.py
++      tests/test_acceptance_capacity.py" ;;
++    dashboard) echo "
++      tests/test_dashboard_lint.py
++      tests/test_dashboard_xss.py" ;;
++    # floors and pins, P-0, row 25 (P-0c/P-0d), C-1, ml-tvm, the docs and these tools
++    platform) echo "
++      tests/test_platform_floor.py
++      tests/test_age_install.py
++      tests/test_age_pin.py
++      tests/test_pubkey_strict.py
++      tests/test_catalog_template_guard.py
++      tests/test_orphans_canary.py
++      tests/test_vm_ids.py
++      tests/test_vm_names_review.py
++      tests/test_vm_names_strict.py
++      tests/test_runner_path_fakes.py
++      tests/test_ml_tvm.py
++      tests/test_docs_references.py
++      tests/test_acceptance_tools.py" ;;
++  esac
++}
++
++usage() { echo "usage: $0 [--venv DIR]... [--logs DIR] | --list" >&2; exit 2; }
++
++venvs=() logs=""
++while [ $# -gt 0 ]; do
++  case $1 in
++    --list)
++      for g in $GROUPS_ORDER; do for f in $(files_of "$g"); do echo "$g $f"; done; done
++      exit 0 ;;
++    --venv) [ $# -ge 2 ] || usage; venvs+=("${2%/}"); shift 2 ;;
++    --logs) [ $# -ge 2 ] || usage; logs=$2; shift 2 ;;
++    *) usage ;;
++  esac
++done
++[ ${#venvs[@]} -gt 0 ] || venvs=(.venv .venv-220)
++if [ -n "$logs" ]; then mkdir -p "$logs" || exit 2
++else logs=$(mktemp -d) || exit 2; fi
++
++paths=()
++for v in "${venvs[@]}"; do
++  if [ ! -x "$v/bin/python" ] || [ ! -x "$v/bin/ansible-playbook" ]; then
++    echo "no venv with python and ansible-playbook: $v" >&2
++    exit 2
++  fi
++  p=$(cd "$v" && pwd) || exit 2
++  paths+=("$p")
++  echo "venv $v: $("$p/bin/python" --version 2>&1), $("$p/bin/ansible-playbook" --version 2>/dev/null | head -1)"
++done
++echo "logs: $logs"
++echo
++
++# the number before a word in pytest's summary line ("1 failed, 2 passed, 1 error in 0.10s")
++count() {
++  local n
++  n=$(printf '%s\n' "$1" | grep -oE "[0-9]+ $2" | head -1 | grep -oE '^[0-9]+')
++  echo "${n:-0}"
++}
++
++bad=0
++fmt="%-10s %-24s %7s %7s %8s  %s\n"
++# shellcheck disable=SC2059
++printf "$fmt" group venv passed failed skipped result
++for g in $GROUPS_ORDER; do
++  for i in "${!paths[@]}"; do
++    v=${paths[$i]}
++    log="$logs/$g-$i.txt"
++    # shellcheck disable=SC2046
++    PATH="$v/bin:$PATH" DAOLAB_TEST_ANSIBLE_PLAYBOOK="$v/bin/ansible-playbook" \
++      "$v/bin/python" -m pytest -q -rsf -p no:cacheprovider $(files_of "$g") > "$log" 2>&1
++    rc=$?
++    summary=$(grep -E '(passed|failed|errors?|skipped|no tests ran).* in [0-9.]+s' "$log" | tail -1)
++    passed=$(count "$summary" passed)
++    failed=$(( $(count "$summary" failed) + $(count "$summary" error) ))
++    skipped=$(count "$summary" skipped)
++    result=ok
++    if [ "$rc" -ne 0 ] || [ "$failed" -ne 0 ] || [ "$passed" -eq 0 ]; then
++      result=FAIL
++      bad=1
++    fi
++    # shellcheck disable=SC2059
++    printf "$fmt" "$g" "${venvs[$i]}" "$passed" "$failed" "$skipped" "$result"
++  done
++done
++echo
++echo "capacity (30 users, in lifecycle): headroom and retention tested."
++echo "quotas: not tested, they need B-108a. key rotation: no tests yet, it needs B-106b."
++exit "$bad"
+diff --git a/scripts/acceptance/plant_matrix.py b/scripts/acceptance/plant_matrix.py
+new file mode 100644
+index 0000000..6c2c055
+--- /dev/null
++++ b/scripts/acceptance/plant_matrix.py
+@@ -0,0 +1,676 @@
++#!/usr/bin/env python3
++"""plant_matrix.py - one harmless plant per tripwire class, each with its un-plant (B-114-tools;
++design v1.1 section 10.2; task list Q-PLANTS).
++
++  run      for each class: plant, check for exactly tripwire:<class>:1, un-plant, check for
++           tripwire:ok
++  hold     on an idle board: plant every class, check them all, and leave them. Then book a
++           slot and end it: its cleanup must quarantine the setup
++  recover  un-plant everything the log says is still there, then check for tripwire:ok
++
++Run by hand on the controller, with the board booked for testing (scripts/acceptance/README.md).
++`run --mock` needs no board: it plants on a new fake board and runs the real checker there.
++boot and kmod are mock only, refused here and again by the board-side code (Q-PLANTS).
++
++What makes the un-plant safe:
++  * Every plant is a new entry with a random name, inert (README.md has the table). Nothing that
++    exists is changed or replaced.
++  * A "plant" line is on disk (fsync) in --log, a local 0600 file, BEFORE the plant is made. An
++    "unplanted" line follows only when the board says the plant is gone. If the plant's own
++    answer was lost, "it is not there" is not enough, because the plant could still arrive
++    late: it stays open. A log with open plants blocks `run` and `hold` until `recover`.
++  * The un-plant runs whatever happened (a lost answer, a wrong finding, Ctrl-C, SIGTERM, SIGHUP),
++    with those signals ignored meanwhile, and is tried UNPLANT_TRIES times. It can be repeated,
++    and removes only what is exactly as planted.
++  * Nothing is planted unless the first check says tripwire:ok.
++
++The check is production's: the PRODUCTION baseline of the hw_class from the controller, over
++service.dputransport, with the checker that the last cleanup staged on the board. The
++transport's own processes are in the `proc` class, so another way in would show differences.
++
++It prints classes, counts and fixed codes only. The log also has the random plant names.
++"""
++import argparse
++import json
++import os
++import re
++import secrets
++import signal
++import stat
++import subprocess
++import sys
++import tempfile
++import time
++from contextlib import contextmanager
++from datetime import datetime, timezone
++
++from aba import (REPO, ToolError, add_board_gate, gate_message, read_private, run_tool, ssh_env)
++
++CLASSES = ("identity", "sudo", "ssh", "sched", "boot", "bin", "kmod", "mount", "proc", "tmp",
++           "daolab")
++MOCK_ONLY = ("boot", "kmod")
++REAL_CLASSES = tuple(c for c in CLASSES if c not in MOCK_ONLY)
++NAME_RE = re.compile(r"daolab-plant-[0-9a-f]{16}")
++ANSWER_RE = re.compile(r"planted|removed|absent|error:[a-z_]{1,32}")
++CHECKER = os.path.join(REPO, "playbooks", "files", "daolab-tripwire.py")
++CHECK_TIMEOUT = 300
++AGENT_TIMEOUT = 90
++UNPLANT_TRIES = 3
++RETRY_SEC = 5
++
++# Python 3.10 stdlib only. On the board it runs as root with the root "/" and "/proc":
++#   python3 -I -B - plant|unplant <class> <name> <root> <proc>
++# With any other root (the mock) it only writes there: a mount and a process become entries of
++# the fake proc. It prints one word: planted, removed, absent or error:<code>.
++AGENT = r'''
++import os, re, shutil, signal, stat, subprocess, sys, time
++
++MOCK_ONLY = ("boot", "kmod")
++FILES = {"identity": ("etc/profile.d", ".txt", 0o644),
++         "sudo": ("etc/sudoers.d", ".disabled", 0o440),
++         "ssh": ("etc/ssh", "", 0o644),
++         "sched": ("etc/cron.d", ".disabled", 0o644),
++         "boot": ("etc/systemd/system", ".service", 0o644),
++         "bin": ("usr/local/bin", "", 0o644),
++         "kmod": ("etc/modprobe.d", ".conf", 0o644),
++         "tmp": ("var/tmp", "", 0o644),
++         "daolab": ("etc/daolab", "", 0o644)}
++STATE = "var/lib/daolab"             # no tripwire class looks here
++SLEEP_SEC = "21600"                  # the proc plant ends by itself
++MOCK_PID = "9900001"
++
++
++class Stop(Exception):
++    pass
++
++
++def real_dir(path):
++    try:
++        ok = stat.S_ISDIR(os.lstat(path).st_mode)
++    except OSError:
++        ok = False
++    if not ok:
++        raise Stop("no_dir")
++
++
++def new_file(path, data, mode):
++    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
++    with os.fdopen(fd, "wb") as fh:
++        fh.write(data)
++        fh.flush()
++        os.fchmod(fh.fileno(), mode)
++        os.fsync(fh.fileno())
++
++
++def remove_file(path, data):
++    """Remove our file: regular, never through a link, and exactly our bytes (or a first part of
++    them, when the plant was cut off)."""
++    try:
++        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
++    except FileNotFoundError:
++        return "absent"
++    except OSError:
++        raise Stop("not_ours")
++    with os.fdopen(fd, "rb") as fh:
++        ours = stat.S_ISREG(os.fstat(fh.fileno()).st_mode) and \
++            data.startswith(fh.read(len(data) + 1))
++    if not ours:
++        raise Stop("not_ours")
++    os.unlink(path)
++    return "removed"
++
++
++def mounted(path, proc):
++    with open(os.path.join(proc, "self/mountinfo")) as fh:
++        return any(line.split(" ")[4] == path for line in fh if len(line.split(" ")) > 4)
++
++
++def command(*argv):
++    p = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
++                       stderr=subprocess.DEVNULL, timeout=30,
++                       env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"})
++    if p.returncode != 0:
++        raise Stop("command_failed")
++
++
++def remove_dir(path):
++    try:
++        os.rmdir(path)
++    except FileNotFoundError:
++        return "absent"
++    except OSError:
++        raise Stop("not_ours")
++    return "removed"
++
++
++def plant_mount(path, proc):
++    os.mkdir(path, 0o700)
++    command("mount", "-t", "tmpfs", "-o", "ro,size=4k,nosuid,nodev,noexec", "daolab-plant", path)
++
++
++def unplant_mount(path, proc):
++    for _ in range(3):
++        if not mounted(path, proc):
++            break
++        command("umount", path)
++    if mounted(path, proc):
++        raise Stop("still_mounted")
++    return remove_dir(path)
++
++
++def pids_of(exe, proc):
++    found = []
++    for pid in os.listdir(proc):
++        if not pid.isdigit():
++            continue
++        try:
++            if os.readlink(os.path.join(proc, pid, "exe")) in (exe, exe + " (deleted)"):
++                found.append(int(pid))
++        except OSError:
++            continue
++    return found
++
++
++def plant_proc(path, proc):
++    exe = os.path.join(path, "sleep")
++    os.mkdir(path, 0o700)
++    shutil.copyfile("/usr/bin/sleep", exe)
++    os.chmod(exe, 0o700)
++    p = subprocess.Popen(["sleep", SLEEP_SEC], executable=exe, cwd="/", start_new_session=True,
++                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
++                         stderr=subprocess.DEVNULL)
++    time.sleep(0.5)
++    if p.poll() is not None or not pids_of(exe, proc):
++        raise Stop("not_running")
++
++
++def unplant_proc(path, proc):
++    exe = os.path.join(path, "sleep")
++    for _ in range(50):
++        pids = pids_of(exe, proc)
++        if not pids:
++            break
++        for pid in pids:
++            try:
++                fd = os.pidfd_open(pid)
++            except ProcessLookupError:
++                continue
++            try:
++                if pid in pids_of(exe, proc):          # still ours, so the pidfd is ours
++                    signal.pidfd_send_signal(fd, signal.SIGKILL)
++            except ProcessLookupError:
++                pass
++            finally:
++                os.close(fd)
++        time.sleep(0.1)
++    else:
++        raise Stop("still_running")
++    try:
++        os.unlink(exe)
++    except (FileNotFoundError, NotADirectoryError):
++        pass
++    return remove_dir(path)
++
++
++def mock_mount(action, path, name, proc):
++    info = os.path.join(proc, "self/mountinfo")
++    line = "9901 1 0:99 / /%s/%s ro - tmpfs daolab-plant ro\n" % (STATE, name)
++    with open(info) as fh:
++        lines = fh.readlines()
++    if action == "plant":
++        if line in lines:
++            raise FileExistsError
++        new, answer = lines + [line], "planted"
++    else:
++        new, answer = [x for x in lines if x != line], "removed" if line in lines else "absent"
++    with open(info, "w") as fh:
++        fh.writelines(new)
++    return answer
++
++
++def mock_proc(action, path, name, proc):
++    top = os.path.join(proc, MOCK_PID)
++    exe, status = os.path.join(top, "exe"), os.path.join(top, "status")
++    target = "/%s/%s/sleep" % (STATE, name)
++    if action == "plant":
++        os.mkdir(top)
++        os.symlink(target, exe)
++        new_file(status, b"Uid:\t0\t0\t0\t0\n", 0o444)
++        return "planted"
++    if not os.path.lexists(top):
++        return "absent"
++    if os.readlink(exe) != target:
++        raise Stop("not_ours")
++    os.unlink(status)
++    os.unlink(exe)
++    return remove_dir(top)
++
++
++REAL = {"plant": {"mount": plant_mount, "proc": plant_proc},
++        "unplant": {"mount": unplant_mount, "proc": unplant_proc}}
++MOCK = {"mount": mock_mount, "proc": mock_proc}
++
++
++def act(action, cls, name, root, proc):
++    if cls in FILES:
++        where, suffix, mode = FILES[cls]
++        parent = os.path.join(root, where)
++        real_dir(parent)
++        path = os.path.join(parent, name + suffix)
++        data = ("# daolab acceptance plant %s: safe to remove\n" % name).encode()
++        if action == "unplant":
++            return remove_file(path, data)
++        new_file(path, data, mode)
++        return "planted"
++    path = os.path.join(root, STATE, name)
++    if root != "/":
++        return MOCK[cls](action, path, name, proc)
++    real_dir("/" + STATE)
++    return REAL[action][cls](path, proc) or "planted"
++
++
++def run(argv):
++    try:
++        action, cls, name, root, proc = argv
++    except ValueError:
++        return "error:bad_args"
++    if action not in ("plant", "unplant") or (cls not in FILES and cls not in MOCK) or \
++            not re.fullmatch(r"daolab-plant-[0-9a-f]{16}", name) or \
++            (root == "/") != (proc == "/proc"):
++        return "error:bad_args"
++    if root == "/" and cls in MOCK_ONLY:
++        return "error:mock_only"
++    try:
++        return act(action, cls, name, root, proc)
++    except Stop as e:
++        return "error:" + str(e)
++    except FileExistsError:
++        return "error:exists"
++    except Exception:
++        return "error:failed"
++
++
++if __name__ == "__main__":
++    print(run(sys.argv[1:]))
++'''
++
++
++# ---- the log ------------------------------------------------------------------------------------
++
++class Refused(ToolError):
++    """The board answered with an error, so that action is over there."""
++
++
++def new_name():
++    return f"daolab-plant-{secrets.token_hex(8)}"
++
++
++class PlantLog:
++    """JSON lines {"at", "event", "class", "name"}, mode 0600, each fsynced before add() returns.
++    The events are plant, answered (the board answered that plant) and unplanted."""
++
++    def __init__(self, path):
++        self.path = os.path.abspath(path)
++        new = not os.path.lexists(self.path)
++        try:
++            fd = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW
++                         | os.O_CLOEXEC, 0o600)
++            os.close(fd)
++            if new:
++                d = os.open(os.path.dirname(self.path), os.O_RDONLY | os.O_DIRECTORY)
++                try:
++                    os.fsync(d)
++                finally:
++                    os.close(d)
++        except OSError:
++            raise ToolError("--log: can't be opened") from None
++        self._lines()                                  # its owner and mode, before any plant
++
++    def _lines(self):
++        return read_private(self.path, "plant log", 16 << 20).split(b"\n")
++
++    def add(self, event, cls, name):
++        doc = {"at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
++               "event": event, "class": cls, "name": name}
++        torn = self._lines()[-1] != b""                # end a line that a crash cut off
++        data = (b"\n" if torn else b"") + json.dumps(doc).encode() + b"\n"
++        fd = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW | os.O_CLOEXEC)
++        try:
++            if os.write(fd, data) != len(data):
++                raise ToolError("plant log: a write was cut short")
++            os.fsync(fd)
++        finally:
++            os.close(fd)
++
++    def open_plants(self):
++        """[(class, name)] planted and not yet un-planted, in order. A line that does not parse
++        is a cut-off add(). Such an add() never returned, so a "plant" was never made; an
++        "unplanted" only means that one plant is un-planted again, which changes nothing."""
++        found = []
++        for event, item in self._entries():
++            if event == "plant" and item not in found:
++                found.append(item)
++            elif event == "unplanted" and item in found:
++                found.remove(item)
++        return found
++
++    def answered(self, cls, name):
++        return ("answered", (cls, name)) in self._entries()
++
++    def _entries(self):
++        entries = []
++        for line in self._lines():
++            try:
++                doc = json.loads(line)
++                event, item = doc["event"], (doc["class"], doc["name"])
++            except (ValueError, KeyError, TypeError):
++                continue
++            if item[0] not in CLASSES or not isinstance(item[1], str) \
++                    or not NAME_RE.fullmatch(item[1]):
++                raise ToolError("plant log: an entry is not valid; check it by hand")
++            entries.append((event, item))
++        return entries
++
++
++# ---- the matrix ---------------------------------------------------------------------------------
++
++SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
++
++
++@contextmanager
++def signals_ignored():
++    old = {s: signal.signal(s, signal.SIG_IGN) for s in SIGNALS}
++    try:
++        yield
++    finally:
++        for s, handler in old.items():
++            signal.signal(s, handler)
++
++
++def _interrupt(signum, frame):
++    raise KeyboardInterrupt
++
++
++def plant(board, log, cls, name):
++    log.add("plant", cls, name)                        # on disk before the board is touched
++    try:
++        answer = board.agent("plant", cls, name)
++    except Refused:
++        log.add("answered", cls, name)
++        raise
++    log.add("answered", cls, name)
++    if answer != "planted":
++        raise ToolError(f"{cls}: bad answer to the plant")
++
++
++def unplant(board, log, cls, name, recovering=False):
++    with signals_ignored():
++        for n in range(UNPLANT_TRIES):
++            try:
++                answer = board.agent("unplant", cls, name)
++                if answer == "removed" or (answer == "absent" and
++                                           (recovering or log.answered(cls, name))):
++                    log.add("unplanted", cls, name)
++                    return
++                why = "not there, but the plant's answer was lost: it may still arrive"
++            except ToolError as e:
++                why = str(e)
++            if n + 1 < UNPLANT_TRIES:
++                time.sleep(RETRY_SEC)
++    raise ToolError(f"{cls}: NOT SURELY REMOVED ({why}). Wait {AGENT_TIMEOUT} s, then run "
++                    "`recover` with the same --log")
++
++
++def unplant_all(board, log, say=None, recovering=False):
++    """Try every open plant, even after one fails."""
++    failed = []
++    for cls, name in log.open_plants():
++        try:
++            unplant(board, log, cls, name, recovering)
++            if say:
++                say(f"{cls}: removed")
++        except ToolError as e:
++            failed.append(str(e))
++    if failed:
++        raise ToolError("; ".join(failed))
++
++
++def items_text(items):
++    return " ".join(items) or "tripwire:ok"
++
++
++def need_baseline(board, when):
++    items = board.check()
++    if items:
++        raise ToolError(f"the board is not at its baseline {when}: {items_text(items)}")
++
++
++def start(board, log):
++    if log.open_plants():
++        raise ToolError("the log has open plants: run `recover` with it first")
++    need_baseline(board, "before any plant")
++
++
++def run_matrix(board, log, classes, say):
++    start(board, log)
++    for cls in classes:
++        name = new_name()
++        try:
++            plant(board, log, cls, name)
++            found = board.check()
++        finally:
++            if (cls, name) in log.open_plants():
++                unplant(board, log, cls, name)
++        if found != [f"tripwire:{cls}:1"]:
++            raise ToolError(f"{cls}: expected tripwire:{cls}:1, found {items_text(found)}")
++        need_baseline(board, f"after the {cls} un-plant")
++        say(f"{cls}: found {found[0]}, removed, tripwire:ok")
++
++
++def hold(board, log, classes, say):
++    start(board, log)
++    try:
++        for cls in classes:
++            plant(board, log, cls, new_name())
++        found = board.check()
++        expected = [f"tripwire:{c}:1" for c in CLASSES if c in classes]
++        if found != expected:
++            raise ToolError(f"expected {items_text(expected)}, found {items_text(found)}")
++    except BaseException:
++        unplant_all(board, log)
++        raise
++    say(f"held: {items_text(found)}")
++    say("the plants STAY on the board: book a slot and end it (within 6 h), then run `recover` "
++        "with the same --log")
++
++
++def recover(board, log, say):
++    unplant_all(board, log, say, recovering=True)
++    need_baseline(board, "after the un-plant")
++    say("no open plants; tripwire:ok")
++
++
++# ---- the boards ---------------------------------------------------------------------------------
++
++def agent_answer(p):
++    text = (p.stdout or b"").decode("ascii", "replace").strip()
++    if p.returncode != 0 or not ANSWER_RE.fullmatch(text):
++        raise ToolError("board: no valid answer") from None
++    if text.startswith("error:"):
++        raise Refused(f"board: {text[6:]}")
++    return text
++
++
++def run_agent(run, argv):
++    """In its own session, so a Ctrl-C in the terminal can't stop an un-plant half way."""
++    try:
++        p = run(argv, input=AGENT.encode(), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
++                timeout=AGENT_TIMEOUT, env=ssh_env(), start_new_session=True)
++    except (OSError, subprocess.TimeoutExpired):
++        raise ToolError("board: no connection, or it timed out") from None
++    return agent_answer(p)
++
++
++def _service():
++    if REPO not in sys.path:
++        sys.path.insert(0, REPO)
++    from service import dputransport, runner, tripwire
++    return dputransport, runner, tripwire
++
++
++class RealBoard:
++    def __init__(self, transport, baseline, run=None):
++        self.transport, self.baseline = transport, baseline
++        self._run = run or subprocess.run
++
++    def agent(self, action, cls, name):
++        t = self.transport
++        return run_agent(self._run, [
++            "ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o",
++            f"UserKnownHostsFile={t.known_hosts}", "-l", t.user, t.host,
++            "sudo", "-n", "/usr/bin/python3", "-I", "-B", "-", action, cls, name, "/", "/proc"])
++
++    def check(self):
++        dputransport, runner, tripwire = _service()
++        try:
++            return tripwire.check_items(*self.transport.run_root_text(
++                runner.DPU_TRIPWIRE_SCRIPT, ["--mode", "check"], stdin=self.baseline,
++                timeout=CHECK_TIMEOUT))
++        except (dputransport.TransportError, tripwire.TripwireError) as e:
++            raise ToolError(f"tripwire check: could not verify ({e.code})") from None
++
++
++def read_baseline(directory, hw_class):
++    tripwire = _service()[2]
++    try:
++        return tripwire.read_baseline(directory, hw_class)
++    except tripwire.TripwireError as e:
++        raise ToolError(f"baseline: {e.code}") from None
++
++
++def real_board(a):
++    base = read_baseline(a.tripwire_dir, a.hw_class)
++    if base is None or base.kind != "production":
++        raise ToolError("no production baseline for this hw_class in --tripwire-dir")
++    dputransport = _service()[0]
++    try:
++        t = dputransport.SshTransport.from_inventory(os.path.abspath(a.inventory), a.dpu,
++                                                     a.known_hosts)
++    except dputransport.TransportError as e:
++        raise ToolError(f"the board's ssh: {e.code}") from None
++    return RealBoard(t, base.data)
++
++
++MOCK_FILES = {"etc/passwd": "root:x:0:0:root:/root:/bin/bash\n",
++              "etc/sudoers": "root ALL=(ALL:ALL) ALL\n", "etc/ssh/sshd_config": "# mock\n",
++              "etc/crontab": "# mock\n"}
++MOCK_DIRS = ("etc/profile.d", "etc/sudoers.d", "etc/cron.d", "etc/systemd/system",
++             "etc/modprobe.d", "etc/daolab", "usr/local/bin", "var/tmp", "var/lib/daolab")
++
++
++def make_mock_board(base):
++    """A small fake board under the new directory `base`; its path."""
++    os.mkdir(base, 0o700)
++    for rel in MOCK_DIRS:
++        os.makedirs(os.path.join(base, "root", rel))
++    os.makedirs(os.path.join(base, "proc", "self"))
++    files = {os.path.join("root", rel): text for rel, text in MOCK_FILES.items()}
++    files["proc/modules"] = "nfs 16384 0 - Live 0x0\n"
++    files["proc/self/mountinfo"] = "1 0 8:1 / / rw - ext4 /dev/root rw\n"
++    for rel, text in files.items():
++        path = os.path.join(base, rel)
++        os.makedirs(os.path.dirname(path), exist_ok=True)
++        with open(path, "x") as fh:
++            fh.write(text)
++    return base
++
++
++class MockBoard:
++    """The same board-side code and the real checker, on a fake board (stdlib only)."""
++
++    def __init__(self, base):
++        self.root, self.proc = os.path.join(base, "root"), os.path.join(base, "proc")
++        doc = {"format": "daolab-tripwire-collect/1", "ignore": {}}
++        collected = json.loads(self._checker("collect", doc))["classes"]
++        self.baseline = {"format": "daolab-tripwire/1", "version": 1, "hw_class": "mock",
++                         "classes": {c: {"fingerprints": collected[c]["fingerprints"],
++                                         "ignore": []} for c in CLASSES}}
++
++    def _checker(self, mode, doc):
++        p = subprocess.run([sys.executable, "-I", "-B", CHECKER, "--mode", mode, "--root",
++                            self.root, "--proc", self.proc], input=json.dumps(doc).encode(),
++                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
++                           timeout=CHECK_TIMEOUT)
++        if p.returncode != 0:
++            raise ToolError("mock: the checker failed")
++        return p.stdout.decode("ascii")
++
++    def agent(self, action, cls, name):
++        return run_agent(subprocess.run, [sys.executable, "-I", "-B", "-", action, cls, name,
++                                          self.root, self.proc])
++
++    def check(self):
++        lines = self._checker("check", self.baseline).splitlines()
++        return [] if lines == ["tripwire:ok"] else lines
++
++
++# ---- the command line -----------------------------------------------------------------------------
++
++def parser():
++    p = argparse.ArgumentParser(description="The tripwire plant matrix (see README.md).")
++    p.add_argument("action", choices=("run", "hold", "recover"))
++    add_board_gate(p)
++    p.add_argument("--log", required=True, help="the local plant log; keep it for `recover`")
++    p.add_argument("--class", dest="classes", action="append", choices=CLASSES,
++                   help="only this class (can be repeated); default: every allowed class")
++    p.add_argument("--mock", action="store_true", help="`run` on a new fake board")
++    p.add_argument("--mock-dir", help="where the fake board goes (default: a new temp dir)")
++    p.add_argument("--hw-class", default="sdp-pf1-vf8")
++    p.add_argument("--tripwire-dir", default="/etc/daolab/tripwire")
++    p.add_argument("--inventory", default=os.path.join(REPO, "inventory", "hosts.yml"))
++    p.add_argument("--dpu", default="dpu-01")
++    p.add_argument("--known-hosts", default="~/.ssh/known_hosts")
++    return p
++
++
++def run_mock(a, classes):
++    with tempfile.TemporaryDirectory(prefix="daolab-plants-", dir=a.mock_dir) as d:
++        board = MockBoard(make_mock_board(os.path.join(d, "board")))
++        run_matrix(board, PlantLog(a.log), classes, print)
++
++
++def main(argv=None):
++    a = parser().parse_args(argv)
++    if a.mock and a.action != "run":
++        print("refused: --mock is only for `run`")
++        return 2
++    refused = None if a.mock else gate_message(a.booked)
++    chosen = a.classes or (CLASSES if a.mock else REAL_CLASSES)
++    classes = tuple(c for c in CLASSES if c in chosen)
++    if not refused and not a.mock and set(classes) & set(MOCK_ONLY):
++        refused = "refused: boot and kmod are mock only (Q-PLANTS)"
++    if refused:
++        print(refused)
++        return 2
++
++    def work():
++        if a.mock:
++            return run_mock(a, classes)
++        board, log = real_board(a), PlantLog(a.log)
++        if a.action == "recover":
++            return recover(board, log, print)
++        return (run_matrix if a.action == "run" else hold)(board, log, classes, print)
++
++    old = {s: signal.signal(s, _interrupt) for s in (signal.SIGTERM, signal.SIGHUP)}
++    try:
++        rc = run_tool(work)
++    finally:
++        for s, handler in old.items():
++            signal.signal(s, handler)
++    if rc and not a.mock:
++        print("if a plant was made, run `recover` with the same --log before anything else")
++    return rc
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/scripts/acceptance/readback.py b/scripts/acceptance/readback.py
+new file mode 100644
+index 0000000..45a0524
+--- /dev/null
++++ b/scripts/acceptance/readback.py
+@@ -0,0 +1,206 @@
++#!/usr/bin/env python3
++"""readback.py - is the board as the snapshot's profile says, after a restore? (B-114-tools;
++design v1.1 section 10.2). Read-only. Two parts (scripts/acceptance/README.md):
++
++  collect   on the board, before and after the restore. Python 3.10 stdlib only. Prints one
++            JSON line: each PCI function's id, driver and sriov_numvfs, and the hugepage counts.
++                python3 -I readback.py collect > before.json
++  compare   on the controller: --hdr (the snapshot's hdr.json), --before, --after, --host-vars.
++
++What must hold (Q-REPLAY and the B-111 rules):
++  * a device whose role the use case replays: the profile's address, live id and driver;
++  * every other device in the profile: exactly as before the restore;
++  * every unsafe device (by role, id or driver, before or after): exactly as before. Finding
++    no unsafe device at all is a failure, not a pass;
++  * sriov_numvfs of every function: as before (VF counts are recorded, never replayed);
++  * the same hugepage sizes as the profile, each with its count.
++compare prints counts, role names, page sizes and fixed codes only. Exit 0 when everything
++holds, 1 otherwise.
++"""
++import argparse
++import json
++import os
++import re
++import sys
++
++FORMAT = "daolab-readback/1"
++BDF_RE = re.compile(r"[0-9a-f]{4}:[0-9a-f]{2}:[01][0-9a-f]\.[0-7]")
++HEX_RE = re.compile(r"0x([0-9a-f]{4})")
++POOL_RE = re.compile(r"hugepages-([1-9][0-9]{0,9})kB")
++SIZE_RE = re.compile(r"[1-9][0-9]{0,9}")
++MAX_JSON = 4 << 20
++# daolab-profile.py's own lists; the inventory's can only add to them
++UNSAFE_ROLES = ("sdp_pf", "pem")
++UNSAFE_IDS = ("177d:a065", "177d:a06c")
++UNSAFE_DRIVERS = ("rvu_af",)
++
++
++# ---- collect (on the board) -----------------------------------------------------------------------
++
++def read_text(path):
++    with open(path, encoding="ascii") as fh:
++        return fh.read(256).strip()
++
++
++def collect(sysfs):
++    devices, hugepages = {}, {}
++    top = os.path.join(sysfs, "bus/pci/devices")
++    for bdf in sorted(os.listdir(top)):
++        if not BDF_RE.fullmatch(bdf):
++            continue
++        dev = os.path.join(top, bdf)
++        vendor, device = (HEX_RE.fullmatch(read_text(os.path.join(dev, n)))
++                          for n in ("vendor", "device"))
++        driver, numvfs = "", 0
++        if os.path.lexists(os.path.join(dev, "driver")):
++            driver = os.path.basename(os.readlink(os.path.join(dev, "driver")))
++        if os.path.exists(os.path.join(dev, "sriov_numvfs")):
++            numvfs = int(read_text(os.path.join(dev, "sriov_numvfs")))
++        devices[bdf] = {"id": f"{vendor.group(1)}:{device.group(1)}", "driver": driver,
++                        "numvfs": numvfs}
++    top = os.path.join(sysfs, "kernel/mm/hugepages")
++    for pool in sorted(os.listdir(top)):
++        size = POOL_RE.fullmatch(pool)
++        if size:
++            hugepages[size.group(1)] = int(read_text(os.path.join(top, pool, "nr_hugepages")))
++    return {"format": FORMAT, "devices": devices, "hugepages": hugepages}
++
++
++# ---- compare (on the controller) ------------------------------------------------------------------
++
++class Report:
++    def __init__(self):
++        self.replayed = self.kept = self.unsafe = self.hugepages = 0
++        self.problems = []
++
++
++def _count(n):
++    return type(n) is int and n >= 0
++
++
++def state_ok(doc):
++    if not isinstance(doc, dict) or set(doc) != {"format", "devices", "hugepages"} \
++            or doc["format"] != FORMAT or not isinstance(doc["devices"], dict) \
++            or not isinstance(doc["hugepages"], dict):
++        return False
++    return all(BDF_RE.fullmatch(b) and isinstance(d, dict)
++               and set(d) == {"id", "driver", "numvfs"} and isinstance(d["id"], str)
++               and isinstance(d["driver"], str) and _count(d["numvfs"])
++               for b, d in doc["devices"].items()) and \
++        all(SIZE_RE.fullmatch(size) and _count(n) for size, n in doc["hugepages"].items())
++
++
++def host_vars_ok(v):
++    return (isinstance(v, dict) and isinstance(v.get("bdf"), dict)
++            and all(isinstance(v.get(k, []), list)
++                    for k in ("unsafe_roles", "unsafe_ids", "unsafe_drivers"))
++            and isinstance(v.get("replay_roles"), dict))
++
++
++def compare(hdr, before, after, host_vars):
++    from aba import REPO, ToolError
++    if REPO not in sys.path:
++        sys.path.insert(0, REPO)
++    from service import snapshots
++    profile = hdr.get("profile") if isinstance(hdr, dict) else None
++    if not snapshots.profile_ok(profile):
++        raise ToolError("hdr.json has no valid profile: there is nothing to compare")
++    if not state_ok(before) or not state_ok(after):
++        raise ToolError("--before or --after is not a collect output")
++    if not host_vars_ok(host_vars):
++        raise ToolError("--host-vars: bdf, unsafe_* or replay_roles is missing or odd")
++    r = Report()
++    b, a, roles = before["devices"], after["devices"], host_vars["bdf"]
++    unsafe_roles, unsafe_ids, unsafe_drivers = (
++        set(builtin) | set(host_vars.get(key, [])) for builtin, key in (
++            (UNSAFE_ROLES, "unsafe_roles"), (UNSAFE_IDS, "unsafe_ids"),
++            (UNSAFE_DRIVERS, "unsafe_drivers")))
++    replayed = set(host_vars["replay_roles"].get(profile["usecase"]) or []) - unsafe_roles
++
++    for d in profile["devices"]:
++        role, bdf = d["role"], d["bdf"]
++        live = a.get(bdf)
++        if role in replayed:
++            r.replayed += 1
++            if roles.get(role) != bdf or live is None or \
++                    (live["id"], live["driver"]) != (d["id"], d["driver"]):
++                r.problems.append(f"driver:{role}")
++        else:
++            r.kept += 1
++            if live is None or live != b.get(bdf):
++                r.problems.append(f"changed:{role}")
++
++    names = {roles[x]: x for x in sorted(unsafe_roles) if isinstance(roles.get(x), str)}
++    for bdf in sorted(set(b) | set(a)):
++        seen = [x for x in (b.get(bdf), a.get(bdf)) if x is not None]
++        if bdf in names or any(x["id"] in unsafe_ids or x["driver"] in unsafe_drivers
++                               for x in seen):
++            r.unsafe += 1
++            if b.get(bdf) != a.get(bdf):
++                r.problems.append(f"unsafe:{names.get(bdf, 'by_id_or_driver')}")
++    if not r.unsafe:
++        r.problems.append("unsafe:none_found")
++
++    vfs = sum(1 for x in set(b) & set(a) if b[x]["numvfs"] != a[x]["numvfs"])
++    if vfs:
++        r.problems.append(f"numvfs:{vfs}")
++
++    for size in sorted(set(profile["hugepages"]) | set(after["hugepages"]), key=int):
++        r.hugepages += 1
++        if profile["hugepages"].get(size) != after["hugepages"].get(size):
++            r.problems.append(f"hugepages:{size}")
++    return r
++
++
++def load_json(path, what):
++    from aba import ToolError
++    try:
++        with open(path, "rb") as fh:
++            data = fh.read(MAX_JSON + 1)
++        if len(data) > MAX_JSON:
++            raise ValueError
++        return json.loads(data)
++    except (OSError, ValueError, RecursionError):
++        raise ToolError(f"{what}: can't be read as JSON") from None
++
++
++def run_compare(args):
++    import yaml
++    from aba import ToolError
++    try:
++        with open(args.host_vars, encoding="utf-8") as fh:
++            host_vars = yaml.safe_load(fh)
++    except (OSError, UnicodeDecodeError, yaml.YAMLError):
++        raise ToolError("--host-vars: can't be read as YAML") from None
++    r = compare(load_json(args.hdr, "--hdr"), load_json(args.before, "--before"),
++                load_json(args.after, "--after"), host_vars)
++    print(f"replayed={r.replayed} kept={r.kept} unsafe={r.unsafe} hugepage_sizes={r.hugepages} "
++          f"problems={len(r.problems)}")
++    if r.problems:
++        raise ToolError(" ".join(r.problems))
++    print("readback: PASS")
++
++
++def main(argv=None):
++    p = argparse.ArgumentParser(description="Board readback after a restore (see README.md).")
++    sub = p.add_subparsers(dest="action", required=True)
++    c = sub.add_parser("collect", help="on the board, read-only")
++    c.add_argument("--sysfs", default="/sys")
++    m = sub.add_parser("compare", help="on the controller")
++    for name in ("hdr", "before", "after", "host-vars"):
++        m.add_argument(f"--{name}", required=True)
++    args = p.parse_args(argv)
++    if args.action == "compare":
++        from aba import run_tool
++        return run_tool(lambda: run_compare(args))
++    try:
++        doc = collect(args.sysfs)
++    except Exception:                                  # noqa: BLE001 - a fixed line only
++        print("collect: failed")
++        return 1
++    print(json.dumps(doc, sort_keys=True))
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/scripts/acceptance/timing.py b/scripts/acceptance/timing.py
+new file mode 100644
+index 0000000..e1304c3
+--- /dev/null
++++ b/scripts/acceptance/timing.py
+@@ -0,0 +1,235 @@
++#!/usr/bin/env python3
++"""timing.py - does a full-size save fit the cleanup window? (B-114-tools; design v1.1 section
++10.2; errata E-8). Run by hand, in this order (scripts/acceptance/README.md):
++
++  capture   on the board as dao-test (never root): makes a synthetic tree of random data
++            (incompressible: the worst case) in /tmp/daolab-timing, then times
++            daolab-capture.py sealing it. Leaves the sealed file there for the fetch.
++  fetch     on the controller: times ansible.builtin.fetch with become, the way
++            snapshot_capture.yml fetches (through slurp, base64 in memory). An scp time would be
++            too good. The fetched copy is deleted.
++  finish    on the board as dao-test: times daolab-wipe.py's wipe and its check, then removes
++            /tmp/daolab-timing, also after a failure.
++  compare   anywhere: adds the four times (and --other-sec, the rest of a cleanup job) and
++            compares the sum with DAOLAB_CLEANUP_MIN and DAOLAB_JOB_TIMEOUT_SEC.
++
++The 512 MiB cap is on the raw tar stream, and each file adds a 512-byte header. So the default
++tree is 511 files of 1 MiB, the largest round tree that fits. The scripts under test are the
++repo's own (--scripts). They run as dao-test on the synthetic home only, so root-only costs
++(e.g. reading other users' files) are not in the times. Python 3.10 stdlib only. Prints numbers
++only (name=value lines); a failure is one fixed line.
++"""
++import argparse
++import json
++import math
++import os
++import stat
++import subprocess
++import sys
++import tempfile
++import time
++
++TMP = "/tmp"
++WORK_NAME = "daolab-timing"
++SEALED_NAME = "0" * 32 + ".age"
++SEALED = f"{TMP}/{WORK_NAME}/out/{SEALED_NAME}"
++FILES = 511
++FILE_MIB = 1
++CAP_BYTES = 512 << 20
++STEP_TIMEOUT = 3600
++
++
++class Failed(Exception):
++    """str() is fixed text."""
++
++
++def seconds(text):
++    value = float(text)
++    if not math.isfinite(value) or value < 0:
++        raise ValueError
++    return value
++
++
++def positive(text):
++    value = int(text)
++    if value < 1:
++        raise ValueError
++    return value
++
++
++def run_script(args, script, *options):
++    """(seconds, report) of one of the repo's DPU scripts."""
++    argv = [sys.executable, "-I", os.path.join(args.scripts, script), *options]
++    start = time.monotonic()
++    try:
++        p = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
++                           stderr=subprocess.DEVNULL, timeout=STEP_TIMEOUT)
++    except (OSError, subprocess.TimeoutExpired):
++        raise Failed(f"{script}: did not run or timed out") from None
++    took = time.monotonic() - start
++    try:
++        report = json.loads(p.stdout)
++        status = report["status"]
++    except (ValueError, KeyError, TypeError):
++        raise Failed(f"{script}: no report") from None
++    if p.returncode != 0 or status not in ("saved", "wiped", "clean"):
++        raise Failed(f"{script}: it did not succeed")
++    return took, report
++
++
++def work_dir(args):
++    return os.path.join(os.path.abspath(args.tmp), WORK_NAME)
++
++
++def check_ours(work):
++    try:
++        st = os.lstat(work)
++    except OSError:
++        raise Failed("the work dir is missing: run capture first") from None
++    if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.geteuid() \
++            or stat.S_IMODE(st.st_mode) != 0o700:
++        raise Failed("the work dir is not one this tool made: nothing was touched")
++
++
++def remove_tree(path):
++    """Remove the work dir (0700 and ours, see check_ours). Links are removed, not followed."""
++    with os.scandir(path) as it:
++        entries = list(it)
++    for e in entries:
++        if e.is_dir(follow_symlinks=False):
++            remove_tree(e.path)
++        else:
++            os.unlink(e.path)
++    os.rmdir(path)
++
++
++def common(args, home):
++    return ["--home", home, "--skel", os.path.abspath(args.skel), "--owner-uid",
++            str(os.geteuid())]
++
++
++def capture(args):
++    if os.geteuid() == 0:
++        raise Failed("run it as dao-test, not as root")
++    size = args.files * (FILE_MIB << 20)
++    vfs = os.statvfs(args.tmp)
++    if vfs.f_bavail * vfs.f_frsize < 3 * size:
++        raise Failed("less free space than three times the tree")
++    work = work_dir(args)
++    try:
++        os.mkdir(work, 0o700)
++    except OSError:
++        raise Failed("the work dir exists already: run finish first") from None
++    try:
++        home, out = os.path.join(work, "home"), os.path.join(work, "out")
++        os.mkdir(home, 0o700)
++        os.mkdir(out, 0o700)
++        for n in range(args.files):
++            with open(os.path.join(home, f"f{n:04d}"), "xb") as fh:
++                fh.write(os.urandom(FILE_MIB << 20))
++        os.sync()
++        took, report = run_script(
++            args, "daolab-capture.py", *common(args, home), "--recipient", args.recipient,
++            "--out", os.path.join(out, SEALED_NAME), "--cap-bytes", str(CAP_BYTES),
++            "--age", args.age)
++        raw, sealed = int(report["raw_bytes"]), int(report["age_bytes"])
++    except BaseException:
++        remove_tree(work)
++        raise
++    print(f"data_bytes={size}\nraw_bytes={raw}\nage_bytes={sealed}\ncapture_sec={took:.1f}")
++
++
++def fetch(args):
++    ansible = args.ansible or os.path.join(os.path.dirname(os.path.abspath(sys.executable)),
++                                           "ansible")
++    env = dict(os.environ)
++    if args.ansible_config:
++        env["ANSIBLE_CONFIG"] = os.path.abspath(args.ansible_config)
++    if args.become_password_file:
++        env["ANSIBLE_BECOME_PASSWORD_FILE"] = os.path.abspath(args.become_password_file)
++    with tempfile.TemporaryDirectory(prefix="daolab-timing-", dir=args.dest_dir) as d:
++        dest = os.path.join(d, "fetched.age")
++        argv = [ansible, "-i", args.inventory, args.dpu, "-b", "-m", "ansible.builtin.fetch",
++                "-a", f"src={SEALED} dest={dest} flat=true"]
++        start = time.monotonic()
++        try:
++            p = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
++                               stderr=subprocess.DEVNULL, timeout=STEP_TIMEOUT, env=env)
++        except (OSError, subprocess.TimeoutExpired):
++            raise Failed("fetch: did not run or timed out") from None
++        took = time.monotonic() - start
++        if p.returncode != 0 or not os.path.isfile(dest) or not os.path.getsize(dest):
++            raise Failed("fetch: it did not succeed")
++        print(f"bytes={os.path.getsize(dest)}\nfetch_sec={took:.1f}")
++
++
++def finish(args):
++    if os.geteuid() == 0:
++        raise Failed("run it as dao-test, not as root")
++    work = work_dir(args)
++    check_ours(work)
++    try:
++        home = os.path.join(work, "home")
++        wipe, _ = run_script(args, "daolab-wipe.py", "--mode", "wipe", *common(args, home))
++        verify, _ = run_script(args, "daolab-wipe.py", "--mode", "check", *common(args, home))
++    finally:
++        remove_tree(work)
++    print(f"wipe_sec={wipe:.1f}\nverify_sec={verify:.1f}")
++
++
++def compare(args):
++    total = (args.capture_sec + args.fetch_sec + args.wipe_sec + args.verify_sec
++             + args.other_sec)
++    window = args.cleanup_min * 60
++    fits = total < window and total < args.job_timeout_sec
++    print(f"total_sec={total:.1f}\ncleanup_window_sec={window}\n"
++          f"job_timeout_sec={args.job_timeout_sec}\n"
++          f"margin_sec={min(window, args.job_timeout_sec) - total:.1f}\nfits={int(fits)}")
++    return 0 if fits else 1
++
++
++def parser():
++    p = argparse.ArgumentParser(description="Time a full-size save (see README.md).")
++    sub = p.add_subparsers(dest="action", required=True)
++    board = argparse.ArgumentParser(add_help=False)
++    board.add_argument("--scripts", required=True, help="the dir with the daolab-*.py scripts")
++    board.add_argument("--tmp", default=TMP)
++    board.add_argument("--skel", default="/etc/skel")
++    c = sub.add_parser("capture", parents=[board], help="on the board, as dao-test")
++    c.add_argument("--recipient", required=True, help="any age1... recipient (public)")
++    c.add_argument("--age", default="/usr/local/bin/age")
++    c.add_argument("--files", type=positive, default=FILES, help="files of 1 MiB")
++    f = sub.add_parser("fetch", help="on the controller")
++    f.add_argument("--inventory", required=True)
++    f.add_argument("--dpu", default="dpu-01")
++    f.add_argument("--dest-dir", required=True, help="on the same disk as snapshot_root")
++    f.add_argument("--ansible", help="default: next to this python")
++    f.add_argument("--ansible-config", help="playbooks/ansible.cfg, as the runner uses")
++    f.add_argument("--become-password-file", help="a path; ansible itself reads the file")
++    sub.add_parser("finish", parents=[board], help="on the board, as dao-test")
++    m = sub.add_parser("compare", help="anywhere")
++    for name in ("capture", "fetch", "wipe", "verify"):
++        m.add_argument(f"--{name}-sec", type=seconds, required=True)
++    m.add_argument("--other-sec", type=seconds, default=0.0,
++                   help="the rest of a cleanup job, e.g. cleanup_sec from aba.py")
++    m.add_argument("--cleanup-min", type=positive, default=10)
++    m.add_argument("--job-timeout-sec", type=positive, default=1800)
++    return p
++
++
++def main(argv=None):
++    args = parser().parse_args(argv)
++    try:
++        return {"capture": capture, "fetch": fetch, "finish": finish,
++                "compare": compare}[args.action](args) or 0
++    except Failed as e:
++        print(f"FAIL: {e}")
++    except KeyboardInterrupt:
++        print("FAIL: interrupted")
++    except Exception as e:                             # noqa: BLE001 - numbers only
++        print(f"FAIL: unexpected {type(e).__name__}")
++    return 1
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/tests/test_acceptance_capacity.py b/tests/test_acceptance_capacity.py
+new file mode 100644
+index 0000000..5a15d9e
+--- /dev/null
++++ b/tests/test_acceptance_capacity.py
+@@ -0,0 +1,101 @@
++"""B-114-tools: the synthetic 30-user capacity test (errata E-15 §7), on the mock runner and a tmp
++snapshot_root. No large file is made: the mock's sealed files are tiny and the free space is
++patched.
++
++Tested: headroom and retention, as they are today. NOT tested: the per-user and global quotas,
++which are B-108a's and don't exist yet (the last test is skipped and says so).
++"""
++import os
++import types
++
++import pytest
++
++from service import models, snapshots
++from tests.test_engine_snapshot import Spy, audits, availability, res_state, tick
++from tests.test_snapshots import (World, fake_age, files_under, saved_row,  # noqa: F401
++                                  snap_settings)
++
++USERS = 30
++
++
++def save_once(db, root, n):
++    """One reservation of user n on its own cleanup: the real engine, the mock runner."""
++    w = World(db, root, owner=f"user{n:02d}")
++    models.create_job(db, w.rid, "cleanup")
++    tick(db, Spy(db, w.rid))
++    return w
++
++
++def saved(db, uid):
++    return [r["public_id"] for r in db.execute(
++        "SELECT public_id FROM snapshots WHERE user_id = ? AND state = 'saved' ORDER BY id",
++        (uid,))]
++
++
++def files_of(root, uid):
++    return sorted(os.path.basename(f) for f in files_under(os.path.join(root, f"u{uid}")))
++
++
++def expected_files(pids):
++    return sorted(f"{p}{ext}" for p in pids for ext in (".age", ".key.age", ".hdr.json"))
++
++
++def test_thirty_users_keep_their_three_newest_snapshots_and_no_one_else_s(db, snap_settings,
++                                                                          fake_age):
++    root = snap_settings.snapshot_root
++    every = {}
++    for _ in range(snapshots.KEEP + 1):
++        for n in range(USERS):
++            w = save_once(db, root, n)
++            assert res_state(w) == "released"
++            every.setdefault(w.uid, []).append(
++                db.execute("SELECT public_id FROM snapshots WHERE reservation_id = ?",
++                           (w.rid,)).fetchone()[0])
++    assert len(every) == USERS
++    for uid, pids in every.items():
++        assert len(set(pids)) == snapshots.KEEP + 1
++        assert saved(db, uid) == pids[1:]                          # only the oldest is gone
++        assert files_of(root, uid) == expected_files(pids[1:])
++    rows = db.execute("SELECT COUNT(*) FROM snapshots").fetchone()[0]
++    assert rows == USERS * snapshots.KEEP == 90
++
++
++def test_a_held_snapshot_is_kept_and_not_counted(db, snap_settings, fake_age):
++    root = snap_settings.snapshot_root
++    worlds = [World(db, root, owner=f"user{n:02d}") for n in range(USERS)]
++    held = [saved_row(w, "2026-01-01T00:00:00Z", held=True) for w in worlds]
++    assert len(held) == USERS
++    for w in worlds:                                # so these reservations have no cleanup job
++        db.execute("UPDATE reservations SET state = 'released' WHERE id = ?", (w.rid,))
++    for _ in range(snapshots.KEEP + 1):
++        for n in range(USERS):
++            save_once(db, root, n)
++    for w in worlds:
++        assert len(saved(db, w.uid)) == snapshots.KEEP + 1         # 3 + the held one (Q-16)
++
++
++def test_low_space_refuses_the_capture_and_touches_no_saved_snapshot(db, snap_settings, fake_age,
++                                                                     monkeypatch):
++    root = snap_settings.snapshot_root
++    for n in range(USERS):
++        save_once(db, root, n)
++    before = files_under(root)
++    assert len(before) == USERS * 3
++    need = 2 * snap_settings.snapshot_cap_bytes + snapshots.HEADROOM_MARGIN
++    free = types.SimpleNamespace(free=need - 1)
++    monkeypatch.setattr(snapshots.shutil, "disk_usage", lambda path: free)
++    w = World(db, root, owner="user00")
++    jid = models.create_job(db, w.rid, "cleanup")
++    s = Spy(db, w.rid)
++    tick(db, s)
++    assert "capture" not in s.order and "wipe" not in s.order       # the home is kept
++    assert (res_state(w), availability(w)) == ("quarantined", "quarantined")
++    assert "home:lab" in models.job_by_id(db, jid)["error"]
++    assert audits(db, "snapshot_capture")[-1]["reason"] == "storage_low"
++    assert files_under(root) == before
++    free.free = need                                                # exactly enough is enough
++    assert snapshots.headroom_ok(root, snap_settings.snapshot_cap_bytes)
++
++
++def test_quotas():
++    pytest.skip("needs B-108a: the per-user and global snapshot quotas are not implemented yet")
+diff --git a/tests/test_acceptance_tools.py b/tests/test_acceptance_tools.py
+new file mode 100644
+index 0000000..6d5744f
+--- /dev/null
++++ b/tests/test_acceptance_tools.py
+@@ -0,0 +1,1149 @@
++"""B-114-tools: the Phase 9 acceptance tooling (scripts/acceptance/), its pure parts, with fakes.
++
++Nothing here reaches a board or a real API: HTTP goes to a fake opener (or the real app in
++process), ssh is a fake, and the plants only ever run on a fake board under tmp_path. Fake
++tokens and the fake S are built at runtime from parts.
++"""
++import ast
++import base64
++import importlib
++import io
++import json
++import os
++import re
++import stat
++import subprocess
++import sys
++import types
++import urllib.error
++
++import pytest
++
++from service import agecli
++
++ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
++ACC = os.path.join(ROOT, "scripts", "acceptance")
++SIGNOFF = os.path.join(ROOT, "docs", "acceptance", "p9-signoff.md")
++TOKEN_A, TOKEN_B, TOKEN_ADMIN = ("tok" + c * 40 for c in "ABC")
++CANARY = "AGE-SECRET-" + "KEY-1" + "Q" * 58
++PID = "ab" * 16
++RUN_ID = "0123456789abcdef"
++CLASSES = ("identity", "sudo", "ssh", "sched", "boot", "bin", "kmod", "mount", "proc", "tmp",
++           "daolab")
++MOCK_ONLY = ("boot", "kmod")                                            # Q-PLANTS
++GROUPS = ("challenge", "ticket", "save", "restore", "tripwire", "lifecycle", "dashboard",
++          "platform")
++
++# The test files that existed at the Phase 8 gate base (40ebd6d). CLOSED: every other test file
++# must be in a group of scripts/acceptance/mock_suite.sh.
++BEFORE_PHASE_8 = frozenset(f"tests/test_{n}.py" for n in (
++    "access ansible_runner api api_health api_internal app_exporter backup catalog cleanup_flow "
++    "cli_users concurrency config daolab_keys daolab_seed dashboard_e2e deploy_access e2e_tb01 "
++    "engine engine_health fixtures force_clean health ipam jobs migrations mock_api orphans otel "
++    "playbooks recovery reservation_states runner scheduler showcase_api vms xo_client").split())
++
++
++def load(name):
++    """scripts/acceptance/<name>.py, imported the way running it as a script would."""
++    path = os.path.join(ACC, f"{name}.py")
++    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
++    sys.path.insert(0, ACC)
++    try:
++        return importlib.import_module(name)
++    finally:
++        sys.path.remove(ACC)
++
++
++def private(path, text, mode=0o600):
++    path.write_text(text)
++    os.chmod(path, mode)
++    return str(path)
++
++
++# ---- mock_suite.sh ------------------------------------------------------------------------------
++
++def suite(*args, env=None):
++    path = os.path.join(ACC, "mock_suite.sh")
++    assert os.path.isfile(path), "scripts/acceptance/mock_suite.sh does not exist"
++    return subprocess.run(["bash", path, *args], capture_output=True, text=True, timeout=60,
++                          env=env)
++
++
++def listed():
++    r = suite("--list")
++    assert r.returncode == 0, r.stderr
++    return [line.split(" ") for line in r.stdout.splitlines()]
++
++
++def all_test_files():
++    out = set()
++    for d in ("tests", "tests/dpu"):
++        out |= {f"{d}/{n}" for n in os.listdir(os.path.join(ROOT, d))
++                if n.startswith("test_") and n.endswith(".py")}
++    return out
++
++
++def uncovered(files, in_groups):
++    return sorted(set(files) - BEFORE_PHASE_8 - set(in_groups))
++
++
++def test_the_groups_are_the_ten_one_groups_and_every_listed_file_exists():
++    rows = listed()
++    assert list(dict.fromkeys(g for g, _ in rows)) == list(GROUPS)
++    files = [f for _, f in rows]
++    assert len(files) == len(set(files)), "a file is in two groups"
++    assert [f for f in files if not os.path.isfile(os.path.join(ROOT, f))] == []
++
++
++def test_every_phase_8_test_file_is_in_a_group():
++    missing = uncovered(all_test_files(), [f for _, f in listed()])
++    assert missing == [], f"add these to a group in scripts/acceptance/mock_suite.sh: {missing}"
++
++
++def test_a_new_test_file_in_no_group_is_reported():
++    files = all_test_files() | {"tests/test_new_p8.py", "tests/dpu/test_new_p8.py"}
++    assert uncovered(files, [f for _, f in listed()]) == \
++        ["tests/dpu/test_new_p8.py", "tests/test_new_p8.py"]
++
++
++def stub_venv(path, summary, rc=0):
++    """A venv whose python records its argv, PATH and pin, then prints a pytest summary line."""
++    bin_dir = path / "bin"
++    bin_dir.mkdir(parents=True)
++    (bin_dir / "python").write_text(
++        "#!/bin/sh\n"
++        'if [ "$1" = "--version" ]; then echo "Python 3.12.0"; exit 0; fi\n'
++        f'echo "$DAOLAB_TEST_ANSIBLE_PLAYBOOK|${{PATH%%:*}}|$*" >> "{path}/calls"\n'
++        f'echo "{summary}"\nexit {rc}\n')
++    (bin_dir / "ansible-playbook").write_text("#!/bin/sh\necho 'ansible-playbook [core 2.0.0]'\n")
++    for n in ("python", "ansible-playbook"):
++        os.chmod(bin_dir / n, 0o755)
++    return str(path)
++
++
++def test_the_table_has_both_venvs_and_each_run_pins_its_own_ansible(tmp_path):
++    one = stub_venv(tmp_path / "one", "3 passed, 1 skipped in 0.10s")
++    two = stub_venv(tmp_path / "two", "5 passed in 61.00s (0:01:01)")
++    r = suite("--venv", one, "--venv", two, "--logs", str(tmp_path / "logs"))
++    assert r.returncode == 0, r.stdout + r.stderr
++    rows = [line.split() for line in r.stdout.splitlines() if line.split()[:1]
++            and line.split()[0] in GROUPS]
++    assert [x[0] for x in rows] == [g for g in GROUPS for _ in (one, two)]
++    assert all(x[2:] == (["3", "0", "1", "ok"] if x[1] == one else ["5", "0", "0", "ok"])
++               for x in rows)
++    for venv in (one, two):
++        with open(os.path.join(venv, "calls")) as fh:
++            calls = fh.read().splitlines()
++        assert len(calls) == len(GROUPS)
++        for c in calls:
++            pin, first, argv = c.split("|", 2)
++            assert pin == f"{venv}/bin/ansible-playbook" and first == f"{venv}/bin"
++            assert argv.startswith("-m pytest ")
++    assert "quotas: not tested" in r.stdout and "B-108a" in r.stdout
++
++
++@pytest.mark.parametrize("summary,rc,row", [
++    ("1 failed, 2 passed, 1 error in 0.10s", 1, ["2", "2", "0", "FAIL"]),
++    ("no tests ran in 0.01s", 5, ["0", "0", "0", "FAIL"]),
++    ("3 passed in 0.10s", 1, ["3", "0", "0", "FAIL"]),                # the exit status counts
++    ("crashed", 0, ["0", "0", "0", "FAIL"])])                        # so does a missing summary
++def test_a_bad_group_run_fails_the_suite(tmp_path, summary, rc, row):
++    venv = stub_venv(tmp_path / "v", summary, rc)
++    r = suite("--venv", venv, "--logs", str(tmp_path / "logs"))
++    assert r.returncode == 1
++    rows = [x.split() for x in r.stdout.splitlines() if x.startswith("challenge")]
++    assert [x[2:] for x in rows] == [row]
++
++
++# ---- files that hold a secret ---------------------------------------------------------------------
++
++@pytest.mark.parametrize("mode", [0o644, 0o640, 0o660, 0o400, 0o700, 0o604])
++def test_a_token_file_must_be_exactly_0600(tmp_path, mode):
++    aba = load("aba")
++    path = private(tmp_path / "t", TOKEN_A + "\n", mode)
++    with pytest.raises(aba.ToolError) as e:
++        aba.read_token(path)
++    assert "0600" in str(e.value) and TOKEN_A not in str(e.value)
++
++
++def test_a_0600_token_file_is_read_and_a_link_or_dir_is_refused(tmp_path):
++    aba = load("aba")
++    path = private(tmp_path / "t", TOKEN_A + "\n")
++    assert aba.read_token(path) == TOKEN_A
++    os.symlink(path, tmp_path / "link")
++    os.mkdir(tmp_path / "d", 0o600)
++    for bad in ("link", "d", "absent"):
++        with pytest.raises(aba.ToolError):
++            aba.read_token(str(tmp_path / bad))
++
++
++@pytest.mark.parametrize("text", ["", "short", TOKEN_A + "\nX: y", TOKEN_A + " x", "é" * 40])
++def test_a_token_of_an_odd_shape_is_refused_without_an_echo(tmp_path, text):
++    aba = load("aba")
++    path = private(tmp_path / "t", text)
++    with pytest.raises(aba.ToolError) as e:
++        aba.read_token(path)
++    assert str(e.value) == "token file: not one token" and e.value.__suppress_context__
++
++
++# ---- the API client ---------------------------------------------------------------------------------
++
++class Reply(io.BytesIO):
++    def __init__(self, status, body):
++        super().__init__(body if isinstance(body, bytes) else json.dumps(body).encode())
++        self.status = status
++
++
++class Opener:
++    def __init__(self, status, body):
++        self.status, self.body, self.seen = status, body, []
++
++    def open(self, req, timeout=None):
++        self.seen.append(req)
++        if self.status >= 300:
++            body = self.body if isinstance(self.body, bytes) else json.dumps(self.body).encode()
++            raise urllib.error.HTTPError(req.full_url, self.status, "x", {}, io.BytesIO(body))
++        return Reply(self.status, self.body)
++
++
++@pytest.mark.parametrize("task", ["B-108a", "B-108b"])
++def test_a_missing_route_says_which_task_it_needs(task):
++    aba = load("aba")
++    client = aba.Api("http://127.0.0.1:1", TOKEN_A, Opener(404, {"detail": "Not Found"}))
++    with pytest.raises(aba.ToolError) as e:
++        client.call("GET", "/snapshots", needs=task)
++    assert str(e.value) == f"needs {task}: the API has no GET /snapshots"
++
++
++def test_the_api_s_own_404_is_not_a_missing_route():
++    aba = load("aba")
++    body = {"error": {"code": "not_found", "message": TOKEN_A, "detail": {}}}
++    client = aba.Api("http://127.0.0.1:1", TOKEN_A, Opener(404, body))
++    with pytest.raises(aba.ToolError) as e:
++        client.call("GET", "/snapshots", needs="B-108a")
++    assert str(e.value) == "GET /snapshots: HTTP 404 (not_found)"
++
++
++def test_both_kinds_of_404_from_the_real_app(api_env):
++    """The real API's answers, so the rule above can't drift from FastAPI's."""
++    aba = load("aba")
++    missing = api_env.client.get("/no-such-route-b114")
++    assert missing.status_code == 404 and aba.route_missing(404, missing.content)
++    own = api_env.client.get("/reservations/999999",
++                             headers={"Authorization": f"Bearer {api_env.user_token}"})
++    assert own.status_code == 404 and not aba.route_missing(404, own.content)
++    assert aba.error_code(own.content) == "not_found"
++
++
++@pytest.mark.parametrize("body", [CANARY.encode(), {"error": {"code": CANARY}}, {"error": 3},
++                                  b"\xff\xfe", [CANARY]])
++def test_an_error_body_is_never_shown(body):
++    aba = load("aba")
++    client = aba.Api("http://127.0.0.1:1", TOKEN_A, Opener(500, body))
++    with pytest.raises(aba.ToolError) as e:
++        client.call("POST", "/x", {"s_b64": "y"})
++    assert str(e.value) == "POST /x: HTTP 500" and e.value.__suppress_context__
++
++
++@pytest.mark.parametrize("url,ok", [
++    ("http://127.0.0.1:8080", True), ("http://localhost:8080/", True), ("http://[::1]:80", True),
++    ("https://lab.example", True), ("http://10.0.0.5:8080", False), ("ftp://localhost", False),
++    ("http://localhost@10.0.0.5", False), ("localhost:8080", False), ("http://127.0.0.1/x?y", False)])
++def test_plain_http_only_on_loopback(url, ok):
++    aba = load("aba")
++    if ok:
++        assert aba.Api(url, TOKEN_A, Opener(200, {})).call("GET", "/whoami") == {}
++        return
++    with pytest.raises(aba.ToolError):
++        aba.Api(url, TOKEN_A, Opener(200, {}))
++
++
++def test_the_default_opener_follows_no_redirect_and_uses_no_proxy(monkeypatch):
++    aba = load("aba")
++    monkeypatch.setenv("http_proxy", "http://127.0.0.1:9")
++    opener = aba.default_opener()
++    assert not [h for h in opener.handlers
++                if type(h).__name__ == "ProxyHandler" and getattr(h, "proxies", {})]
++    [redirect] = [h for h in opener.handlers if isinstance(h, aba.NoRedirect)]
++    assert redirect.redirect_request(None, None, 302, "", {}, "http://x") is None
++
++
++# ---- the board gate ---------------------------------------------------------------------------------
++
++def no_io(monkeypatch):
++    def stop(*a, **k):
++        raise AssertionError("it must refuse before doing anything")
++    monkeypatch.setattr(subprocess, "run", stop)
++    monkeypatch.setattr(subprocess, "Popen", stop)
++    monkeypatch.setattr(os, "open", stop)
++
++
++def aba_args(tmp_path):
++    d = str(tmp_path)
++    return ["--api", "http://127.0.0.1:1", "--usecase", "vpp", "--setup", "tb-01",
++            "--a-token-file", d + "/a", "--b-token-file", d + "/b", "--a-ssh-key", d + "/ka",
++            "--b-ssh-key", d + "/kb", "--a-identity-file", d + "/ia", "--known-hosts", d + "/kh"]
++
++
++def test_aba_refuses_without_the_booked_flag(tmp_path, monkeypatch, capsys):
++    aba = load("aba")
++    no_io(monkeypatch)
++    assert aba.main(aba_args(tmp_path)) == 2
++    assert "--board-booked-for-testing" in capsys.readouterr().out
++
++
++@pytest.mark.parametrize("action", ["run", "hold", "recover"])
++def test_the_plant_matrix_refuses_without_the_booked_flag(tmp_path, monkeypatch, capsys, action):
++    pm = load("plant_matrix")
++    no_io(monkeypatch)
++    assert pm.main([action, "--log", str(tmp_path / "log")]) == 2
++    assert "--board-booked-for-testing" in capsys.readouterr().out
++    assert not (tmp_path / "log").exists()
++
++
++# ---- what runs on the board as lab ------------------------------------------------------------------
++
++def home_script():
++    ns = {"__name__": "home_script"}
++    exec(compile(load("aba").HOME_SCRIPT, "home_script", "exec"), ns)
++    return types.SimpleNamespace(**ns)
++
++
++def ask(home, skel, mode, run_id=RUN_ID):
++    p = subprocess.run([sys.executable, "-I", "-B", "-", mode, run_id, str(home), str(skel)],
++                       input=load("aba").HOME_SCRIPT.encode(), capture_output=True, timeout=60)
++    assert p.stderr == b""
++    return json.loads(p.stdout)
++
++
++@pytest.fixture
++def homes(tmp_path):
++    for name in ("skel", "home"):
++        (tmp_path / name).mkdir()
++        (tmp_path / name / ".bashrc").write_text("# rc\n")
++    return tmp_path / "home", tmp_path / "skel"
++
++
++def test_the_manifest_hash_does_not_depend_on_the_order():
++    hs = home_script()
++    recs = [("a", "file", 1, "0644", "00"), ("b", "dir", 0, "0755", ""), ("c", "link", 0, "", "x")]
++    assert hs.manifest_hash(recs) == hs.manifest_hash(recs[::-1])
++    assert re.fullmatch(r"[0-9a-f]{64}", hs.manifest_hash(recs))
++
++
++@pytest.mark.parametrize("field,value", [(0, "z"), (1, "dir"), (2, 2), (3, "0600"), (4, "11")])
++def test_the_manifest_hash_sees_every_field(field, value):
++    hs = home_script()
++    rec = ["a", "file", 1, "0644", "00"]
++    changed = list(rec)
++    changed[field] = value
++    assert hs.manifest_hash([tuple(rec)]) != hs.manifest_hash([tuple(changed)])
++
++
++def test_the_manifest_of_a_real_tree_sees_modes_content_and_links(homes):
++    home, skel = homes
++    n = ask(home, skel, "write")["files"]
++    first = ask(home, skel, "manifest")
++    assert n > 5 and first == ask(home, skel, "manifest") and first["entries"] == n + 1
++    f = home / f"aba-{RUN_ID}" / "private.bin"
++    assert stat.S_IMODE(f.stat().st_mode) == 0o600
++    os.chmod(f, 0o640)
++    assert ask(home, skel, "manifest")["hash"] != first["hash"]
++    os.chmod(f, 0o600)
++    assert ask(home, skel, "manifest") == first
++    f.write_bytes(b"\0" + f.read_bytes()[1:])
++    assert ask(home, skel, "manifest")["hash"] != first["hash"]
++
++
++def test_write_makes_the_same_tree_for_the_same_run_id(homes, tmp_path):
++    home, skel = homes
++    other = tmp_path / "home2"
++    other.mkdir()
++    (other / ".bashrc").write_text("# rc\n")
++    ask(home, skel, "write")
++    ask(other, skel, "write")
++    assert ask(home, skel, "manifest") == ask(other, skel, "manifest")
++
++
++def test_check_counts_what_is_not_skel_and_never_names_it(homes):
++    home, skel = homes
++    assert ask(home, skel, "check") == {"differ": 0, "login_files": 0, "tree": 0}
++    (home / ".cache").mkdir()
++    (home / ".cache" / "motd.legal-displayed").write_text("")
++    assert ask(home, skel, "check") == {"differ": 0, "login_files": 1, "tree": 0}
++    (home / ".cache" / "other").write_text("")
++    assert ask(home, skel, "check") == {"differ": 1, "login_files": 0, "tree": 0}
++    (home / ".bashrc").write_text("# changed\n")
++    assert ask(home, skel, "check")["differ"] == 2
++    (home / ".bashrc").unlink()
++    assert ask(home, skel, "check")["differ"] == 2
++
++
++def test_write_refuses_a_home_that_is_not_skel(homes):
++    home, skel = homes
++    (home / "legacy").write_text("a user's file")
++    assert ask(home, skel, "write") == {"error": "home_not_skel"}
++    assert sorted(p.name for p in home.iterdir()) == [".bashrc", "legacy"]
++
++
++def test_ssh_is_strict_uses_only_the_given_key_and_sends_fixed_words(tmp_path):
++    aba = load("aba")
++    key, hosts = private(tmp_path / "k", "x"), private(tmp_path / "kh", "x")
++    seen = {}
++
++    def run(argv, **kw):
++        seen.update(argv=argv, **kw)
++        return types.SimpleNamespace(returncode=0, stdout=b'{"hash": "%s", "entries": 2}\n'
++                                     % (b"0" * 64))
++
++    access = {"login": "lab", "host": "10.0.0.9", "auth": "ssh-key", "live": True}
++    shell = aba.HomeShell(access, key, hosts, run=run)
++    assert shell.ask("manifest", RUN_ID) == {"hash": "0" * 64, "entries": 2}
++    argv = seen["argv"]
++    assert argv[:3] == ["ssh", "-F", "/dev/null"]
++    for opt in ("BatchMode=yes", "StrictHostKeyChecking=yes", "IdentitiesOnly=yes",
++                f"UserKnownHostsFile={hosts}"):
++        assert argv[argv.index(opt) - 1] == "-o"
++    assert argv[-9:] == ["10.0.0.9", "/usr/bin/python3", "-I", "-B", "-", "manifest", RUN_ID,
++                         "/home/lab", "/etc/skel"]
++    assert seen["input"] == aba.HOME_SCRIPT.encode()
++    assert set(seen["env"]) <= {"PATH", "HOME", "LC_ALL"}
++
++
++@pytest.mark.parametrize("change", [{"login": "root"}, {"host": "-oProxyCommand=x"},
++                                    {"host": "a b"}, {"auth": "password"}, {"live": False}])
++def test_odd_access_details_are_refused(tmp_path, change):
++    aba = load("aba")
++    access = {"login": "lab", "host": "10.0.0.9", "auth": "ssh-key", "live": True, **change}
++    with pytest.raises(aba.ToolError):
++        aba.HomeShell(access, private(tmp_path / "k", "x"), private(tmp_path / "kh", "x"))
++
++
++@pytest.mark.parametrize("out", [b"", b"secret text\n", b'{"hash": "zz", "entries": 1}\n',
++                                 b'{"hash": "%s"}\n' % (b"0" * 64), b'{"error": "SECRET"}\n'])
++def test_an_odd_answer_from_the_board_is_never_shown(tmp_path, out):
++    aba = load("aba")
++    access = {"login": "lab", "host": "h", "auth": "ssh-key", "live": True}
++    shell = aba.HomeShell(access, private(tmp_path / "k", "x"), private(tmp_path / "kh", "x"),
++                          run=lambda *a, **k: types.SimpleNamespace(returncode=0, stdout=out))
++    with pytest.raises(aba.ToolError) as e:
++        shell.ask("manifest", RUN_ID)
++    assert str(e.value) == "manifest on the board: bad answer"
++
++
++# ---- the A -> B -> A flow ---------------------------------------------------------------------------
++
++class Lab:
++    """A fake API and board for one A->B->A run. `log` is every call, in order."""
++
++    def __init__(self, aba):
++        self.aba, self.log, self.res, self.saved = aba, [], {}, []
++        self.hashes = ["1" * 64, "1" * 64]
++        self.checks = [{"differ": 0, "login_files": 0, "tree": 0},
++                       {"differ": 0, "login_files": 1, "tree": 0}]
++        self.b_key_status, self.job_state, self.missing, self.posted = 403, "succeeded", (), None
++
++    def client(self, who):
++        lab = self
++
++        class Client:
++            def call(self, method, path, body=None, needs=None, raw=False):
++                return lab.answer(who, method, path, body, needs, raw)
++        return Client()
++
++    def answer(self, who, method, path, body, needs, raw):
++        self.log.append((who, method, path))
++        if path in self.missing:
++            raise self.aba.ToolError(f"needs {needs}: the API has no {method} {path}")
++        if path == "/whoami":
++            return {"id": {"A": 1, "B": 2, "admin": 9}[who], "role": "admin" if who == "admin"
++                    else "user"}
++        if path == "/reservations/0/restore":
++            raise self.aba.ApiError("x", 422, "validation_error")
++        if path == "/snapshots":
++            return [{"public_id": p, "state": "saved", "setup": "tb-01"} for p in self.saved] \
++                if who == "A" else []
++        if path == "/reservations":
++            rid = len(self.res) + 1
++            self.res[rid] = "active"
++            assert body["usecase"] == "vpp" and body["ssh_pubkey"].startswith("ssh-ed25519 ")
++            return {"id": rid, "setup": "tb-01", "state": "queued"}
++        m = re.fullmatch(r"/reservations/(\d+)(/cleanup|/restore)?", path)
++        if m:
++            rid = int(m.group(1))
++            if m.group(2) == "/cleanup":
++                self.res[rid] = "released"
++                if who == "A" and not self.saved:
++                    self.saved.append(PID)
++                return {"job": {"id": 70 + rid}}
++            if m.group(2) == "/restore":
++                self.posted = body
++                return {"job_id": 5}
++            return {"id": rid, "state": self.res[rid], "setup": "tb-01",
++                    "access": {"login": "lab", "host": "h", "auth": "ssh-key", "live": True}}
++        if path.endswith("/key.age"):
++            if who == "B":
++                raise self.aba.ApiError("x", self.b_key_status, "forbidden")
++            return b"sealed"
++        if path.startswith("/jobs/"):
++            return {"id": int(path[6:]), "state": self.job_state, "error": CANARY,
++                    "started_at": "2026-12-01T00:00:00Z", "finished_at": "2026-12-01T00:01:30Z"}
++        assert path == "/admin/setups/tb-01/snapshots"
++        self.log.append(("flag", body["enabled"]))
++        return {}
++
++    def shell(self, access, key):
++        who = "A" if key.endswith("ka") else "B"
++        lab = self
++
++        class Shell:
++            def ask(self, mode, run_id):
++                lab.log.append((who, "ssh", mode))
++                return {"check": lambda: lab.checks.pop(0), "write": lambda: {"files": 8},
++                        "manifest": lambda: {"hash": lab.hashes.pop(0), "entries": 9}}[mode]()
++        return Shell()
++
++
++@pytest.fixture
++def lab(tmp_path, monkeypatch, capsys):
++    aba = load("aba")
++    lab = Lab(aba)
++    for n, tok in (("a", TOKEN_A), ("b", TOKEN_B), ("adm", TOKEN_ADMIN)):
++        private(tmp_path / n, tok + "\n")
++    for n in ("ka", "kb", "ia"):
++        private(tmp_path / n, "fake\n")
++        private(tmp_path / f"{n}.pub", "ssh-ed25519 AAAA x\n", 0o644)
++    private(tmp_path / "kh", "h ssh-ed25519 AAAA\n")
++    who = {TOKEN_A: "A", TOKEN_B: "B", TOKEN_ADMIN: "admin"}
++    monkeypatch.setattr(aba, "Api", lambda url, token: lab.client(who[token]))
++    monkeypatch.setattr(aba, "HomeShell", lambda access, key, hosts: lab.shell(access, key))
++    monkeypatch.setattr(aba, "unwrap", lambda path, sealed: CANARY.encode() + b"\n")
++    monkeypatch.setattr(aba.time, "sleep", lambda s: None)
++    lab.args = aba_args(tmp_path) + ["--board-booked-for-testing"]
++    lab.admin = ["--admin-token-file", str(tmp_path / "adm")]
++    return lab
++
++
++def test_a_to_b_to_a_passes_and_restores_before_any_login(lab, capsys, caplog):
++    assert lab.aba.main(lab.args) == 0
++    out = capsys.readouterr().out
++    assert f"snapshot saved: {PID}" in out and "B differ=0 login_files=1 tree=0" in out
++    assert "cleanup_sec=90" in out and "restore succeeded" in out
++    assert "manifest before and after: " + "1" * 64 + " = " + "1" * 64 in out
++    assert out.rstrip().endswith("A->B->A: PASS")
++    steps = [x for x in lab.log if x[1] == "ssh" or x[2:] == ("/reservations/3/restore",)]
++    assert steps == [("A", "ssh", "check"), ("A", "ssh", "write"), ("A", "ssh", "manifest"),
++                     ("B", "ssh", "check"), ("A", "POST", "/reservations/3/restore"),
++                     ("A", "ssh", "manifest")]
++    assert set(lab.res.values()) == {"released"}                        # every slot was ended
++    # S and the tokens: only in the restore body
++    assert base64.b64decode(lab.posted["s_b64"]) == CANARY.encode()
++    assert lab.posted["public_id"] == PID
++    for secret in (CANARY, TOKEN_A, TOKEN_B, lab.posted["s_b64"]):
++        assert secret not in out and secret not in caplog.text
++        assert secret not in repr(lab.log)
++
++
++@pytest.mark.parametrize("what", ["hash", "b_differ", "b_tree", "b_key", "legacy", "restore"])
++def test_each_failure_stops_the_run_and_ends_the_slots(lab, capsys, what):
++    if what == "hash":
++        lab.hashes[1] = "2" * 64
++    elif what == "b_differ":
++        lab.checks[1] = {"differ": 1, "login_files": 0, "tree": 0}
++    elif what == "b_tree":
++        lab.checks[1] = {"differ": 0, "login_files": 0, "tree": 1}
++    elif what == "b_key":
++        lab.b_key_status = 500                          # only a 403 or the API's 404 is isolation
++    elif what == "legacy":
++        lab.checks[0] = {"differ": 2, "login_files": 0, "tree": 0}
++    else:
++        lab.job_state = "failed"
++    assert lab.aba.main(lab.args) == 1
++    out = capsys.readouterr().out
++    assert "FAIL" in out and "PASS" not in out and CANARY not in out
++    assert set(lab.res.values()) <= {"released"}
++    if what == "legacy":                                # E-13: nothing was written
++        assert ("A", "ssh", "write") not in lab.log
++
++
++@pytest.mark.parametrize("path,task", [("/snapshots", "B-108a"),
++                                       ("/reservations/0/restore", "B-108b")])
++def test_missing_routes_are_found_before_anything_is_booked(lab, capsys, path, task):
++    lab.missing = (path,)
++    assert lab.aba.main(lab.args + lab.admin) == 1
++    assert f"needs {task}" in capsys.readouterr().out
++    assert ("A", "POST", "/reservations") not in lab.log
++    assert not [x for x in lab.log if x[0] == "flag"]
++
++
++@pytest.mark.parametrize("ok", [True, False])
++def test_the_flag_is_on_for_the_run_and_off_after_it_even_on_a_failure(lab, ok):
++    if not ok:
++        lab.hashes[1] = "2" * 64
++    assert lab.aba.main(lab.args + lab.admin) == (0 if ok else 1)
++    assert [x for x in lab.log if x[0] == "flag"] == [("flag", True), ("flag", False)]
++    assert lab.log[-1] == ("flag", False)
++
++
++def test_the_two_users_must_differ(lab, capsys):
++    i = lab.args.index("--b-token-file")
++    lab.args[i + 1] = lab.args[lab.args.index("--a-token-file") + 1]
++    assert lab.aba.main(lab.args) == 1
++    assert "two different users" in capsys.readouterr().out
++    assert ("A", "POST", "/reservations") not in lab.log
++
++
++def test_an_unexpected_error_shows_only_its_type(lab, monkeypatch, capsys):
++    def boom(path, sealed):
++        raise ValueError(CANARY)
++    monkeypatch.setattr(lab.aba, "unwrap", boom)
++    assert lab.aba.main(lab.args) == 1
++    captured = capsys.readouterr()
++    assert "unexpected ValueError" in captured.out
++    assert CANARY not in captured.out + captured.err
++
++
++@pytest.mark.requires_age
++def test_unwrap_keeps_s_out_of_argv_env_and_files(tmp_path, monkeypatch, caplog):
++    aba = load("aba")
++    identity, recipient = agecli.keygen()
++    s, _ = agecli.keygen()
++    sealed = agecli.encrypt_to(recipient, s)
++    path = private(tmp_path / "id", identity.decode())
++    work = tmp_path / "work"
++    work.mkdir()
++    monkeypatch.setattr(aba.tempfile, "tempdir", str(work))
++    seen, real = [], subprocess.run
++
++    def run(argv, **kw):
++        files = b"".join(p.read_bytes() for p in work.rglob("*") if p.is_file())
++        seen.append((list(argv), dict(kw.get("env") or os.environ), files))
++        return real(argv, **kw)
++
++    monkeypatch.setattr(subprocess, "run", run)
++    assert aba.unwrap(path, sealed) == s
++    assert len(seen) >= 1 and list(work.iterdir()) == []
++    for secret in (s.strip(), identity.strip()):
++        for argv, env, files in seen:
++            assert secret.decode() not in repr(argv) + repr(env) and secret not in files
++        assert secret.decode() not in caplog.text
++
++
++# ---- the plant matrix --------------------------------------------------------------------------------
++
++class FakeBoard:
++    """Records every action; `there` is what is planted now."""
++
++    def __init__(self, log_path=None):
++        self.log_path, self.calls, self.there, self.fail = log_path, [], [], {}
++        self.extra = []
++
++    def agent(self, action, cls, name):
++        if action == "plant" and self.log_path:
++            with open(self.log_path) as fh:             # the line is on disk before the plant
++                last = json.loads(fh.read().splitlines()[-1])
++            assert (last["event"], last["class"], last["name"]) == ("plant", cls, name)
++        self.calls.append((action, cls, name))
++        left = self.fail.get((action, cls), 0)
++        if left:
++            self.fail[(action, cls)] = left - 1
++            if action == "plant":
++                self.there.append((cls, name))          # the answer was lost, not the plant
++            raise load("aba").ToolError("board: lost")
++        if action == "plant":
++            self.there.append((cls, name))
++            return "planted"
++        if (cls, name) in self.there:
++            self.there.remove((cls, name))
++            return "removed"
++        return "absent"
++
++    def check(self):
++        self.calls.append(("check",))
++        found = [c for c, _ in self.there]
++        return [f"tripwire:{c}:{found.count(c)}" for c in CLASSES if c in found] + self.extra
++
++
++@pytest.fixture
++def matrix(tmp_path, monkeypatch):
++    pm = load("plant_matrix")
++    monkeypatch.setattr(pm.time, "sleep", lambda s: None)
++    path = str(tmp_path / "plants.log")
++    return pm, pm.PlantLog(path), FakeBoard(path)
++
++
++def test_the_real_classes_are_all_but_boot_and_kmod():
++    pm = load("plant_matrix")
++    assert pm.CLASSES == CLASSES and pm.MOCK_ONLY == MOCK_ONLY
++    assert pm.REAL_CLASSES == tuple(c for c in CLASSES if c not in MOCK_ONLY)
++
++
++def test_every_plant_is_logged_first_found_and_then_removed(matrix):
++    pm, log, board = matrix
++    pm.run_matrix(board, log, pm.REAL_CLASSES, lambda line: None)
++    assert board.there == [] and log.open_plants() == []
++    assert board.calls[0] == ("check",)
++    pairs = [c for c in board.calls if c != ("check",)]
++    assert [(a, c) for a, c, _ in pairs] == \
++        [(a, c) for c in pm.REAL_CLASSES for a in ("plant", "unplant")]
++    for planted, removed in zip(pairs[::2], pairs[1::2]):
++        assert planted[1:] == removed[1:]
++    assert board.calls.count(("check",)) == 1 + 2 * len(pm.REAL_CLASSES)
++    assert stat.S_IMODE(os.stat(log.path).st_mode) == 0o600
++    assert len({n for _, _, n in pairs}) == len(pm.REAL_CLASSES)
++
++
++def test_a_lost_plant_answer_still_gets_its_unplant_and_stops_the_matrix(matrix):
++    pm, log, board = matrix
++    board.fail[("plant", "sudo")] = 1
++    with pytest.raises(load("aba").ToolError):
++        pm.run_matrix(board, log, pm.REAL_CLASSES, lambda line: None)
++    assert board.there == [] and log.open_plants() == []
++    assert "ssh" not in [c[1] for c in board.calls if len(c) == 3]      # the class after sudo
++
++
++def test_a_plant_that_may_still_arrive_stays_open_for_recover(matrix):
++    """Its answer was lost and it is not there (yet): "absent" must not close it."""
++    pm, log, board = matrix
++    real = board.agent
++
++    def agent(action, cls, name):
++        if action == "plant":
++            raise load("aba").ToolError("board: no connection, or it timed out")
++        return real(action, cls, name)
++
++    board.agent = agent
++    with pytest.raises(load("aba").ToolError) as e:
++        pm.run_matrix(board, log, ("sudo",), lambda line: None)
++    assert "recover" in str(e.value)
++    [item] = log.open_plants()
++    board.there.append(item)                               # it arrives late
++    pm.recover(board, log, lambda line: None)
++    assert board.there == [] and log.open_plants() == []
++
++
++def test_a_plant_the_board_refused_is_closed_by_absent(matrix):
++    pm, log, board = matrix
++    real = board.agent
++
++    def agent(action, cls, name):
++        if action == "plant":
++            raise pm.Refused("board: no_dir")
++        return real(action, cls, name)
++
++    board.agent = agent
++    with pytest.raises(pm.Refused):
++        pm.run_matrix(board, log, ("sudo",), lambda line: None)
++    assert log.open_plants() == []
++
++
++def test_ctrl_c_during_the_check_still_unplants(matrix):
++    pm, log, board = matrix
++    real = board.check
++
++    def check():
++        if board.there:
++            raise KeyboardInterrupt
++        return real()
++
++    board.check = check
++    with pytest.raises(KeyboardInterrupt):
++        pm.run_matrix(board, log, ("sudo",), lambda line: None)
++    assert board.there == [] and log.open_plants() == []
++
++
++def test_a_failing_unplant_is_retried_then_left_open_for_recover(matrix):
++    pm, log, board = matrix
++    board.fail[("unplant", "identity")] = pm.UNPLANT_TRIES - 1
++    pm.run_matrix(board, log, ("identity",), lambda line: None)
++    board.fail[("unplant", "tmp")] = pm.UNPLANT_TRIES
++    with pytest.raises(load("aba").ToolError) as e:
++        pm.run_matrix(board, log, ("tmp", "daolab"), lambda line: None)
++    assert "recover" in str(e.value)
++    assert [c for c, _ in log.open_plants()] == ["tmp"] and len(board.there) == 1
++    assert "daolab" not in [c[1] for c in board.calls if len(c) == 3]
++    with pytest.raises(load("aba").ToolError) as e:             # open plants block new ones
++        pm.run_matrix(board, log, ("daolab",), lambda line: None)
++    assert "recover" in str(e.value)
++    pm.recover(board, pm.PlantLog(log.path), lambda line: None)
++    assert board.there == [] and log.open_plants() == []
++
++
++def test_recover_fails_when_the_board_is_not_back_at_the_baseline(matrix):
++    pm, log, board = matrix
++    board.extra = ["tripwire:tmp:3"]
++    with pytest.raises(load("aba").ToolError) as e:
++        pm.recover(board, log, lambda line: None)
++    assert "tripwire:tmp:3" in str(e.value)
++
++
++def test_nothing_is_planted_on_a_board_that_is_not_at_the_baseline(matrix):
++    pm, log, board = matrix
++    board.extra = ["tripwire:proc:1"]
++    for act in (pm.run_matrix, pm.hold):
++        with pytest.raises(load("aba").ToolError):
++            act(board, log, pm.REAL_CLASSES, lambda line: None)
++    assert set(board.calls) == {("check",)} and log.open_plants() == []
++
++
++def test_a_wrong_finding_fails_after_the_unplant(matrix):
++    pm, log, board = matrix
++    board.check = lambda: ["tripwire:bin:2"] if board.there else []
++    with pytest.raises(load("aba").ToolError) as e:
++        pm.run_matrix(board, log, ("bin",), lambda line: None)
++    assert "tripwire:bin:2" in str(e.value) and board.there == []
++
++
++def test_hold_leaves_the_plants_and_recover_removes_them(matrix):
++    pm, log, board = matrix
++    pm.hold(board, log, pm.REAL_CLASSES, lambda line: None)
++    assert [c for c, _ in board.there] == list(pm.REAL_CLASSES)
++    assert log.open_plants() == board.there
++    pm.recover(board, pm.PlantLog(log.path), lambda line: None)
++    assert board.there == [] and log.open_plants() == []
++
++
++def test_a_hold_that_fails_part_way_unplants_everything(matrix):
++    pm, log, board = matrix
++    board.fail[("plant", "mount")] = 1
++    with pytest.raises(load("aba").ToolError):
++        pm.hold(board, log, pm.REAL_CLASSES, lambda line: None)
++    assert board.there == [] and log.open_plants() == []
++
++
++def test_a_torn_last_log_line_is_not_a_plant_and_does_not_hide_the_others(matrix):
++    pm, log, board = matrix
++    log.add("plant", "tmp", "daolab-plant-" + "1" * 16)
++    with open(log.path, "a") as fh:
++        fh.write('{"event": "unpl')
++    again = pm.PlantLog(log.path)
++    again.add("plant", "ssh", "daolab-plant-" + "2" * 16)
++    assert [c for c, _ in pm.PlantLog(log.path).open_plants()] == ["tmp", "ssh"]
++
++
++@pytest.mark.parametrize("cls", MOCK_ONLY)
++def test_boot_and_kmod_are_refused_on_the_real_board(tmp_path, monkeypatch, capsys, cls):
++    pm = load("plant_matrix")
++    no_io(monkeypatch)
++    for action in ("run", "hold"):
++        assert pm.main([action, "--log", str(tmp_path / "l"), "--board-booked-for-testing",
++                        "--class", cls]) == 2
++        assert "mock only" in capsys.readouterr().out
++
++
++@pytest.mark.parametrize("cls", MOCK_ONLY)
++def test_the_board_side_code_refuses_them_too(cls):
++    """Run with the root "/": it must refuse before it looks at anything."""
++    ns = {"__name__": "agent"}
++    exec(compile(load("plant_matrix").AGENT, "agent", "exec"), ns)
++
++    def stop(*a, **k):
++        raise AssertionError("it touched the file system")
++    ns["os"] = types.SimpleNamespace(path=types.SimpleNamespace(join=stop), open=stop, lstat=stop)
++    assert ns["run"](["plant", cls, "daolab-plant-" + "0" * 16, "/", "/proc"]) == "error:mock_only"
++
++
++def test_the_mock_matrix_finds_every_class_with_the_real_checker(tmp_path, capsys):
++    pm = load("plant_matrix")
++    assert pm.main(["run", "--mock", "--mock-dir", str(tmp_path), "--log",
++                    str(tmp_path / "log")]) == 0
++    out = capsys.readouterr().out
++    for cls in CLASSES:
++        assert f"{cls}: found tripwire:{cls}:1, removed, tripwire:ok" in out
++    assert pm.PlantLog(str(tmp_path / "log")).open_plants() == []
++    assert "daolab-plant-" not in out                         # no names
++
++
++def mock_board(pm, tmp_path):
++    return pm.MockBoard(pm.make_mock_board(str(tmp_path / "board")))
++
++
++@pytest.mark.parametrize("cls", CLASSES)
++def test_unplant_removes_only_its_own_plant_and_can_be_repeated(tmp_path, cls):
++    pm = load("plant_matrix")
++    board = mock_board(pm, tmp_path)
++    name = pm.new_name()
++    assert board.agent("unplant", cls, name) == "absent"
++    assert board.agent("plant", cls, name) == "planted"
++    with pytest.raises(load("aba").ToolError):
++        board.agent("plant", cls, name)                     # never over something that is there
++    assert board.agent("unplant", cls, name) == "removed"
++    assert board.agent("unplant", cls, name) == "absent"
++    assert board.check() == []
++
++
++def test_unplant_never_removes_a_changed_file_or_follows_a_link(tmp_path):
++    pm = load("plant_matrix")
++    board = mock_board(pm, tmp_path)
++    name = pm.new_name()
++    path = os.path.join(board.root, "etc", "ssh", name)
++    private(tmp_path / "other", "someone else's")
++    for make in (lambda: private(type(tmp_path)(path), "changed", 0o644),
++                 lambda: os.symlink(tmp_path / "other", path)):
++        make()
++        with pytest.raises(load("aba").ToolError) as e:
++            board.agent("unplant", "ssh", name)
++        assert "not_ours" in str(e.value) and os.path.lexists(path)
++        os.unlink(path)
++    assert (tmp_path / "other").read_text() == "someone else's"
++
++
++def test_the_real_board_is_reached_like_production_and_needs_its_baseline(tmp_path, monkeypatch):
++    pm = load("plant_matrix")
++    hosts = private(tmp_path / "kh", "x")
++    calls = []
++
++    class Transport:
++        host, user, known_hosts = "10.0.0.9", "dao-test", hosts
++
++        def run_root_text(self, script, args, stdin, timeout):
++            calls.append((script, args, stdin))
++            return 0, b"tripwire:ok\n"
++
++    def run(argv, **kw):
++        calls.append((argv, kw))
++        return types.SimpleNamespace(returncode=0, stdout=b"planted\n")
++
++    board = pm.RealBoard(Transport(), b"BASELINE", run=run)
++    assert board.check() == []
++    from service import runner
++    assert calls[0] == (runner.DPU_TRIPWIRE_SCRIPT, ["--mode", "check"], b"BASELINE")
++    name = pm.new_name()
++    assert board.agent("plant", "tmp", name) == "planted"
++    argv, kw = calls[1]
++    assert argv[-12:] == ["10.0.0.9", "sudo", "-n", "/usr/bin/python3", "-I", "-B", "-", "plant",
++                          "tmp", name, "/", "/proc"]
++    assert "StrictHostKeyChecking=yes" in argv and "BatchMode=yes" in argv
++    assert kw["input"] == pm.AGENT.encode() and kw["start_new_session"] is True
++    # a synthetic baseline (or none) is not the board's baseline
++    for baseline in (None, types.SimpleNamespace(kind="synthetic", data=b"")):
++        monkeypatch.setattr(pm, "read_baseline", lambda d, h, b=baseline: b)
++        with pytest.raises(load("aba").ToolError) as e:
++            pm.real_board(types.SimpleNamespace(tripwire_dir="x", hw_class="sdp-pf1-vf8",
++                                                inventory="x", dpu="dpu-01", known_hosts=hosts))
++        assert "production baseline" in str(e.value)
++
++
++# ---- readback ------------------------------------------------------------------------------------------
++
++BDF = {"rpm_pf_b": "0002:04:00.0", "rpm_pf_a": "0002:03:00.0", "sdp_pf": "0002:01:00.0",
++       "pem": "0001:00:10.0"}
++HOST_VARS = {"bdf": BDF, "unsafe_roles": ["sdp_pf", "pem"], "unsafe_ids": ["177d:a065"],
++             "unsafe_drivers": ["rvu_af"], "replay_roles": {"vpp": ["rpm_pf_b"]}}
++
++
++def board_state(**change):
++    """{role: {field: value}} changes on top of a good board state."""
++    ids = {"rpm_pf_a": "177d:a063", "rpm_pf_b": "177d:a063", "sdp_pf": "177d:a065",
++           "pem": "177d:a06c"}
++    drivers = {"rpm_pf_a": "rvu_nicpf", "rpm_pf_b": "vfio-pci", "sdp_pf": "rvu_af", "pem": ""}
++    devices = {BDF[r]: {"id": ids[r], "driver": drivers[r], "numvfs": 0, **change.get(r, {})}
++               for r in BDF}
++    return {"format": "daolab-readback/1", "devices": devices,
++            "hugepages": change.get("hugepages", {"524288": 4, "2048": 0})}
++
++
++def header():
++    return {"public_id": PID, "profile": {
++        "schema": "daolab-profile/1", "hw_class": "sdp-pf1-vf8", "usecase": "vpp",
++        "devices": [{"role": "rpm_pf_a", "bdf": BDF["rpm_pf_a"], "id": "177d:a063",
++                     "driver": "vfio-pci"},                    # not a vpp role: never replayed
++                    {"role": "rpm_pf_b", "bdf": BDF["rpm_pf_b"], "id": "177d:a063",
++                     "driver": "vfio-pci"}],
++        "hugepages": {"524288": 4, "2048": 0}, "vf_counts": {"rpm_pf_a": 0}}}
++
++
++def compare(before, after, hdr=None, host_vars=None):
++    return load("readback").compare(hdr or header(), before, after, host_vars or HOST_VARS)
++
++
++def test_readback_matches_the_profile():
++    before = board_state(rpm_pf_b={"driver": "rvu_nicpf"})
++    r = compare(before, board_state())
++    assert r.problems == []
++    assert (r.replayed, r.kept, r.unsafe, r.hugepages) == (1, 1, 2, 2)
++
++
++@pytest.mark.parametrize("change,problem", [
++    ({"rpm_pf_b": {"driver": "rvu_nicpf"}}, "driver:rpm_pf_b"),
++    ({"rpm_pf_b": {"id": "177d:ffff"}}, "driver:rpm_pf_b"),
++    ({"rpm_pf_a": {"driver": "vfio-pci"}}, "changed:rpm_pf_a"),
++    ({"sdp_pf": {"driver": "vfio-pci"}}, "unsafe:sdp_pf"),
++    ({"pem": {"driver": "vfio-pci"}}, "unsafe:pem"),
++    ({"rpm_pf_b": {"numvfs": 2}}, "numvfs:1"),
++    ({"hugepages": {"524288": 2, "2048": 0}}, "hugepages:524288"),
++    ({"hugepages": {"524288": 4}}, "hugepages:2048")])
++def test_readback_reports_each_mismatch_by_role_or_size(change, problem):
++    assert problem in compare(board_state(), board_state(**change)).problems
++
++
++def test_readback_without_any_unsafe_device_is_not_a_pass():
++    before = board_state()
++    for r in ("sdp_pf", "pem"):
++        del before["devices"][BDF[r]]
++    assert "unsafe:none_found" in compare(before, before).problems
++
++
++def test_readback_needs_a_profile_and_checks_its_inputs():
++    rb, aba = load("readback"), load("aba")
++    for hdr in ({"profile": None}, {}, {"profile": {"schema": "x"}}):
++        with pytest.raises(aba.ToolError):
++            rb.compare(hdr, board_state(), board_state(), HOST_VARS)
++    with pytest.raises(aba.ToolError):
++        rb.compare(header(), {"format": "x"}, board_state(), HOST_VARS)
++
++
++def test_readback_collect_only_reads_a_fake_sysfs(tmp_path):
++    sysfs = tmp_path / "sys"
++    dev = sysfs / "bus/pci/devices" / BDF["rpm_pf_b"]
++    dev.mkdir(parents=True)
++    (dev / "vendor").write_text("0x177d\n")
++    (dev / "device").write_text("0xa063\n")
++    (dev / "sriov_numvfs").write_text("3\n")
++    (sysfs / "drivers/vfio-pci").mkdir(parents=True)
++    os.symlink(sysfs / "drivers/vfio-pci", dev / "driver")
++    pool = sysfs / "kernel/mm/hugepages/hugepages-524288kB"
++    pool.mkdir(parents=True)
++    (pool / "nr_hugepages").write_text("4\n")
++    p = subprocess.run([sys.executable, "-I", os.path.join(ACC, "readback.py"), "collect",
++                        "--sysfs", str(sysfs)], capture_output=True, timeout=60)
++    assert p.returncode == 0 and p.stderr == b""
++    assert json.loads(p.stdout) == {
++        "format": "daolab-readback/1", "hugepages": {"524288": 4},
++        "devices": {BDF["rpm_pf_b"]: {"id": "177d:a063", "driver": "vfio-pci", "numvfs": 3}}}
++
++
++# ---- timing --------------------------------------------------------------------------------------------
++
++def test_the_default_tree_is_the_largest_that_fits_the_raw_cap():
++    t = load("timing")
++    cap = 512 << 20
++
++    def raw(files):                                   # tar: a header per entry, 10 KiB records
++        size = 512 + files * (512 + (t.FILE_MIB << 20)) + 1024
++        return -(-size // 10240) * 10240
++    assert raw(t.FILES) <= cap < raw(t.FILES + 1)
++
++
++@pytest.mark.parametrize("secs,other,ok", [((10, 200, 5, 5), 100, True),
++                                           ((10, 400, 5, 5), 200, False),
++                                           ((10, 580, 5, 5), 0, False)])
++def test_the_comparison_uses_the_cleanup_window_and_the_job_timeout(capsys, secs, other, ok):
++    t = load("timing")
++    args = ["compare", "--cleanup-min", "10", "--job-timeout-sec", "1800",
++            "--other-sec", str(other)]
++    for name, s in zip(("capture", "fetch", "wipe", "verify"), secs):
++        args += [f"--{name}-sec", str(s)]
++    assert t.main(args) == (0 if ok else 1)
++    out = capsys.readouterr().out
++    assert f"total_sec={sum(secs) + other:.1f}" in out and f"fits={int(ok)}" in out
++    assert t.main(args + ["--cleanup-min", "100", "--job-timeout-sec", "100"]) == 1
++
++
++@pytest.mark.parametrize("bad", ["nan", "inf", "-1", "x"])
++def test_a_time_must_be_a_real_number(bad, capsys):
++    t = load("timing")
++    with pytest.raises(SystemExit):
++        t.main(["compare", "--capture-sec", bad, "--fetch-sec", "1", "--wipe-sec", "1",
++                "--verify-sec", "1"])
++
++
++def test_the_fetch_is_timed_the_way_production_fetches(tmp_path, monkeypatch, capsys):
++    t = load("timing")
++    seen = {}
++
++    def run(argv, **kw):
++        seen.update(argv=argv, **kw)
++        dest = re.search(r"dest=(\S+)", argv[-1]).group(1)
++        with open(dest, "wb") as fh:
++            fh.write(b"x" * 2048)
++        return types.SimpleNamespace(returncode=0)
++
++    monkeypatch.setattr(t.subprocess, "run", run)
++    assert t.main(["fetch", "--inventory", "inv.yml", "--dpu", "dpu-01", "--dest-dir",
++                   str(tmp_path), "--ansible", "/v/bin/ansible"]) == 0
++    argv = seen["argv"]
++    assert argv[:7] == ["/v/bin/ansible", "-i", "inv.yml", "dpu-01", "-b", "-m",
++                        "ansible.builtin.fetch"]
++    assert f"src={t.SEALED} " in argv[-1] and argv[-1].endswith(" flat=true")
++    assert seen["stdout"] == subprocess.DEVNULL and seen["stderr"] == subprocess.DEVNULL
++    assert re.fullmatch(r"bytes=2048\nfetch_sec=\d+\.\d\n", capsys.readouterr().out)
++    assert list(tmp_path.iterdir()) == []                     # the fetched copy is removed
++
++
++@pytest.mark.requires_age
++@pytest.mark.skipif(os.geteuid() == 0, reason="timing.py refuses to run as root")
++def test_capture_wipe_and_verify_run_the_real_scripts_on_a_small_tree(tmp_path, capsys, age_path):
++    t = load("timing")
++    _, recipient = agecli.keygen()
++    skel, tmp = tmp_path / "skel", tmp_path / "tmp"
++    skel.mkdir()
++    tmp.mkdir()
++    common = ["--scripts", os.path.join(ROOT, "playbooks", "files"), "--tmp", str(tmp),
++              "--skel", str(skel)]
++    assert t.main(["capture", *common, "--recipient", recipient, "--files", "2", "--age",
++                   age_path]) == 0
++    out = capsys.readouterr().out
++    assert re.fullmatch(r"(?:[a-z_]+=[0-9.]+\n)+", out), "numbers only"
++    assert "data_bytes=2097152" in out and "capture_sec=" in out
++    assert t.main(["capture", *common, "--recipient", recipient, "--age", age_path]) == 1
++    capsys.readouterr()
++    assert t.main(["finish", *common]) == 0
++    out = capsys.readouterr().out
++    assert re.fullmatch(r"wipe_sec=[0-9.]+\nverify_sec=[0-9.]+\n", out)
++    assert list(tmp.iterdir()) == []
++
++
++@pytest.fixture
++def age_path():
++    import shutil
++    from service import config
++    return shutil.which(config.settings.age_bin)
++
++
++def test_finish_never_removes_a_dir_it_did_not_make(tmp_path, capsys):
++    t = load("timing")
++    other = tmp_path / "elsewhere"
++    other.mkdir(mode=0o700)
++    (other / "keep").write_text("x")
++    os.symlink(other, tmp_path / t.WORK_NAME)
++    args = ["finish", "--scripts", os.path.join(ROOT, "playbooks", "files"), "--tmp",
++            str(tmp_path), "--skel", str(other)]
++    assert t.main(args) == 1
++    os.unlink(tmp_path / t.WORK_NAME)
++    (tmp_path / t.WORK_NAME).mkdir(mode=0o755)
++    os.chmod(tmp_path / t.WORK_NAME, 0o755)
++    assert t.main(args) == 1
++    assert (other / "keep").read_text() == "x" and (tmp_path / t.WORK_NAME).is_dir()
++
++
++# ---- all of it --------------------------------------------------------------------------------------------
++
++def test_the_board_side_code_parses_as_python_3_10_and_imports_only_the_stdlib():
++    aba, pm = load("aba"), load("plant_matrix")
++    sources = {"HOME_SCRIPT": aba.HOME_SCRIPT, "AGENT": pm.AGENT}
++    for name in ("timing", "readback"):
++        load(name)
++        with open(os.path.join(ACC, f"{name}.py")) as fh:
++            sources[name] = fh.read()
++    for name, src in sources.items():
++        tree = ast.parse(src, feature_version=(3, 10))
++        top = [n for n in tree.body if isinstance(n, (ast.Import, ast.ImportFrom))]
++        mods = {a.name.split(".")[0] for n in top if isinstance(n, ast.Import) for a in n.names} \
++            | {n.module.split(".")[0] for n in top if isinstance(n, ast.ImportFrom)}
++        assert mods <= set(sys.stdlib_module_names), name
++
++
++def test_the_signoff_has_every_ten_two_item_and_names_real_tools():
++    assert os.path.isfile(SIGNOFF), "docs/acceptance/p9-signoff.md does not exist"
++    with open(SIGNOFF) as fh:
++        text = fh.read()
++    for item in ("A->B->A", "512 MiB", "Board readback", "Plant matrix", "Human sign-off"):
++        assert item in text
++    for cls in CLASSES:
++        assert f"`{cls}`" in text
++    for person in ("Operator", "Second admin"):
++        assert person in text
++    tools = set(re.findall(r"scripts/acceptance/([a-z_]+\.(?:py|sh))", text))
++    assert {"mock_suite.sh", "aba.py", "timing.py", "readback.py", "plant_matrix.py"} <= tools
++    assert [x for x in sorted(tools) if not os.path.isfile(os.path.join(ACC, x))] == []

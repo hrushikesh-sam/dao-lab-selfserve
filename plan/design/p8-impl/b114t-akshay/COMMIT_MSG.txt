@@ -1,0 +1,114 @@
+Add the Phase 9 acceptance tools and capacity test (B-114-tools)
+
+What
+- mock_suite.sh: the eight design 10.1 groups as lists of test files,
+  on both venvs with each venv's own ansible pinned, and a table.
+- aba.py: A -> B -> A through the API. A writes a known tree as lab
+  and ends the slot (one new saved snapshot). B must find only skel
+  and be refused A's key.age. A restores before any login, and the
+  hash of the whole home must be unchanged. It ends every slot it
+  booked; if it can't, it says to end that slot by hand. The snapshot
+  flag is only touched with an admin token file: on before the run,
+  off after it.
+- timing.py: a 511 MiB random tree (the largest whole-MiB tree under
+  the 512 MiB raw cap). Times capture, fetch, wipe and verify, and
+  compares them with the cleanup window and the job timeout. The fetch
+  is Ansible's with become, as in snapshot_capture.yml, not scp.
+- readback.py: read-only. Drivers and hugepages against hdr.json's
+  profile. Unsafe devices and VF counts must be unchanged; finding no
+  unsafe device is a failure.
+- plant_matrix.py: one new, inert plant and its un-plant per tripwire
+  class. Each plant is logged and fsynced before it is made. The check
+  uses production's transport and the production baseline. boot and
+  kmod are mock only (Q-PLANTS), also in the board-side code.
+- A 30-user capacity test: headroom and retention. The quota test is
+  skipped: it needs B-108a.
+- p9-signoff.md: a blank checklist for the operator and second admin.
+
+Why
+- Design v1.1 sections 10.1 and 10.2; errata E-2, E-8, E-13 and E-15;
+  Q-PLANTS. Phase 9 needs repeatable checks with safe output.
+
+Files (all new)
+- docs/acceptance/p9-signoff.md
+- scripts/acceptance/README.md
+- scripts/acceptance/aba.py
+- scripts/acceptance/mock_suite.sh
+- scripts/acceptance/plant_matrix.py
+- scripts/acceptance/readback.py
+- scripts/acceptance/timing.py
+- tests/test_acceptance_capacity.py
+- tests/test_acceptance_tools.py
+No existing file changed, so behaviour with snapshots off is the same.
+
+Verified
+- Fakes, fake roots and a mock board only. Nothing ran on the board
+  or against a deployed API. The real mount and proc plants have never
+  run (they need root on a board); the mock uses fake proc entries.
+- Baseline at BASE (ansible-core 2.21.6): 2884 passed, 4 skipped (the
+  task expected about 2888; the difference was not investigated).
+- Red: 109 failed, 23 errors, 3 passed, 1 skipped. Every E-line is a
+  missing tool file. The 3 passes test existing retention and headroom
+  code; the skip is the quota test.
+- Green, first run: 127 passed, 10 failed, 1 skipped. The failures
+  were one invalid fake profile in the new tests; only that fixture
+  changed in the tests. The README, sign-off page and plant_matrix.py
+  text also got the right order for hold. The tools file alone:
+  134 passed.
+- Final A, full suite, ansible-core 2.21.6: 3021 passed, 5 skipped
+  (the baseline + 137 new tests; the new skip is quotas).
+- Final B, ansible-core 2.20.11, 35 files (those that mention ansible
+  + the new ones): 1729 passed, 2 skipped.
+- mock_suite.sh for real: all 8 groups ok on both venvs; 2102 passed,
+  0 failed, 1 skipped on each.
+- The board-side code on Python 3.10.12, on fake roots: the mock
+  matrix (11 of 11 classes), the home script, readback collect, and
+  timing capture and finish. tests/dpu was not run on 3.10 (C): no
+  tests/dpu file or existing DPU script changed.
+- A lost plant answer: "absent" alone does not close the plant, so it
+  stays open for recover. This fix was written before its two tests.
+  With the old rule put back in memory, the late-arrival test fails;
+  the other test guards the opposite case and passes either way.
+- Missing routes: "needs B-108a" or "needs B-108b" before anything is
+  booked. The real app's two kinds of 404 are told apart.
+- Canary: in the fake A -> B -> A run, S is only in the restore body,
+  and S and the tokens are not in the output or caplog. With the real
+  age, S and the identity are not in argv, env, files or caplog.
+- The patch applied to a fresh worktree at BASE gives the same tree;
+  git diff --cached --check is clean.
+- Evidence: branch akshay-p8-gate,
+  plan/design/p8-impl/B-114-tools-akshay/
+
+Interface
+- From B-108a, aba.py needs GET /snapshots to be a list with
+  public_id, state and setup; GET /snapshots/{public_id}/key.age; and
+  POST /admin/setups/{name}/snapshots {enabled}. B must get a 403, or
+  the API's own not_found, for A's key.age.
+- From B-108b: POST /reservations/{id}/restore {public_id, s_b64}
+  answers with job_id, and an empty body gets a 422 or the API's
+  not_found.
+- EVERY NEW TEST FILE must be added to a group in mock_suite.sh, or
+  test_acceptance_tools.py fails and names it. Only the 36 test files
+  from before Phase 8 are exempt. Open PRs that add a test file
+  (X-WIRE, B-108a, B-108b, B-106b) need that one line once both are
+  merged.
+
+For Rama
+- Please review the plant table in scripts/acceptance/README.md
+  before any board run. Run the mount and proc plants first, one at a
+  time.
+- Does a login on this board create ~/.cache/motd.legal-displayed? If
+  so, a user who logs in before restoring is refused, because the
+  home no longer equals skel. aba.py reports it as login_files.
+- The fetch holds the sealed file as base64 in memory on both sides.
+  The 512 MiB timing is the first full-size test of that.
+
+Follow-ups
+- B-108a: the quota part of the 30-user test. B-106b: rotation tests.
+- After a lost plant answer, a hung board could in theory start the
+  plant after recover. So the README and sign-off page ask for a
+  second recover a few minutes later.
+
+Patch
+- B114-tools.patch
+  sha256 23138861eb6a7d985d79e320bbf01e84f7a4ff5d299fcf54d59f7507a4d846b5

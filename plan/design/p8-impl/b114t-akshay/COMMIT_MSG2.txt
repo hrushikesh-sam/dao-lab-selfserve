@@ -1,0 +1,20 @@
+List the X-WIRE-1 tests in the mock suite (B-114-tools)
+
+The merge of rama (a9026b4, X-WIRE-1) added
+tests/test_engine_wiring.py, which was in no mock_suite.sh group. It
+is now in lifecycle: it covers due key resets and their snapshot
+deletes, as well as the ticket sweep and the swap check at engine
+start. One line changed; nothing else.
+
+Verified at the merge b9b1315
+- Red (ansible-core 2.21.6), tests/test_acceptance_tools.py:
+  2 failed, 132 passed. Both failures are because of
+  tests/test_engine_wiring.py: the coverage test, and the test that
+  expects an exact list of unlisted files.
+- Green, the same file: 134 passed.
+- The lifecycle group's 9 files (from mock_suite.sh --list):
+  206 passed, 1 skipped (quotas, B-108a) on ansible-core 2.21.6 and
+  on 2.20.11. Run with pytest directly: the script has no option for
+  one group. The full suite was not re-run.
+- Evidence: branch akshay-p8-gate,
+  plan/design/p8-impl/B-114-tools-akshay/ (logs/11 to 14)

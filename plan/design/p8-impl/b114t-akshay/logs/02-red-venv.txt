@@ -1,0 +1,1643 @@
+date: 2026-12-01T16:22:29Z
+workdir: /home/akshay/b114t
+HEAD: 999bf965f3a07c93eb66ce2bb4cc1df73c68780b
+tree (index): 0ecc9409695dfb5415d466cfdd2e6946efdcd525
+venv: /home/akshay/b114t/.venv
+python: Python 3.12.13
+ansible-core: ansible-playbook [core 2.21.6]
+command: python -m pytest tests/test_acceptance_tools.py tests/test_acceptance_capacity.py -q -p no:cacheprovider -rsf --tb=short
+----
+FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEEEEEEEE [ 52%]
+EEEEEFFEEEEEEEEEEFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF...s         [100%]
+==================================== ERRORS ====================================
+___ ERROR at setup of test_a_to_b_to_a_passes_and_restores_before_any_login ____
+tests/test_acceptance_tools.py:509: in lab
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+__ ERROR at setup of test_each_failure_stops_the_run_and_ends_the_slots[hash] __
+tests/test_acceptance_tools.py:509: in lab
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_ ERROR at setup of test_each_failure_stops_the_run_and_ends_the_slots[b_differ] _
+tests/test_acceptance_tools.py:509: in lab
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_ ERROR at setup of test_each_failure_stops_the_run_and_ends_the_slots[b_tree] _
+tests/test_acceptance_tools.py:509: in lab
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_ ERROR at setup of test_each_failure_stops_the_run_and_ends_the_slots[b_key] __
+tests/test_acceptance_tools.py:509: in lab
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_ ERROR at setup of test_each_failure_stops_the_run_and_ends_the_slots[legacy] _
+tests/test_acceptance_tools.py:509: in lab
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_ ERROR at setup of test_each_failure_stops_the_run_and_ends_the_slots[restore] _
+tests/test_acceptance_tools.py:509: in lab
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_ ERROR at setup of test_missing_routes_are_found_before_anything_is_booked[/snapshots-B-108a] _
+tests/test_acceptance_tools.py:509: in lab
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_ ERROR at setup of test_missing_routes_are_found_before_anything_is_booked[/reservations/0/restore-B-108b] _
+tests/test_acceptance_tools.py:509: in lab
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_ ERROR at setup of test_the_flag_is_on_for_the_run_and_off_after_it_even_on_a_failure[True] _
+tests/test_acceptance_tools.py:509: in lab
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_ ERROR at setup of test_the_flag_is_on_for_the_run_and_off_after_it_even_on_a_failure[False] _
+tests/test_acceptance_tools.py:509: in lab
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_______________ ERROR at setup of test_the_two_users_must_differ _______________
+tests/test_acceptance_tools.py:509: in lab
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+________ ERROR at setup of test_an_unexpected_error_shows_only_its_type ________
+tests/test_acceptance_tools.py:509: in lab
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+__ ERROR at setup of test_every_plant_is_logged_first_found_and_then_removed ___
+tests/test_acceptance_tools.py:669: in matrix
+    pm = load("plant_matrix")
+         ^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/plant_matrix.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/plant_matrix.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_ ERROR at setup of test_a_lost_plant_answer_still_gets_its_unplant_and_stops_the_matrix _
+tests/test_acceptance_tools.py:669: in matrix
+    pm = load("plant_matrix")
+         ^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/plant_matrix.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/plant_matrix.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+________ ERROR at setup of test_ctrl_c_during_the_check_still_unplants _________
+tests/test_acceptance_tools.py:669: in matrix
+    pm = load("plant_matrix")
+         ^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/plant_matrix.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/plant_matrix.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_ ERROR at setup of test_a_failing_unplant_is_retried_then_left_open_for_recover _
+tests/test_acceptance_tools.py:669: in matrix
+    pm = load("plant_matrix")
+         ^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/plant_matrix.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/plant_matrix.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_ ERROR at setup of test_recover_fails_when_the_board_is_not_back_at_the_baseline _
+tests/test_acceptance_tools.py:669: in matrix
+    pm = load("plant_matrix")
+         ^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/plant_matrix.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/plant_matrix.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_ ERROR at setup of test_nothing_is_planted_on_a_board_that_is_not_at_the_baseline _
+tests/test_acceptance_tools.py:669: in matrix
+    pm = load("plant_matrix")
+         ^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/plant_matrix.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/plant_matrix.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+________ ERROR at setup of test_a_wrong_finding_fails_after_the_unplant ________
+tests/test_acceptance_tools.py:669: in matrix
+    pm = load("plant_matrix")
+         ^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/plant_matrix.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/plant_matrix.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+____ ERROR at setup of test_hold_leaves_the_plants_and_recover_removes_them ____
+tests/test_acceptance_tools.py:669: in matrix
+    pm = load("plant_matrix")
+         ^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/plant_matrix.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/plant_matrix.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+____ ERROR at setup of test_a_hold_that_fails_part_way_unplants_everything _____
+tests/test_acceptance_tools.py:669: in matrix
+    pm = load("plant_matrix")
+         ^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/plant_matrix.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/plant_matrix.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_ ERROR at setup of test_a_torn_last_log_line_is_not_a_plant_and_does_not_hide_the_others _
+tests/test_acceptance_tools.py:669: in matrix
+    pm = load("plant_matrix")
+         ^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/plant_matrix.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/plant_matrix.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+=================================== FAILURES ===================================
+_____ test_the_groups_are_the_ten_one_groups_and_every_listed_file_exists ______
+tests/test_acceptance_tools.py:91: in test_the_groups_are_the_ten_one_groups_and_every_listed_file_exists
+    rows = listed()
+           ^^^^^^^^
+tests/test_acceptance_tools.py:73: in listed
+    r = suite("--list")
+        ^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:67: in suite
+    assert os.path.isfile(path), "scripts/acceptance/mock_suite.sh does not exist"
+E   AssertionError: scripts/acceptance/mock_suite.sh does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/mock_suite.sh')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+__________________ test_every_phase_8_test_file_is_in_a_group __________________
+tests/test_acceptance_tools.py:99: in test_every_phase_8_test_file_is_in_a_group
+    missing = uncovered(all_test_files(), [f for _, f in listed()])
+                                                         ^^^^^^^^
+tests/test_acceptance_tools.py:73: in listed
+    r = suite("--list")
+        ^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:67: in suite
+    assert os.path.isfile(path), "scripts/acceptance/mock_suite.sh does not exist"
+E   AssertionError: scripts/acceptance/mock_suite.sh does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/mock_suite.sh')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_________________ test_a_new_test_file_in_no_group_is_reported _________________
+tests/test_acceptance_tools.py:105: in test_a_new_test_file_in_no_group_is_reported
+    assert uncovered(files, [f for _, f in listed()]) == \
+                                           ^^^^^^^^
+tests/test_acceptance_tools.py:73: in listed
+    r = suite("--list")
+        ^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:67: in suite
+    assert os.path.isfile(path), "scripts/acceptance/mock_suite.sh does not exist"
+E   AssertionError: scripts/acceptance/mock_suite.sh does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/mock_suite.sh')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_______ test_the_table_has_both_venvs_and_each_run_pins_its_own_ansible ________
+tests/test_acceptance_tools.py:127: in test_the_table_has_both_venvs_and_each_run_pins_its_own_ansible
+    r = suite("--venv", one, "--venv", two, "--logs", str(tmp_path / "logs"))
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:67: in suite
+    assert os.path.isfile(path), "scripts/acceptance/mock_suite.sh does not exist"
+E   AssertionError: scripts/acceptance/mock_suite.sh does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/mock_suite.sh')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_ test_a_bad_group_run_fails_the_suite[1 failed, 2 passed, 1 error in 0.10s-1-row0] _
+tests/test_acceptance_tools.py:152: in test_a_bad_group_run_fails_the_suite
+    r = suite("--venv", venv, "--logs", str(tmp_path / "logs"))
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:67: in suite
+    assert os.path.isfile(path), "scripts/acceptance/mock_suite.sh does not exist"
+E   AssertionError: scripts/acceptance/mock_suite.sh does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/mock_suite.sh')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+______ test_a_bad_group_run_fails_the_suite[no tests ran in 0.01s-5-row1] ______
+tests/test_acceptance_tools.py:152: in test_a_bad_group_run_fails_the_suite
+    r = suite("--venv", venv, "--logs", str(tmp_path / "logs"))
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:67: in suite
+    assert os.path.isfile(path), "scripts/acceptance/mock_suite.sh does not exist"
+E   AssertionError: scripts/acceptance/mock_suite.sh does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/mock_suite.sh')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+________ test_a_bad_group_run_fails_the_suite[3 passed in 0.10s-1-row2] ________
+tests/test_acceptance_tools.py:152: in test_a_bad_group_run_fails_the_suite
+    r = suite("--venv", venv, "--logs", str(tmp_path / "logs"))
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:67: in suite
+    assert os.path.isfile(path), "scripts/acceptance/mock_suite.sh does not exist"
+E   AssertionError: scripts/acceptance/mock_suite.sh does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/mock_suite.sh')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_____________ test_a_bad_group_run_fails_the_suite[crashed-0-row3] _____________
+tests/test_acceptance_tools.py:152: in test_a_bad_group_run_fails_the_suite
+    r = suite("--venv", venv, "--logs", str(tmp_path / "logs"))
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:67: in suite
+    assert os.path.isfile(path), "scripts/acceptance/mock_suite.sh does not exist"
+E   AssertionError: scripts/acceptance/mock_suite.sh does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/mock_suite.sh')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_________________ test_a_token_file_must_be_exactly_0600[420] __________________
+tests/test_acceptance_tools.py:162: in test_a_token_file_must_be_exactly_0600
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_________________ test_a_token_file_must_be_exactly_0600[416] __________________
+tests/test_acceptance_tools.py:162: in test_a_token_file_must_be_exactly_0600
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_________________ test_a_token_file_must_be_exactly_0600[432] __________________
+tests/test_acceptance_tools.py:162: in test_a_token_file_must_be_exactly_0600
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_________________ test_a_token_file_must_be_exactly_0600[256] __________________
+tests/test_acceptance_tools.py:162: in test_a_token_file_must_be_exactly_0600
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_________________ test_a_token_file_must_be_exactly_0600[448] __________________
+tests/test_acceptance_tools.py:162: in test_a_token_file_must_be_exactly_0600
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_________________ test_a_token_file_must_be_exactly_0600[388] __________________
+tests/test_acceptance_tools.py:162: in test_a_token_file_must_be_exactly_0600
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_________ test_a_0600_token_file_is_read_and_a_link_or_dir_is_refused __________
+tests/test_acceptance_tools.py:170: in test_a_0600_token_file_is_read_and_a_link_or_dir_is_refused
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+__________ test_a_token_of_an_odd_shape_is_refused_without_an_echo[] ___________
+tests/test_acceptance_tools.py:182: in test_a_token_of_an_odd_shape_is_refused_without_an_echo
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+________ test_a_token_of_an_odd_shape_is_refused_without_an_echo[short] ________
+tests/test_acceptance_tools.py:182: in test_a_token_of_an_odd_shape_is_refused_without_an_echo
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_ test_a_token_of_an_odd_shape_is_refused_without_an_echo[tokAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\nX: y] _
+tests/test_acceptance_tools.py:182: in test_a_token_of_an_odd_shape_is_refused_without_an_echo
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_ test_a_token_of_an_odd_shape_is_refused_without_an_echo[tokAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA x] _
+tests/test_acceptance_tools.py:182: in test_a_token_of_an_odd_shape_is_refused_without_an_echo
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_ test_a_token_of_an_odd_shape_is_refused_without_an_echo[\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9] _
+tests/test_acceptance_tools.py:182: in test_a_token_of_an_odd_shape_is_refused_without_an_echo
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+____________ test_a_missing_route_says_which_task_it_needs[B-108a] _____________
+tests/test_acceptance_tools.py:211: in test_a_missing_route_says_which_task_it_needs
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+____________ test_a_missing_route_says_which_task_it_needs[B-108b] _____________
+tests/test_acceptance_tools.py:211: in test_a_missing_route_says_which_task_it_needs
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+________________ test_the_api_s_own_404_is_not_a_missing_route _________________
+tests/test_acceptance_tools.py:219: in test_the_api_s_own_404_is_not_a_missing_route
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+___________________ test_both_kinds_of_404_from_the_real_app ___________________
+tests/test_acceptance_tools.py:229: in test_both_kinds_of_404_from_the_real_app
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_ test_an_error_body_is_never_shown[AGE-SECRET-KEY-1QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ] _
+tests/test_acceptance_tools.py:241: in test_an_error_body_is_never_shown
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+___________________ test_an_error_body_is_never_shown[body1] ___________________
+tests/test_acceptance_tools.py:241: in test_an_error_body_is_never_shown
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+___________________ test_an_error_body_is_never_shown[body2] ___________________
+tests/test_acceptance_tools.py:241: in test_an_error_body_is_never_shown
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_________________ test_an_error_body_is_never_shown[\xff\xfe] __________________
+tests/test_acceptance_tools.py:241: in test_an_error_body_is_never_shown
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+___________________ test_an_error_body_is_never_shown[body4] ___________________
+tests/test_acceptance_tools.py:241: in test_an_error_body_is_never_shown
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_________ test_plain_http_only_on_loopback[http://127.0.0.1:8080-True] _________
+tests/test_acceptance_tools.py:253: in test_plain_http_only_on_loopback
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+________ test_plain_http_only_on_loopback[http://localhost:8080/-True] _________
+tests/test_acceptance_tools.py:253: in test_plain_http_only_on_loopback
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+____________ test_plain_http_only_on_loopback[http://[::1]:80-True] ____________
+tests/test_acceptance_tools.py:253: in test_plain_http_only_on_loopback
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+__________ test_plain_http_only_on_loopback[https://lab.example-True] __________
+tests/test_acceptance_tools.py:253: in test_plain_http_only_on_loopback
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_________ test_plain_http_only_on_loopback[http://10.0.0.5:8080-False] _________
+tests/test_acceptance_tools.py:253: in test_plain_http_only_on_loopback
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+___________ test_plain_http_only_on_loopback[ftp://localhost-False] ____________
+tests/test_acceptance_tools.py:253: in test_plain_http_only_on_loopback
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+______ test_plain_http_only_on_loopback[http://localhost@10.0.0.5-False] _______
+tests/test_acceptance_tools.py:253: in test_plain_http_only_on_loopback
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+____________ test_plain_http_only_on_loopback[localhost:8080-False] ____________
+tests/test_acceptance_tools.py:253: in test_plain_http_only_on_loopback
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_________ test_plain_http_only_on_loopback[http://127.0.0.1/x?y-False] _________
+tests/test_acceptance_tools.py:253: in test_plain_http_only_on_loopback
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+________ test_the_default_opener_follows_no_redirect_and_uses_no_proxy _________
+tests/test_acceptance_tools.py:262: in test_the_default_opener_follows_no_redirect_and_uses_no_proxy
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+___________________ test_aba_refuses_without_the_booked_flag ___________________
+tests/test_acceptance_tools.py:289: in test_aba_refuses_without_the_booked_flag
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+__________ test_the_plant_matrix_refuses_without_the_booked_flag[run] __________
+tests/test_acceptance_tools.py:297: in test_the_plant_matrix_refuses_without_the_booked_flag
+    pm = load("plant_matrix")
+         ^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/plant_matrix.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/plant_matrix.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_________ test_the_plant_matrix_refuses_without_the_booked_flag[hold] __________
+tests/test_acceptance_tools.py:297: in test_the_plant_matrix_refuses_without_the_booked_flag
+    pm = load("plant_matrix")
+         ^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/plant_matrix.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/plant_matrix.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+________ test_the_plant_matrix_refuses_without_the_booked_flag[recover] ________
+tests/test_acceptance_tools.py:297: in test_the_plant_matrix_refuses_without_the_booked_flag
+    pm = load("plant_matrix")
+         ^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/plant_matrix.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/plant_matrix.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_____________ test_the_manifest_hash_does_not_depend_on_the_order ______________
+tests/test_acceptance_tools.py:328: in test_the_manifest_hash_does_not_depend_on_the_order
+    hs = home_script()
+         ^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:308: in home_script
+    exec(compile(load("aba").HOME_SCRIPT, "home_script", "exec"), ns)
+                 ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_________________ test_the_manifest_hash_sees_every_field[0-z] _________________
+tests/test_acceptance_tools.py:336: in test_the_manifest_hash_sees_every_field
+    hs = home_script()
+         ^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:308: in home_script
+    exec(compile(load("aba").HOME_SCRIPT, "home_script", "exec"), ns)
+                 ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+________________ test_the_manifest_hash_sees_every_field[1-dir] ________________
+tests/test_acceptance_tools.py:336: in test_the_manifest_hash_sees_every_field
+    hs = home_script()
+         ^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:308: in home_script
+    exec(compile(load("aba").HOME_SCRIPT, "home_script", "exec"), ns)
+                 ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_________________ test_the_manifest_hash_sees_every_field[2-2] _________________
+tests/test_acceptance_tools.py:336: in test_the_manifest_hash_sees_every_field
+    hs = home_script()
+         ^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:308: in home_script
+    exec(compile(load("aba").HOME_SCRIPT, "home_script", "exec"), ns)
+                 ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_______________ test_the_manifest_hash_sees_every_field[3-0600] ________________
+tests/test_acceptance_tools.py:336: in test_the_manifest_hash_sees_every_field
+    hs = home_script()
+         ^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:308: in home_script
+    exec(compile(load("aba").HOME_SCRIPT, "home_script", "exec"), ns)
+                 ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+________________ test_the_manifest_hash_sees_every_field[4-11] _________________
+tests/test_acceptance_tools.py:336: in test_the_manifest_hash_sees_every_field
+    hs = home_script()
+         ^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:308: in home_script
+    exec(compile(load("aba").HOME_SCRIPT, "home_script", "exec"), ns)
+                 ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+________ test_the_manifest_of_a_real_tree_sees_modes_content_and_links _________
+tests/test_acceptance_tools.py:345: in test_the_manifest_of_a_real_tree_sees_modes_content_and_links
+    n = ask(home, skel, "write")["files"]
+        ^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:314: in ask
+    input=load("aba").HOME_SCRIPT.encode(), capture_output=True, timeout=60)
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+______________ test_write_makes_the_same_tree_for_the_same_run_id ______________
+tests/test_acceptance_tools.py:363: in test_write_makes_the_same_tree_for_the_same_run_id
+    ask(home, skel, "write")
+tests/test_acceptance_tools.py:314: in ask
+    input=load("aba").HOME_SCRIPT.encode(), capture_output=True, timeout=60)
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+____________ test_check_counts_what_is_not_skel_and_never_names_it _____________
+tests/test_acceptance_tools.py:370: in test_check_counts_what_is_not_skel_and_never_names_it
+    assert ask(home, skel, "check") == {"differ": 0, "login_files": 0, "tree": 0}
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:314: in ask
+    input=load("aba").HOME_SCRIPT.encode(), capture_output=True, timeout=60)
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+__________________ test_write_refuses_a_home_that_is_not_skel __________________
+tests/test_acceptance_tools.py:385: in test_write_refuses_a_home_that_is_not_skel
+    assert ask(home, skel, "write") == {"error": "home_not_skel"}
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:314: in ask
+    input=load("aba").HOME_SCRIPT.encode(), capture_output=True, timeout=60)
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_______ test_ssh_is_strict_uses_only_the_given_key_and_sends_fixed_words _______
+tests/test_acceptance_tools.py:390: in test_ssh_is_strict_uses_only_the_given_key_and_sends_fixed_words
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_________________ test_odd_access_details_are_refused[change0] _________________
+tests/test_acceptance_tools.py:416: in test_odd_access_details_are_refused
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_________________ test_odd_access_details_are_refused[change1] _________________
+tests/test_acceptance_tools.py:416: in test_odd_access_details_are_refused
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_________________ test_odd_access_details_are_refused[change2] _________________
+tests/test_acceptance_tools.py:416: in test_odd_access_details_are_refused
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_________________ test_odd_access_details_are_refused[change3] _________________
+tests/test_acceptance_tools.py:416: in test_odd_access_details_are_refused
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_________________ test_odd_access_details_are_refused[change4] _________________
+tests/test_acceptance_tools.py:416: in test_odd_access_details_are_refused
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+______________ test_an_odd_answer_from_the_board_is_never_shown[] ______________
+tests/test_acceptance_tools.py:425: in test_an_odd_answer_from_the_board_is_never_shown
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_______ test_an_odd_answer_from_the_board_is_never_shown[secret text\n] ________
+tests/test_acceptance_tools.py:425: in test_an_odd_answer_from_the_board_is_never_shown
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_ test_an_odd_answer_from_the_board_is_never_shown[{"hash": "zz", "entries": 1}\n] _
+tests/test_acceptance_tools.py:425: in test_an_odd_answer_from_the_board_is_never_shown
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_ test_an_odd_answer_from_the_board_is_never_shown[{"hash": "0000000000000000000000000000000000000000000000000000000000000000"}\n] _
+tests/test_acceptance_tools.py:425: in test_an_odd_answer_from_the_board_is_never_shown
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+___ test_an_odd_answer_from_the_board_is_never_shown[{"error": "SECRET"}\n] ____
+tests/test_acceptance_tools.py:425: in test_an_odd_answer_from_the_board_is_never_shown
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+________________ test_unwrap_keeps_s_out_of_argv_env_and_files _________________
+tests/test_acceptance_tools.py:608: in test_unwrap_keeps_s_out_of_argv_env_and_files
+    aba = load("aba")
+          ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_______________ test_the_real_classes_are_all_but_boot_and_kmod ________________
+tests/test_acceptance_tools.py:676: in test_the_real_classes_are_all_but_boot_and_kmod
+    pm = load("plant_matrix")
+         ^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/plant_matrix.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/plant_matrix.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+____________ test_boot_and_kmod_are_refused_on_the_real_board[boot] ____________
+tests/test_acceptance_tools.py:791: in test_boot_and_kmod_are_refused_on_the_real_board
+    pm = load("plant_matrix")
+         ^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/plant_matrix.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/plant_matrix.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+____________ test_boot_and_kmod_are_refused_on_the_real_board[kmod] ____________
+tests/test_acceptance_tools.py:791: in test_boot_and_kmod_are_refused_on_the_real_board
+    pm = load("plant_matrix")
+         ^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/plant_matrix.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/plant_matrix.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_______________ test_the_board_side_code_refuses_them_too[boot] ________________
+tests/test_acceptance_tools.py:803: in test_the_board_side_code_refuses_them_too
+    exec(compile(load("plant_matrix").AGENT, "agent", "exec"), ns)
+                 ^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/plant_matrix.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/plant_matrix.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_______________ test_the_board_side_code_refuses_them_too[kmod] ________________
+tests/test_acceptance_tools.py:803: in test_the_board_side_code_refuses_them_too
+    exec(compile(load("plant_matrix").AGENT, "agent", "exec"), ns)
+                 ^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/plant_matrix.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/plant_matrix.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_________ test_the_mock_matrix_finds_every_class_with_the_real_checker _________
+tests/test_acceptance_tools.py:812: in test_the_mock_matrix_finds_every_class_with_the_real_checker
+    pm = load("plant_matrix")
+         ^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/plant_matrix.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/plant_matrix.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+____ test_unplant_removes_only_its_own_plant_and_can_be_repeated[identity] _____
+tests/test_acceptance_tools.py:828: in test_unplant_removes_only_its_own_plant_and_can_be_repeated
+    pm = load("plant_matrix")
+         ^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/plant_matrix.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/plant_matrix.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+______ test_unplant_removes_only_its_own_plant_and_can_be_repeated[sudo] _______
+tests/test_acceptance_tools.py:828: in test_unplant_removes_only_its_own_plant_and_can_be_repeated
+    pm = load("plant_matrix")
+         ^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/plant_matrix.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/plant_matrix.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_______ test_unplant_removes_only_its_own_plant_and_can_be_repeated[ssh] _______
+tests/test_acceptance_tools.py:828: in test_unplant_removes_only_its_own_plant_and_can_be_repeated
+    pm = load("plant_matrix")
+         ^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/plant_matrix.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/plant_matrix.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+______ test_unplant_removes_only_its_own_plant_and_can_be_repeated[sched] ______
+tests/test_acceptance_tools.py:828: in test_unplant_removes_only_its_own_plant_and_can_be_repeated
+    pm = load("plant_matrix")
+         ^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/plant_matrix.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/plant_matrix.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+______ test_unplant_removes_only_its_own_plant_and_can_be_repeated[boot] _______
+tests/test_acceptance_tools.py:828: in test_unplant_removes_only_its_own_plant_and_can_be_repeated
+    pm = load("plant_matrix")
+         ^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/plant_matrix.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/plant_matrix.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_______ test_unplant_removes_only_its_own_plant_and_can_be_repeated[bin] _______
+tests/test_acceptance_tools.py:828: in test_unplant_removes_only_its_own_plant_and_can_be_repeated
+    pm = load("plant_matrix")
+         ^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/plant_matrix.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/plant_matrix.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+______ test_unplant_removes_only_its_own_plant_and_can_be_repeated[kmod] _______
+tests/test_acceptance_tools.py:828: in test_unplant_removes_only_its_own_plant_and_can_be_repeated
+    pm = load("plant_matrix")
+         ^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/plant_matrix.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/plant_matrix.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+______ test_unplant_removes_only_its_own_plant_and_can_be_repeated[mount] ______
+tests/test_acceptance_tools.py:828: in test_unplant_removes_only_its_own_plant_and_can_be_repeated
+    pm = load("plant_matrix")
+         ^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/plant_matrix.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/plant_matrix.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+______ test_unplant_removes_only_its_own_plant_and_can_be_repeated[proc] _______
+tests/test_acceptance_tools.py:828: in test_unplant_removes_only_its_own_plant_and_can_be_repeated
+    pm = load("plant_matrix")
+         ^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/plant_matrix.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/plant_matrix.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_______ test_unplant_removes_only_its_own_plant_and_can_be_repeated[tmp] _______
+tests/test_acceptance_tools.py:828: in test_unplant_removes_only_its_own_plant_and_can_be_repeated
+    pm = load("plant_matrix")
+         ^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/plant_matrix.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/plant_matrix.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_____ test_unplant_removes_only_its_own_plant_and_can_be_repeated[daolab] ______
+tests/test_acceptance_tools.py:828: in test_unplant_removes_only_its_own_plant_and_can_be_repeated
+    pm = load("plant_matrix")
+         ^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/plant_matrix.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/plant_matrix.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_________ test_unplant_never_removes_a_changed_file_or_follows_a_link __________
+tests/test_acceptance_tools.py:841: in test_unplant_never_removes_a_changed_file_or_follows_a_link
+    pm = load("plant_matrix")
+         ^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/plant_matrix.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/plant_matrix.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+____ test_the_real_board_is_reached_like_production_and_needs_its_baseline _____
+tests/test_acceptance_tools.py:857: in test_the_real_board_is_reached_like_production_and_needs_its_baseline
+    pm = load("plant_matrix")
+         ^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/plant_matrix.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/plant_matrix.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+______________________ test_readback_matches_the_profile _______________________
+tests/test_acceptance_tools.py:927: in test_readback_matches_the_profile
+    r = compare(before, board_state())
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:922: in compare
+    return load("readback").compare(hdr or header(), before, after, host_vars or HOST_VARS)
+           ^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/readback.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/readback.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_ test_readback_reports_each_mismatch_by_role_or_size[change0-driver:rpm_pf_b] _
+tests/test_acceptance_tools.py:942: in test_readback_reports_each_mismatch_by_role_or_size
+    assert problem in compare(board_state(), board_state(**change)).problems
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:922: in compare
+    return load("readback").compare(hdr or header(), before, after, host_vars or HOST_VARS)
+           ^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/readback.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/readback.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_ test_readback_reports_each_mismatch_by_role_or_size[change1-driver:rpm_pf_b] _
+tests/test_acceptance_tools.py:942: in test_readback_reports_each_mismatch_by_role_or_size
+    assert problem in compare(board_state(), board_state(**change)).problems
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:922: in compare
+    return load("readback").compare(hdr or header(), before, after, host_vars or HOST_VARS)
+           ^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/readback.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/readback.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_ test_readback_reports_each_mismatch_by_role_or_size[change2-changed:rpm_pf_a] _
+tests/test_acceptance_tools.py:942: in test_readback_reports_each_mismatch_by_role_or_size
+    assert problem in compare(board_state(), board_state(**change)).problems
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:922: in compare
+    return load("readback").compare(hdr or header(), before, after, host_vars or HOST_VARS)
+           ^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/readback.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/readback.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+__ test_readback_reports_each_mismatch_by_role_or_size[change3-unsafe:sdp_pf] __
+tests/test_acceptance_tools.py:942: in test_readback_reports_each_mismatch_by_role_or_size
+    assert problem in compare(board_state(), board_state(**change)).problems
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:922: in compare
+    return load("readback").compare(hdr or header(), before, after, host_vars or HOST_VARS)
+           ^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/readback.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/readback.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+___ test_readback_reports_each_mismatch_by_role_or_size[change4-unsafe:pem] ____
+tests/test_acceptance_tools.py:942: in test_readback_reports_each_mismatch_by_role_or_size
+    assert problem in compare(board_state(), board_state(**change)).problems
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:922: in compare
+    return load("readback").compare(hdr or header(), before, after, host_vars or HOST_VARS)
+           ^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/readback.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/readback.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+____ test_readback_reports_each_mismatch_by_role_or_size[change5-numvfs:1] _____
+tests/test_acceptance_tools.py:942: in test_readback_reports_each_mismatch_by_role_or_size
+    assert problem in compare(board_state(), board_state(**change)).problems
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:922: in compare
+    return load("readback").compare(hdr or header(), before, after, host_vars or HOST_VARS)
+           ^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/readback.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/readback.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_ test_readback_reports_each_mismatch_by_role_or_size[change6-hugepages:524288] _
+tests/test_acceptance_tools.py:942: in test_readback_reports_each_mismatch_by_role_or_size
+    assert problem in compare(board_state(), board_state(**change)).problems
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:922: in compare
+    return load("readback").compare(hdr or header(), before, after, host_vars or HOST_VARS)
+           ^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/readback.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/readback.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_ test_readback_reports_each_mismatch_by_role_or_size[change7-hugepages:2048] __
+tests/test_acceptance_tools.py:942: in test_readback_reports_each_mismatch_by_role_or_size
+    assert problem in compare(board_state(), board_state(**change)).problems
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:922: in compare
+    return load("readback").compare(hdr or header(), before, after, host_vars or HOST_VARS)
+           ^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/readback.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/readback.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+____________ test_readback_without_any_unsafe_device_is_not_a_pass _____________
+tests/test_acceptance_tools.py:949: in test_readback_without_any_unsafe_device_is_not_a_pass
+    assert "unsafe:none_found" in compare(before, before).problems
+                                  ^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:922: in compare
+    return load("readback").compare(hdr or header(), before, after, host_vars or HOST_VARS)
+           ^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/readback.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/readback.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_____________ test_readback_needs_a_profile_and_checks_its_inputs ______________
+tests/test_acceptance_tools.py:953: in test_readback_needs_a_profile_and_checks_its_inputs
+    rb, aba = load("readback"), load("aba")
+              ^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/readback.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/readback.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+________________ test_readback_collect_only_reads_a_fake_sysfs _________________
+tests/test_acceptance_tools.py:975: in test_readback_collect_only_reads_a_fake_sysfs
+    assert p.returncode == 0 and p.stderr == b""
+E   assert (2 == 0)
+E    +  where 2 = CompletedProcess(args=['/home/akshay/b114t/.venv/bin/python', '-I', '/home/akshay/b114t/scripts/acceptance/readback.py...in/python: can't open file '/home/akshay/b114t/scripts/acceptance/readback.py': [Errno 2] No such file or directory\n").returncode
+__________ test_the_default_tree_is_the_largest_that_fits_the_raw_cap __________
+tests/test_acceptance_tools.py:984: in test_the_default_tree_is_the_largest_that_fits_the_raw_cap
+    t = load("timing")
+        ^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/timing.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/timing.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_ test_the_comparison_uses_the_cleanup_window_and_the_job_timeout[secs0-100-True] _
+tests/test_acceptance_tools.py:997: in test_the_comparison_uses_the_cleanup_window_and_the_job_timeout
+    t = load("timing")
+        ^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/timing.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/timing.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_ test_the_comparison_uses_the_cleanup_window_and_the_job_timeout[secs1-200-False] _
+tests/test_acceptance_tools.py:997: in test_the_comparison_uses_the_cleanup_window_and_the_job_timeout
+    t = load("timing")
+        ^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/timing.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/timing.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_ test_the_comparison_uses_the_cleanup_window_and_the_job_timeout[secs2-0-False] _
+tests/test_acceptance_tools.py:997: in test_the_comparison_uses_the_cleanup_window_and_the_job_timeout
+    t = load("timing")
+        ^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/timing.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/timing.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+____________________ test_a_time_must_be_a_real_number[nan] ____________________
+tests/test_acceptance_tools.py:1010: in test_a_time_must_be_a_real_number
+    t = load("timing")
+        ^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/timing.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/timing.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+____________________ test_a_time_must_be_a_real_number[inf] ____________________
+tests/test_acceptance_tools.py:1010: in test_a_time_must_be_a_real_number
+    t = load("timing")
+        ^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/timing.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/timing.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+____________________ test_a_time_must_be_a_real_number[-1] _____________________
+tests/test_acceptance_tools.py:1010: in test_a_time_must_be_a_real_number
+    t = load("timing")
+        ^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/timing.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/timing.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_____________________ test_a_time_must_be_a_real_number[x] _____________________
+tests/test_acceptance_tools.py:1010: in test_a_time_must_be_a_real_number
+    t = load("timing")
+        ^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/timing.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/timing.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+______________ test_the_fetch_is_timed_the_way_production_fetches ______________
+tests/test_acceptance_tools.py:1017: in test_the_fetch_is_timed_the_way_production_fetches
+    t = load("timing")
+        ^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/timing.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/timing.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+______ test_capture_wipe_and_verify_run_the_real_scripts_on_a_small_tree _______
+tests/test_acceptance_tools.py:1042: in test_capture_wipe_and_verify_run_the_real_scripts_on_a_small_tree
+    t = load("timing")
+        ^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/timing.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/timing.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_______________ test_finish_never_removes_a_dir_it_did_not_make ________________
+tests/test_acceptance_tools.py:1070: in test_finish_never_removes_a_dir_it_did_not_make
+    t = load("timing")
+        ^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/timing.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/timing.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+__ test_the_board_side_code_parses_as_python_3_10_and_imports_only_the_stdlib __
+tests/test_acceptance_tools.py:1088: in test_the_board_side_code_parses_as_python_3_10_and_imports_only_the_stdlib
+    aba, pm = load("aba"), load("plant_matrix")
+              ^^^^^^^^^^^
+tests/test_acceptance_tools.py:49: in load
+    assert os.path.isfile(path), f"scripts/acceptance/{name}.py does not exist"
+E   AssertionError: scripts/acceptance/aba.py does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/scripts/acceptance/aba.py')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+_________ test_the_signoff_has_every_ten_two_item_and_names_real_tools _________
+tests/test_acceptance_tools.py:1103: in test_the_signoff_has_every_ten_two_item_and_names_real_tools
+    assert os.path.isfile(SIGNOFF), "docs/acceptance/p9-signoff.md does not exist"
+E   AssertionError: docs/acceptance/p9-signoff.md does not exist
+E   assert False
+E    +  where False = <function isfile at 0x760094c0c540>('/home/akshay/b114t/docs/acceptance/p9-signoff.md')
+E    +    where <function isfile at 0x760094c0c540> = <module 'posixpath' (frozen)>.isfile
+E    +      where <module 'posixpath' (frozen)> = os.path
+=============================== warnings summary ===============================
+tests/test_acceptance_tools.py::test_both_kinds_of_404_from_the_real_app
+  /home/akshay/b114t/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_acceptance_capacity.py:101: needs B-108a: the per-user and global snapshot quotas are not implemented yet
+FAILED tests/test_acceptance_tools.py::test_the_groups_are_the_ten_one_groups_and_every_listed_file_exists
+FAILED tests/test_acceptance_tools.py::test_every_phase_8_test_file_is_in_a_group
+FAILED tests/test_acceptance_tools.py::test_a_new_test_file_in_no_group_is_reported
+FAILED tests/test_acceptance_tools.py::test_the_table_has_both_venvs_and_each_run_pins_its_own_ansible
+FAILED tests/test_acceptance_tools.py::test_a_bad_group_run_fails_the_suite[1 failed, 2 passed, 1 error in 0.10s-1-row0]
+FAILED tests/test_acceptance_tools.py::test_a_bad_group_run_fails_the_suite[no tests ran in 0.01s-5-row1]
+FAILED tests/test_acceptance_tools.py::test_a_bad_group_run_fails_the_suite[3 passed in 0.10s-1-row2]
+FAILED tests/test_acceptance_tools.py::test_a_bad_group_run_fails_the_suite[crashed-0-row3]
+FAILED tests/test_acceptance_tools.py::test_a_token_file_must_be_exactly_0600[420]
+FAILED tests/test_acceptance_tools.py::test_a_token_file_must_be_exactly_0600[416]
+FAILED tests/test_acceptance_tools.py::test_a_token_file_must_be_exactly_0600[432]
+FAILED tests/test_acceptance_tools.py::test_a_token_file_must_be_exactly_0600[256]
+FAILED tests/test_acceptance_tools.py::test_a_token_file_must_be_exactly_0600[448]
+FAILED tests/test_acceptance_tools.py::test_a_token_file_must_be_exactly_0600[388]
+FAILED tests/test_acceptance_tools.py::test_a_0600_token_file_is_read_and_a_link_or_dir_is_refused
+FAILED tests/test_acceptance_tools.py::test_a_token_of_an_odd_shape_is_refused_without_an_echo[]
+FAILED tests/test_acceptance_tools.py::test_a_token_of_an_odd_shape_is_refused_without_an_echo[short]
+FAILED tests/test_acceptance_tools.py::test_a_token_of_an_odd_shape_is_refused_without_an_echo[tokAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\nX: y]
+FAILED tests/test_acceptance_tools.py::test_a_token_of_an_odd_shape_is_refused_without_an_echo[tokAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA x]
+FAILED tests/test_acceptance_tools.py::test_a_token_of_an_odd_shape_is_refused_without_an_echo[\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9\xe9]
+FAILED tests/test_acceptance_tools.py::test_a_missing_route_says_which_task_it_needs[B-108a]
+FAILED tests/test_acceptance_tools.py::test_a_missing_route_says_which_task_it_needs[B-108b]
+FAILED tests/test_acceptance_tools.py::test_the_api_s_own_404_is_not_a_missing_route
+FAILED tests/test_acceptance_tools.py::test_both_kinds_of_404_from_the_real_app
+FAILED tests/test_acceptance_tools.py::test_an_error_body_is_never_shown[AGE-SECRET-KEY-1QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ]
+FAILED tests/test_acceptance_tools.py::test_an_error_body_is_never_shown[body1]
+FAILED tests/test_acceptance_tools.py::test_an_error_body_is_never_shown[body2]
+FAILED tests/test_acceptance_tools.py::test_an_error_body_is_never_shown[\xff\xfe]
+FAILED tests/test_acceptance_tools.py::test_an_error_body_is_never_shown[body4]
+FAILED tests/test_acceptance_tools.py::test_plain_http_only_on_loopback[http://127.0.0.1:8080-True]
+FAILED tests/test_acceptance_tools.py::test_plain_http_only_on_loopback[http://localhost:8080/-True]
+FAILED tests/test_acceptance_tools.py::test_plain_http_only_on_loopback[http://[::1]:80-True]
+FAILED tests/test_acceptance_tools.py::test_plain_http_only_on_loopback[https://lab.example-True]
+FAILED tests/test_acceptance_tools.py::test_plain_http_only_on_loopback[http://10.0.0.5:8080-False]
+FAILED tests/test_acceptance_tools.py::test_plain_http_only_on_loopback[ftp://localhost-False]
+FAILED tests/test_acceptance_tools.py::test_plain_http_only_on_loopback[http://localhost@10.0.0.5-False]
+FAILED tests/test_acceptance_tools.py::test_plain_http_only_on_loopback[localhost:8080-False]
+FAILED tests/test_acceptance_tools.py::test_plain_http_only_on_loopback[http://127.0.0.1/x?y-False]
+FAILED tests/test_acceptance_tools.py::test_the_default_opener_follows_no_redirect_and_uses_no_proxy
+FAILED tests/test_acceptance_tools.py::test_aba_refuses_without_the_booked_flag
+FAILED tests/test_acceptance_tools.py::test_the_plant_matrix_refuses_without_the_booked_flag[run]
+FAILED tests/test_acceptance_tools.py::test_the_plant_matrix_refuses_without_the_booked_flag[hold]
+FAILED tests/test_acceptance_tools.py::test_the_plant_matrix_refuses_without_the_booked_flag[recover]
+FAILED tests/test_acceptance_tools.py::test_the_manifest_hash_does_not_depend_on_the_order
+FAILED tests/test_acceptance_tools.py::test_the_manifest_hash_sees_every_field[0-z]
+FAILED tests/test_acceptance_tools.py::test_the_manifest_hash_sees_every_field[1-dir]
+FAILED tests/test_acceptance_tools.py::test_the_manifest_hash_sees_every_field[2-2]
+FAILED tests/test_acceptance_tools.py::test_the_manifest_hash_sees_every_field[3-0600]
+FAILED tests/test_acceptance_tools.py::test_the_manifest_hash_sees_every_field[4-11]
+FAILED tests/test_acceptance_tools.py::test_the_manifest_of_a_real_tree_sees_modes_content_and_links
+FAILED tests/test_acceptance_tools.py::test_write_makes_the_same_tree_for_the_same_run_id
+FAILED tests/test_acceptance_tools.py::test_check_counts_what_is_not_skel_and_never_names_it
+FAILED tests/test_acceptance_tools.py::test_write_refuses_a_home_that_is_not_skel
+FAILED tests/test_acceptance_tools.py::test_ssh_is_strict_uses_only_the_given_key_and_sends_fixed_words
+FAILED tests/test_acceptance_tools.py::test_odd_access_details_are_refused[change0]
+FAILED tests/test_acceptance_tools.py::test_odd_access_details_are_refused[change1]
+FAILED tests/test_acceptance_tools.py::test_odd_access_details_are_refused[change2]
+FAILED tests/test_acceptance_tools.py::test_odd_access_details_are_refused[change3]
+FAILED tests/test_acceptance_tools.py::test_odd_access_details_are_refused[change4]
+FAILED tests/test_acceptance_tools.py::test_an_odd_answer_from_the_board_is_never_shown[]
+FAILED tests/test_acceptance_tools.py::test_an_odd_answer_from_the_board_is_never_shown[secret text\n]
+FAILED tests/test_acceptance_tools.py::test_an_odd_answer_from_the_board_is_never_shown[{"hash": "zz", "entries": 1}\n]
+FAILED tests/test_acceptance_tools.py::test_an_odd_answer_from_the_board_is_never_shown[{"hash": "0000000000000000000000000000000000000000000000000000000000000000"}\n]
+FAILED tests/test_acceptance_tools.py::test_an_odd_answer_from_the_board_is_never_shown[{"error": "SECRET"}\n]
+FAILED tests/test_acceptance_tools.py::test_unwrap_keeps_s_out_of_argv_env_and_files
+FAILED tests/test_acceptance_tools.py::test_the_real_classes_are_all_but_boot_and_kmod
+FAILED tests/test_acceptance_tools.py::test_boot_and_kmod_are_refused_on_the_real_board[boot]
+FAILED tests/test_acceptance_tools.py::test_boot_and_kmod_are_refused_on_the_real_board[kmod]
+FAILED tests/test_acceptance_tools.py::test_the_board_side_code_refuses_them_too[boot]
+FAILED tests/test_acceptance_tools.py::test_the_board_side_code_refuses_them_too[kmod]
+FAILED tests/test_acceptance_tools.py::test_the_mock_matrix_finds_every_class_with_the_real_checker
+FAILED tests/test_acceptance_tools.py::test_unplant_removes_only_its_own_plant_and_can_be_repeated[identity]
+FAILED tests/test_acceptance_tools.py::test_unplant_removes_only_its_own_plant_and_can_be_repeated[sudo]
+FAILED tests/test_acceptance_tools.py::test_unplant_removes_only_its_own_plant_and_can_be_repeated[ssh]
+FAILED tests/test_acceptance_tools.py::test_unplant_removes_only_its_own_plant_and_can_be_repeated[sched]
+FAILED tests/test_acceptance_tools.py::test_unplant_removes_only_its_own_plant_and_can_be_repeated[boot]
+FAILED tests/test_acceptance_tools.py::test_unplant_removes_only_its_own_plant_and_can_be_repeated[bin]
+FAILED tests/test_acceptance_tools.py::test_unplant_removes_only_its_own_plant_and_can_be_repeated[kmod]
+FAILED tests/test_acceptance_tools.py::test_unplant_removes_only_its_own_plant_and_can_be_repeated[mount]
+FAILED tests/test_acceptance_tools.py::test_unplant_removes_only_its_own_plant_and_can_be_repeated[proc]
+FAILED tests/test_acceptance_tools.py::test_unplant_removes_only_its_own_plant_and_can_be_repeated[tmp]
+FAILED tests/test_acceptance_tools.py::test_unplant_removes_only_its_own_plant_and_can_be_repeated[daolab]
+FAILED tests/test_acceptance_tools.py::test_unplant_never_removes_a_changed_file_or_follows_a_link
+FAILED tests/test_acceptance_tools.py::test_the_real_board_is_reached_like_production_and_needs_its_baseline
+FAILED tests/test_acceptance_tools.py::test_readback_matches_the_profile - As...
+FAILED tests/test_acceptance_tools.py::test_readback_reports_each_mismatch_by_role_or_size[change0-driver:rpm_pf_b]
+FAILED tests/test_acceptance_tools.py::test_readback_reports_each_mismatch_by_role_or_size[change1-driver:rpm_pf_b]
+FAILED tests/test_acceptance_tools.py::test_readback_reports_each_mismatch_by_role_or_size[change2-changed:rpm_pf_a]
+FAILED tests/test_acceptance_tools.py::test_readback_reports_each_mismatch_by_role_or_size[change3-unsafe:sdp_pf]
+FAILED tests/test_acceptance_tools.py::test_readback_reports_each_mismatch_by_role_or_size[change4-unsafe:pem]
+FAILED tests/test_acceptance_tools.py::test_readback_reports_each_mismatch_by_role_or_size[change5-numvfs:1]
+FAILED tests/test_acceptance_tools.py::test_readback_reports_each_mismatch_by_role_or_size[change6-hugepages:524288]
+FAILED tests/test_acceptance_tools.py::test_readback_reports_each_mismatch_by_role_or_size[change7-hugepages:2048]
+FAILED tests/test_acceptance_tools.py::test_readback_without_any_unsafe_device_is_not_a_pass
+FAILED tests/test_acceptance_tools.py::test_readback_needs_a_profile_and_checks_its_inputs
+FAILED tests/test_acceptance_tools.py::test_readback_collect_only_reads_a_fake_sysfs
+FAILED tests/test_acceptance_tools.py::test_the_default_tree_is_the_largest_that_fits_the_raw_cap
+FAILED tests/test_acceptance_tools.py::test_the_comparison_uses_the_cleanup_window_and_the_job_timeout[secs0-100-True]
+FAILED tests/test_acceptance_tools.py::test_the_comparison_uses_the_cleanup_window_and_the_job_timeout[secs1-200-False]
+FAILED tests/test_acceptance_tools.py::test_the_comparison_uses_the_cleanup_window_and_the_job_timeout[secs2-0-False]
+FAILED tests/test_acceptance_tools.py::test_a_time_must_be_a_real_number[nan]
+FAILED tests/test_acceptance_tools.py::test_a_time_must_be_a_real_number[inf]
+FAILED tests/test_acceptance_tools.py::test_a_time_must_be_a_real_number[-1]
+FAILED tests/test_acceptance_tools.py::test_a_time_must_be_a_real_number[x]
+FAILED tests/test_acceptance_tools.py::test_the_fetch_is_timed_the_way_production_fetches
+FAILED tests/test_acceptance_tools.py::test_capture_wipe_and_verify_run_the_real_scripts_on_a_small_tree
+FAILED tests/test_acceptance_tools.py::test_finish_never_removes_a_dir_it_did_not_make
+FAILED tests/test_acceptance_tools.py::test_the_board_side_code_parses_as_python_3_10_and_imports_only_the_stdlib
+FAILED tests/test_acceptance_tools.py::test_the_signoff_has_every_ten_two_item_and_names_real_tools
+109 failed, 3 passed, 1 skipped, 1 warning, 23 errors in 7.86s
+exit: 1

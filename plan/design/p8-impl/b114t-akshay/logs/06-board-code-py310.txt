@@ -1,0 +1,43 @@
+date: 2026-12-01T16:48:12Z
+HEAD: 999bf965f3a07c93eb66ce2bb4cc1df73c68780b
+venv: /home/akshay/.venvs/b109a-310
+python: Python 3.10.12
+ansible-core: not used
+command: smoke310.sh (mock matrix; home script; readback collect; timing capture + finish)
+----
+== plant_matrix run --mock
+identity: found tripwire:identity:1, removed, tripwire:ok
+sudo: found tripwire:sudo:1, removed, tripwire:ok
+ssh: found tripwire:ssh:1, removed, tripwire:ok
+sched: found tripwire:sched:1, removed, tripwire:ok
+boot: found tripwire:boot:1, removed, tripwire:ok
+bin: found tripwire:bin:1, removed, tripwire:ok
+kmod: found tripwire:kmod:1, removed, tripwire:ok
+mount: found tripwire:mount:1, removed, tripwire:ok
+proc: found tripwire:proc:1, removed, tripwire:ok
+tmp: found tripwire:tmp:1, removed, tripwire:ok
+daolab: found tripwire:daolab:1, removed, tripwire:ok
+rc=0
+== home script: check
+{"differ": 0, "login_files": 0, "tree": 0}
+== home script: write
+{"files": 9}
+== home script: manifest
+{"hash": "41aab4318ffae330cf9d6fb2246d01c38a92c8477b7988e6a0898203aa16548c", "entries": 9}
+== home script: check
+{"differ": 1, "login_files": 0, "tree": 1}
+== readback collect
+{"devices": {"0002:04:00.0": {"driver": "vfio-pci", "id": "177d:a063", "numvfs": 0}}, "format": "daolab-readback/1", "hugepages": {"524288": 4}}
+rc=0
+== timing capture (2 files)
+data_bytes=2097152
+raw_bytes=2109440
+age_bytes=2099277
+capture_sec=0.1
+rc=0
+== timing finish
+wipe_sec=0.0
+verify_sec=0.0
+rc=0
+left in the timing dir: 0
+exit: 0

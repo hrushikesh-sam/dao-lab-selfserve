@@ -1,0 +1,19 @@
+date: 2026-12-01T17:57:17Z
+workdir: /home/akshay/b114t
+HEAD: b9b1315540220408149bfddf9d8b2b3eb94f9c7f
+tree (index): 5518edf940b16c21c4345b03b624fb4818e47276
+venv: /home/akshay/b114t/.venv
+python: Python 3.12.13
+ansible-core: ansible-playbook [core 2.21.6]
+command: python -m pytest tests/test_acceptance_tools.py -q -p no:cacheprovider -rsf --tb=short
+----
+........................................................................ [ 53%]
+..............................................................           [100%]
+=============================== warnings summary ===============================
+tests/test_acceptance_tools.py::test_both_kinds_of_404_from_the_real_app
+  /home/akshay/b114t/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+134 passed, 1 warning in 11.37s
+exit: 0

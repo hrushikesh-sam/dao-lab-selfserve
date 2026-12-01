@@ -1,0 +1,132 @@
+date: 2026-12-01T16:46:54Z
+workdir: /home/akshay/b114t
+HEAD: 999bf965f3a07c93eb66ce2bb4cc1df73c68780b
+tree (index): 0ecc9409695dfb5415d466cfdd2e6946efdcd525
+venv: /home/akshay/b114t/.venv
+python: Python 3.12.13
+ansible-core: ansible-playbook [core 2.21.6]
+command: python -m pytest tests/test_acceptance_tools.py tests/test_acceptance_capacity.py -q -p no:cacheprovider -rsf --tb=short
+----
+........................................................................ [ 52%]
+.....................................FFFFFFFFFF..................s       [100%]
+=================================== FAILURES ===================================
+______________________ test_readback_matches_the_profile _______________________
+tests/test_acceptance_tools.py:962: in test_readback_matches_the_profile
+    r = compare(before, board_state())
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:957: in compare
+    return load("readback").compare(hdr or header(), before, after, host_vars or HOST_VARS)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+scripts/acceptance/readback.py:107: in compare
+    raise ToolError("hdr.json has no valid profile: there is nothing to compare")
+E   aba.ToolError: hdr.json has no valid profile: there is nothing to compare
+_ test_readback_reports_each_mismatch_by_role_or_size[change0-driver:rpm_pf_b] _
+tests/test_acceptance_tools.py:977: in test_readback_reports_each_mismatch_by_role_or_size
+    assert problem in compare(board_state(), board_state(**change)).problems
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:957: in compare
+    return load("readback").compare(hdr or header(), before, after, host_vars or HOST_VARS)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+scripts/acceptance/readback.py:107: in compare
+    raise ToolError("hdr.json has no valid profile: there is nothing to compare")
+E   aba.ToolError: hdr.json has no valid profile: there is nothing to compare
+_ test_readback_reports_each_mismatch_by_role_or_size[change1-driver:rpm_pf_b] _
+tests/test_acceptance_tools.py:977: in test_readback_reports_each_mismatch_by_role_or_size
+    assert problem in compare(board_state(), board_state(**change)).problems
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:957: in compare
+    return load("readback").compare(hdr or header(), before, after, host_vars or HOST_VARS)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+scripts/acceptance/readback.py:107: in compare
+    raise ToolError("hdr.json has no valid profile: there is nothing to compare")
+E   aba.ToolError: hdr.json has no valid profile: there is nothing to compare
+_ test_readback_reports_each_mismatch_by_role_or_size[change2-changed:rpm_pf_a] _
+tests/test_acceptance_tools.py:977: in test_readback_reports_each_mismatch_by_role_or_size
+    assert problem in compare(board_state(), board_state(**change)).problems
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:957: in compare
+    return load("readback").compare(hdr or header(), before, after, host_vars or HOST_VARS)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+scripts/acceptance/readback.py:107: in compare
+    raise ToolError("hdr.json has no valid profile: there is nothing to compare")
+E   aba.ToolError: hdr.json has no valid profile: there is nothing to compare
+__ test_readback_reports_each_mismatch_by_role_or_size[change3-unsafe:sdp_pf] __
+tests/test_acceptance_tools.py:977: in test_readback_reports_each_mismatch_by_role_or_size
+    assert problem in compare(board_state(), board_state(**change)).problems
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:957: in compare
+    return load("readback").compare(hdr or header(), before, after, host_vars or HOST_VARS)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+scripts/acceptance/readback.py:107: in compare
+    raise ToolError("hdr.json has no valid profile: there is nothing to compare")
+E   aba.ToolError: hdr.json has no valid profile: there is nothing to compare
+___ test_readback_reports_each_mismatch_by_role_or_size[change4-unsafe:pem] ____
+tests/test_acceptance_tools.py:977: in test_readback_reports_each_mismatch_by_role_or_size
+    assert problem in compare(board_state(), board_state(**change)).problems
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:957: in compare
+    return load("readback").compare(hdr or header(), before, after, host_vars or HOST_VARS)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+scripts/acceptance/readback.py:107: in compare
+    raise ToolError("hdr.json has no valid profile: there is nothing to compare")
+E   aba.ToolError: hdr.json has no valid profile: there is nothing to compare
+____ test_readback_reports_each_mismatch_by_role_or_size[change5-numvfs:1] _____
+tests/test_acceptance_tools.py:977: in test_readback_reports_each_mismatch_by_role_or_size
+    assert problem in compare(board_state(), board_state(**change)).problems
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:957: in compare
+    return load("readback").compare(hdr or header(), before, after, host_vars or HOST_VARS)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+scripts/acceptance/readback.py:107: in compare
+    raise ToolError("hdr.json has no valid profile: there is nothing to compare")
+E   aba.ToolError: hdr.json has no valid profile: there is nothing to compare
+_ test_readback_reports_each_mismatch_by_role_or_size[change6-hugepages:524288] _
+tests/test_acceptance_tools.py:977: in test_readback_reports_each_mismatch_by_role_or_size
+    assert problem in compare(board_state(), board_state(**change)).problems
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:957: in compare
+    return load("readback").compare(hdr or header(), before, after, host_vars or HOST_VARS)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+scripts/acceptance/readback.py:107: in compare
+    raise ToolError("hdr.json has no valid profile: there is nothing to compare")
+E   aba.ToolError: hdr.json has no valid profile: there is nothing to compare
+_ test_readback_reports_each_mismatch_by_role_or_size[change7-hugepages:2048] __
+tests/test_acceptance_tools.py:977: in test_readback_reports_each_mismatch_by_role_or_size
+    assert problem in compare(board_state(), board_state(**change)).problems
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:957: in compare
+    return load("readback").compare(hdr or header(), before, after, host_vars or HOST_VARS)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+scripts/acceptance/readback.py:107: in compare
+    raise ToolError("hdr.json has no valid profile: there is nothing to compare")
+E   aba.ToolError: hdr.json has no valid profile: there is nothing to compare
+____________ test_readback_without_any_unsafe_device_is_not_a_pass _____________
+tests/test_acceptance_tools.py:984: in test_readback_without_any_unsafe_device_is_not_a_pass
+    assert "unsafe:none_found" in compare(before, before).problems
+                                  ^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_acceptance_tools.py:957: in compare
+    return load("readback").compare(hdr or header(), before, after, host_vars or HOST_VARS)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+scripts/acceptance/readback.py:107: in compare
+    raise ToolError("hdr.json has no valid profile: there is nothing to compare")
+E   aba.ToolError: hdr.json has no valid profile: there is nothing to compare
+=============================== warnings summary ===============================
+tests/test_acceptance_tools.py::test_both_kinds_of_404_from_the_real_app
+  /home/akshay/b114t/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_acceptance_capacity.py:101: needs B-108a: the per-user and global snapshot quotas are not implemented yet
+FAILED tests/test_acceptance_tools.py::test_readback_matches_the_profile - ab...
+FAILED tests/test_acceptance_tools.py::test_readback_reports_each_mismatch_by_role_or_size[change0-driver:rpm_pf_b]
+FAILED tests/test_acceptance_tools.py::test_readback_reports_each_mismatch_by_role_or_size[change1-driver:rpm_pf_b]
+FAILED tests/test_acceptance_tools.py::test_readback_reports_each_mismatch_by_role_or_size[change2-changed:rpm_pf_a]
+FAILED tests/test_acceptance_tools.py::test_readback_reports_each_mismatch_by_role_or_size[change3-unsafe:sdp_pf]
+FAILED tests/test_acceptance_tools.py::test_readback_reports_each_mismatch_by_role_or_size[change4-unsafe:pem]
+FAILED tests/test_acceptance_tools.py::test_readback_reports_each_mismatch_by_role_or_size[change5-numvfs:1]
+FAILED tests/test_acceptance_tools.py::test_readback_reports_each_mismatch_by_role_or_size[change6-hugepages:524288]
+FAILED tests/test_acceptance_tools.py::test_readback_reports_each_mismatch_by_role_or_size[change7-hugepages:2048]
+FAILED tests/test_acceptance_tools.py::test_readback_without_any_unsafe_device_is_not_a_pass
+10 failed, 127 passed, 1 skipped, 1 warning in 18.90s
+exit: 1

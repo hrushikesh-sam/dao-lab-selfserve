@@ -1,0 +1,30 @@
+date: 2026-12-01T17:20:50Z
+HEAD: 999bf965f3a07c93eb66ce2bb4cc1df73c68780b
+tree (index): ee2b368e3612a332dd803c12f56b586495a8be8c
+command: scripts/acceptance/mock_suite.sh --logs <notes>/logs/09-mock-suite-groups (venv, python and ansible-core lines below)
+----
+venv .venv: Python 3.12.13, ansible-playbook [core 2.21.6]
+venv .venv-220: Python 3.12.13, ansible-playbook [core 2.20.11]
+logs: /home/akshay/notes/b114t/logs/09-mock-suite-groups
+
+group      venv                      passed  failed  skipped  result
+challenge  .venv                         39       0        0  ok
+challenge  .venv-220                     39       0        0  ok
+ticket     .venv                         73       0        0  ok
+ticket     .venv-220                     73       0        0  ok
+save       .venv                        324       0        0  ok
+save       .venv-220                    324       0        0  ok
+restore    .venv                        381       0        0  ok
+restore    .venv-220                    381       0        0  ok
+tripwire   .venv                        475       0        0  ok
+tripwire   .venv-220                    475       0        0  ok
+lifecycle  .venv                        188       0        1  ok
+lifecycle  .venv-220                    188       0        1  ok
+dashboard  .venv                         15       0        0  ok
+dashboard  .venv-220                     15       0        0  ok
+platform   .venv                        607       0        0  ok
+platform   .venv-220                    607       0        0  ok
+
+capacity (30 users, in lifecycle): headroom and retention tested.
+quotas: not tested, they need B-108a. key rotation: no tests yet, it needs B-106b.
+exit: 0

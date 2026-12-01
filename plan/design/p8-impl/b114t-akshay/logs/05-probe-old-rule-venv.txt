@@ -1,0 +1,21 @@
+date: 2026-12-01T16:48:11Z
+workdir: /home/akshay/b114t
+HEAD: 999bf965f3a07c93eb66ce2bb4cc1df73c68780b
+tree (index): 0ecc9409695dfb5415d466cfdd2e6946efdcd525
+venv: /home/akshay/b114t/.venv
+python: Python 3.12.13
+ansible-core: ansible-playbook [core 2.21.6]
+command: python -m pytest -p old_rule_plugin tests/test_acceptance_tools.py -k may_still_arrive or refused_is_closed -q -p no:cacheprovider --tb=short
+----
+F.                                                                       [100%]
+=================================== FAILURES ===================================
+__________ test_a_plant_that_may_still_arrive_stays_open_for_recover ___________
+tests/test_acceptance_tools.py:718: in test_a_plant_that_may_still_arrive_stays_open_for_recover
+    assert "recover" in str(e.value)
+E   AssertionError: assert 'recover' in 'board: no connection, or it timed out'
+E    +  where 'board: no connection, or it timed out' = str(ToolError('board: no connection, or it timed out'))
+E    +    where ToolError('board: no connection, or it timed out') = <ExceptionInfo ToolError('board: no connection, or it timed out') tblen=4>.value
+=========================== short test summary info ============================
+FAILED tests/test_acceptance_tools.py::test_a_plant_that_may_still_arrive_stays_open_for_recover
+1 failed, 1 passed, 132 deselected in 0.12s
+exit: 1

@@ -1,0 +1,9 @@
+date: 2026-12-01T17:20:57Z
+BASE: 999bf965f3a07c93eb66ce2bb4cc1df73c68780b
+patch sha256: 23138861eb6a7d985d79e320bbf01e84f7a4ff5d299fcf54d59f7507a4d846b5
+fresh worktree HEAD: 999bf965f3a07c93eb66ce2bb4cc1df73c68780b
+git apply --index rc=0
+tree: ee2b368e3612a332dd803c12f56b586495a8be8c
+expected: ee2b368e3612a332dd803c12f56b586495a8be8c
+TREE MATCH
+git diff --cached --check rc=0
