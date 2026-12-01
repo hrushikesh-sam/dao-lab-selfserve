@@ -504,15 +504,16 @@ optional: `{"skip_verify": false}`. In one transaction:
   set `available` at once.
 - `skip_verify: true`: the admin vouches the testbed is clean â€” every dirty reservation is
   moved to `released` and all its leases (quarantined ones too) are released now, and the setup
-  is set `available`; nothing runs. On a setup with `snapshot_enabled = 1` this is refused with
-  `409 invalid_state` and an audit row with `"refused": "snapshot_enabled"`; no reservation,
-  lease or availability state changes.
+  is set `available`; nothing runs. It is refused with `409 invalid_state` on a
+  snapshot-enabled setup (`"refused": "snapshot_enabled"`) or when any dirty reservation's
+  residue contains `tripwire:` (`"refused": "tripwire_residue"`), so one admin cannot bypass
+  two-admin accept/rebaseline; no reservation, lease or availability state changes.
 - A `maintenance` flag is never touched. Every call writes a `force_clean` audit row.
 
 â†’ `202 {"setup": "tb-01", "availability": "quarantined", "previous_availability":
 "quarantined", "skip_verify": false, "reservations": [12], "jobs": [<job object>]}`. Unknown
-setup â†’ `404`; a user token â†’ `403`; `skip_verify` on a snapshot-enabled setup â†’
-`409 invalid_state`.
+setup â†’ `404`; a user token â†’ `403`; `skip_verify` on a snapshot-enabled setup or with
+`tripwire:` residue â†’ `409 invalid_state`.
 
 **GET /admin/audit?limit=100** (B-55, admin) â†’ newest first, `limit` clamped to 1..1000:
 `[{"id", "actor", "action", "object_type", "object_id", "detail", "trace_id", "created_at"}]`.

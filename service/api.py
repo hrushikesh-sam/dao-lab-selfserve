@@ -587,6 +587,10 @@ def _dirty_object(conn, row) -> dict:
             "residue": job["error"] if job else None}
 
 
+def _residue_has_tripwire(conn, row) -> bool:
+    return "tripwire:" in (_dirty_object(conn, row)["residue"] or "")
+
+
 @app.get("/availability")
 def availability(usecase: str,
                  from_: str | None = Query(None, alias="from"),
@@ -664,11 +668,24 @@ def force_clean(name: str, body: ForceClean | None = None,
     flagging something they checked by hand). Every dirty reservation is released and its
     addresses freed now, without running anything. A `maintenance` flag is never touched.
     It is refused on a snapshot-enabled setup, where skipping the home check could hand
-    the next user the previous user's `/home/lab`."""
+    the next user the previous user's `/home/lab`, and when any dirty reservation's residue
+    contains `tripwire:`, which would bypass two-admin accept/rebaseline."""
     skip = bool(body and body.skip_verify)
     setup = models.setup_by_name(conn, name)
     if setup is None:
         raise DaolabError("not_found", 404, f"unknown setup: {name}", {"setup": name})
+    dirty = models.dirty_reservations(conn, setup["id"])
+    if skip:
+        tripwire_ids = [r["id"] for r in dirty if _residue_has_tripwire(conn, r)]
+        if tripwire_ids:
+            models.audit(conn, admin["username"], "force_clean", "setup", setup["id"], {
+                "setup": name, "skip_verify": True, "previous_availability": setup["availability"],
+                "availability": setup["availability"], "reservations": tripwire_ids,
+                "jobs": [], "refused": "tripwire_residue"})
+            raise DaolabError("invalid_state", 409,
+                              "skip_verify is refused when residue contains tripwire:",
+                              {"setup": name, "reason": "tripwire_residue",
+                               "reservations": tripwire_ids})
     if skip and setup["snapshot_enabled"]:
         models.audit(conn, admin["username"], "force_clean", "setup", setup["id"], {
             "setup": name, "skip_verify": True, "previous_availability": setup["availability"],
@@ -680,7 +697,6 @@ def force_clean(name: str, body: ForceClean | None = None,
     conn.execute("BEGIN IMMEDIATE")
     try:
         previous = setup["availability"]
-        dirty = models.dirty_reservations(conn, setup["id"])
         job_ids = []
         if skip:
             for r in dirty:

@@ -140,6 +140,28 @@ def test_skip_verify_is_refused_on_a_snapshot_enabled_setup(quarantined):
     assert models.from_json(event[0]["detail"])["refused"] == "snapshot_enabled"
 
 
+def test_skip_verify_is_refused_when_residue_has_tripwire(quarantined):
+    env, rid = quarantined
+    assert models.setup_by_name(env.conn, "tb-01")["snapshot_enabled"] == 0
+    cleanup = models.jobs_for_reservation(env.conn, rid, kind="cleanup")[-1]
+    env.conn.execute("UPDATE jobs SET error = ? WHERE id = ?",
+                     ("residue after cleanup: tripwire:sudo:2", cleanup["id"]))
+
+    r = force(env, skip_verify=True)
+
+    assert r.status_code == 409
+    error = r.json()["error"]
+    assert error["code"] == "invalid_state"
+    assert error["detail"]["reason"] == "tripwire_residue"
+    assert error["detail"]["reservations"] == [rid]
+    assert models.reservation_by_id(env.conn, rid)["state"] == "quarantined"
+    assert availability(env) == "quarantined"
+    assert [l["state"] for l in models.ip_leases_for_reservation(env.conn, rid)] == ["quarantined"]
+    [event] = [e for e in models.list_audit_events(env.conn) if e["action"] == "force_clean"]
+    detail = models.from_json(event["detail"])
+    assert detail["refused"] == "tripwire_residue" and detail["reservations"] == [rid]
+
+
 def test_maintenance_is_never_lifted_by_force_clean(quarantined):
     env, rid = quarantined
     models.set_setup_availability(env.conn, models.setup_by_name(env.conn, "tb-01")["id"],
