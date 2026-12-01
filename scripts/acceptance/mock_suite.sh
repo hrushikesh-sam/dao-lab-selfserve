@@ -63,6 +63,7 @@ files_of() {
       tests/test_approvals.py
       tests/test_migration_14.py
       tests/test_migrations_guard.py
+      tests/test_engine_wiring.py
       tests/test_acceptance_capacity.py" ;;
     dashboard) echo "
       tests/test_dashboard_lint.py
