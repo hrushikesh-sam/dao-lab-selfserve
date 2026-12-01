@@ -139,6 +139,15 @@ so without that an accept could hide another user's leftover. accept drops the i
 the class and count, once. rebaseline needs every item to match, collects the board again, checks
 that it differs from the baseline by exactly those counts, writes version N+1 (N is kept) and
 checks the board against it. A production baseline is refused.
+
+Controller steps (X-WIRE-1): after the pending jobs (step 4; B-112b-2's approvals are executed
+inside them) and before the orphan sweep, every tick removes expired restore tickets
+(tickets.sweep, count logged) and executes the due lost-key resets (keys.execute_due_resets: key
+revoked, every snapshot of it deleted, files then row). The ticket sweep uses the wall clock at
+that moment, like the ticket take: by then the tick's `now` may be many minutes old, and a ticket
+written during the jobs would look like one from the future and be removed. Each step logs its
+own failure (a fixed message and the error class) and never stops the tick. At start, unsafe swap
+is refused, but only when a setup has snapshot_enabled = 1 (Q-SWAP).
 """
 import argparse
 import json
@@ -155,7 +164,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-from . import agecli, config, health, hostcheck, ipam, migrations, models, otel
+from . import agecli, config, health, hostcheck, ipam, keys, migrations, models, otel
 from . import runner as runner_mod, scheduler, snapshots, tickets, tripwire
 from .runner import RunResult
 
@@ -742,8 +751,8 @@ _HEADER_KEYS = ["format", "compression", "public_id", "user_id", "setup", "hw_cl
 
 
 def _clock() -> datetime:
-    """The wall clock at the moment of the ticket take (DECISION 1: the ticket's TTL runs from
-    its file's mtime, so the tick's `now`, which may be minutes old, is not used)."""
+    """The wall clock at the moment of the ticket take or sweep (DECISION 1: the ticket's TTL runs
+    from its file's mtime, so the tick's `now`, which may be minutes old, is not used)."""
     return datetime.now(timezone.utc)
 
 
@@ -1166,6 +1175,30 @@ def _run_pending(db, rn, out: TickResult) -> None:
         _run_job(db, rn, job, out)
 
 
+# ---- controller steps: ticket sweep and due key resets (X-WIRE-1) ----------------------
+
+def _sweep_tickets() -> None:
+    """Every tick: expired restore tickets go. tickets.sweep logs the count itself."""
+    try:
+        tickets.sweep(_clock(), mountinfo=TICKET_MOUNTINFO)
+    except Exception as e:                           # noqa: BLE001 — never stop the tick
+        log.error("ticket sweep step failed: %s", type(e).__name__)
+
+
+def _execute_due_resets(db, now: datetime) -> None:
+    """Every tick: approved lost-key resets whose hold is over. keys.execute_due_resets opens its
+    own transaction and rolls it back on a failure, so the next tick tries again. B-108a's
+    snapshot_holds.delete_snapshot will replace the callback (same two arguments)."""
+    try:
+        root = _snapshot_root()
+        n = keys.execute_due_resets(
+            db, _ts(now), lambda conn, row: snapshots.delete_snapshot(conn, row, root))
+        if n:
+            log.info("event=key_resets executed=%d", n)
+    except Exception as e:                           # noqa: BLE001 — never stop the tick
+        log.error("key reset step failed: %s", type(e).__name__)
+
+
 # ---- the tick + entry point ----------------------------------------------------------
 
 def tick(db: sqlite3.Connection, now: datetime, rn=None,
@@ -1184,6 +1217,8 @@ def tick(db: sqlite3.Connection, now: datetime, rn=None,
     out.expired = _expire_active(db, now)
     out.started = _start_due(db, now, cfg)
     _run_pending(db, rn, out)
+    _sweep_tickets()                                 # X-WIRE-1: these two after the jobs
+    _execute_due_resets(db, now)
     _sweep_orphans(db, rn, out)
     query = health_query if health_query is not None else _health_query()
     if query is not None:
@@ -1233,6 +1268,12 @@ def main(argv: list[str] | None = None) -> int:
     try:
         migrations.refuse_reverted_schema(db)    # a reverted v13 DB passes the check above
     except migrations.RevertedSchema as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    try:
+        if hostcheck.snapshots_in_use(db):           # Q-SWAP: never checked with snapshots off
+            hostcheck.require_safe_swap()
+    except hostcheck.HostCheckError as e:            # a fixed message
         print(f"error: {e}", file=sys.stderr)
         return 1
     if config.settings.job_timeout_sec <= 0:
