@@ -1,0 +1,174 @@
+date: 2026-12-01T03:29:09Z
+workdir: /home/akshay/b111b
+HEAD: ad8ffa86d3dc43602691629ae65f003046d60db0
+venv: /home/akshay/b111b/.venv
+python: Python 3.12.13
+ansible-core: ansible-playbook [core 2.21.6]
+command: python -m pytest tests/test_engine_replay.py tests/test_profile_e2e.py -q -p no:cacheprovider -rsf --tb=short
+----
+.FFFFFFFFFF............................................................. [ 85%]
+..........F.                                                             [100%]
+=================================== FAILURES ===================================
+_______________ test_a_skip_reported_by_the_script_succeeds_too ________________
+tests/test_engine_replay.py:138: in test_a_skip_reported_by_the_script_succeeds_too
+    assert (a["status"], a["reason"], a["replay"]) == ("restored", "replay:usecase_differs",
+E   AssertionError: assert ('restored', 'ok', 'skipped') == ('restored', ...s', 'skipped')
+E     
+E     At index 1 diff: 'ok' != 'replay:usecase_differs'
+E     Use -v to get more diff
+_______ test_the_engine_skips_a_replay_it_must_not_run[ansible-usecase] ________
+tests/test_engine_replay.py:162: in test_the_engine_skips_a_replay_it_must_not_run
+    assert (job["state"], job["error"]) == ("succeeded", None)
+E   AssertionError: assert ('failed', 'r...823ff2d05b1c') == ('succeeded', None)
+E     
+E     At index 0 diff: 'failed' != 'succeeded'
+E     Use -v to get more diff
+------------------------------ Captured log call -------------------------------
+WARNING  daolab.engine:engine.py:842 event=restore_incomplete reservation=1 public_id=fc0f11cbdb460f542ec7823ff2d05b1c reason=replay:bad_report
+_____ test_the_engine_skips_a_replay_it_must_not_run[ansible-not-allowed] ______
+tests/test_engine_replay.py:162: in test_the_engine_skips_a_replay_it_must_not_run
+    assert (job["state"], job["error"]) == ("succeeded", None)
+E   AssertionError: assert ('failed', 'r...285ced9c3443') == ('succeeded', None)
+E     
+E     At index 0 diff: 'failed' != 'succeeded'
+E     Use -v to get more diff
+------------------------------ Captured log call -------------------------------
+WARNING  daolab.engine:engine.py:842 event=restore_incomplete reservation=1 public_id=9108f8077b18ac899d7d285ced9c3443 reason=replay:bad_report
+_________ test_the_engine_skips_a_replay_it_must_not_run[ansible-both] _________
+tests/test_engine_replay.py:162: in test_the_engine_skips_a_replay_it_must_not_run
+    assert (job["state"], job["error"]) == ("succeeded", None)
+E   AssertionError: assert ('failed', 'r...c4f18546800f') == ('succeeded', None)
+E     
+E     At index 0 diff: 'failed' != 'succeeded'
+E     Use -v to get more diff
+------------------------------ Captured log call -------------------------------
+WARNING  daolab.engine:engine.py:842 event=restore_incomplete reservation=1 public_id=71f111c470276b48bb9bc4f18546800f reason=replay:bad_report
+_________ test_the_engine_skips_a_replay_it_must_not_run[mock-usecase] _________
+tests/test_engine_replay.py:167: in test_the_engine_skips_a_replay_it_must_not_run
+    assert rn.seen == [] and rn.order == ["stage"]
+E   AssertionError: assert ([{'state': 'r...': 'uc', ...}] == []
+E     
+E     Left contains one more item: {'state': 'running', 'steps': ['stage_snapshot', 'restore_started', 'replay_started'], 'profile': {'schema': 'daolab-p...''}, {'role': 'rpm_pf_b', 'bdf': '0002:04:00.0', 'id': '177d:a063', 'driver': 'vfio-pci'}], ...}, 'usecase': 'uc', ...}
+E     Use -v to get more diff)
+_______ test_the_engine_skips_a_replay_it_must_not_run[mock-not-allowed] _______
+tests/test_engine_replay.py:167: in test_the_engine_skips_a_replay_it_must_not_run
+    assert rn.seen == [] and rn.order == ["stage"]
+E   AssertionError: assert ([{'state': 'r...': 'uc', ...}] == []
+E     
+E     Left contains one more item: {'state': 'running', 'steps': ['stage_snapshot', 'restore_started', 'replay_started'], 'profile': {'schema': 'daolab-p...''}, {'role': 'rpm_pf_b', 'bdf': '0002:04:00.0', 'id': '177d:a063', 'driver': 'vfio-pci'}], ...}, 'usecase': 'uc', ...}
+E     Use -v to get more diff)
+__________ test_the_engine_skips_a_replay_it_must_not_run[mock-both] ___________
+tests/test_engine_replay.py:167: in test_the_engine_skips_a_replay_it_must_not_run
+    assert rn.seen == [] and rn.order == ["stage"]
+E   AssertionError: assert ([{'state': 'r...': 'uc', ...}] == []
+E     
+E     Left contains one more item: {'state': 'running', 'steps': ['stage_snapshot', 'restore_started', 'replay_started'], 'profile': {'schema': 'daolab-p...''}, {'role': 'rpm_pf_b', 'bdf': '0002:04:00.0', 'id': '177d:a063', 'driver': 'vfio-pci'}], ...}, 'usecase': 'uc', ...}
+E     Use -v to get more diff)
+______ test_the_engine_skips_a_replay_it_must_not_run[no-replay-usecase] _______
+tests/test_engine_replay.py:162: in test_the_engine_skips_a_replay_it_must_not_run
+    assert (job["state"], job["error"]) == ("succeeded", None)
+E   AssertionError: assert ('failed', 'r...06c8b08469d8') == ('succeeded', None)
+E     
+E     At index 0 diff: 'failed' != 'succeeded'
+E     Use -v to get more diff
+------------------------------ Captured log call -------------------------------
+WARNING  daolab.engine:engine.py:842 event=restore_incomplete reservation=1 public_id=9c2795b4b110120b6cbd06c8b08469d8 reason=replay:no_runner
+____ test_the_engine_skips_a_replay_it_must_not_run[no-replay-not-allowed] _____
+tests/test_engine_replay.py:162: in test_the_engine_skips_a_replay_it_must_not_run
+    assert (job["state"], job["error"]) == ("succeeded", None)
+E   AssertionError: assert ('failed', 'r...30a7aa1ddd60') == ('succeeded', None)
+E     
+E     At index 0 diff: 'failed' != 'succeeded'
+E     Use -v to get more diff
+------------------------------ Captured log call -------------------------------
+WARNING  daolab.engine:engine.py:842 event=restore_incomplete reservation=1 public_id=9c89091171d3dad99b8c30a7aa1ddd60 reason=replay:no_runner
+________ test_the_engine_skips_a_replay_it_must_not_run[no-replay-both] ________
+tests/test_engine_replay.py:162: in test_the_engine_skips_a_replay_it_must_not_run
+    assert (job["state"], job["error"]) == ("succeeded", None)
+E   AssertionError: assert ('failed', 'r...5f8cb1f66219') == ('succeeded', None)
+E     
+E     At index 0 diff: 'failed' != 'succeeded'
+E     Use -v to get more diff
+------------------------------ Captured log call -------------------------------
+WARNING  daolab.engine:engine.py:842 event=restore_incomplete reservation=1 public_id=28ecc79da11f6eee4dca5f8cb1f66219 reason=replay:no_runner
+__ test_without_the_sign_off_the_restore_succeeds_and_the_replay_never_starts __
+tests/test_profile_e2e.py:203: in test_without_the_sign_off_the_restore_succeeds_and_the_replay_never_starts
+    assert (job["state"], job["error"]) == ("succeeded", None), e2e.lab.stdout[-3000:]
+E   AssertionError: 
+E     PLAY [resolve the setup] *******************************************************
+E     
+E     TASK [load the setup YAML (manual runs only)] **********************************
+E     skipping: [localhost]
+E     
+E     TASK [build the member list from the setup YAML (manual runs only)] ************
+E     skipping: [localhost]
+E     
+E     TASK [load the use-case YAML (manual, non-diy runs only)] **********************
+E     skipping: [localhost]
+E     
+E     TASK [where the playbooks live (imported playbooks see their own playbook_dir)] ***
+E     ok: [localhost]
+E     
+E     TASK [fill in what a manual run did not pass] **********************************
+E     ok: [localhost]
+E     
+E     TASK [find the DPU member and the dom0s] ***************************************
+E     ok: [localhost]
+E     
+E     TASK [a setup must have at least one XCP-ng host] ******************************
+E     ok: [localhost] => {
+E         "changed": false,
+E         "msg": "All assertions passed"
+E     }
+E     
+E     TASK [add the dom0s to r_dom0 (not when VMs are off - DAOLAB_DEPLOY_VMS - so no play reaches them)] ***
+E     skipping: [localhost]
+E     
+E     TASK [add the DPU to r_dpu (and `dpu`, the group the VPP / SmartNIC runbook playbooks target)] ***
+E     ok: [localhost]
+E     
+E     PLAY [replay the device profile on the DPU] ************************************
+E     
+E     TASK [every input has its strict shape (before any use)] ***********************
+E     ok: [dpu-01]
+E     
+E     TASK [the board changes need sign-off (DAOLAB_ALLOW_DESTRUCTIVE)] **************
+E     [ERROR]: Task failed: Action failed: profile replay: needs the owner's sign-off (DAOLAB_ALLOW_DESTRUCTIVE)
+E     Origin: /home/akshay/b111b/playbooks/profile_replay.yml:81:7
+E     
+E     79         quiet: true
+E     80
+E     81     - name: the board changes need sign-off (DAOLAB_ALLOW_DESTRUCTIVE)
+E              ^ column 7
+E     
+E     fatal: [dpu-01]: FAILED! => {"assertion": "allow_destructive_changes | default(false) | bool", "changed": false, "evaluated_to": false, "msg": "profile replay: needs the owner's sign-off (DAOLAB_ALLOW_DESTRUCTIVE)"}
+E     
+E     PLAY RECAP *********************************************************************
+E     dpu-01                     : ok=1    changed=0    unreachable=0    failed=1    skipped=0    rescued=0    ignored=0   
+E     localhost                  : ok=5    changed=0    unreachable=0    failed=0    skipped=4    rescued=0    ignored=0   
+E     
+E     [WARNING]: Skipping callback plugin 'community.general.opentelemetry', unable to load
+E     
+E   assert ('failed', 'r...57ac6894a32e') == ('succeeded', None)
+E     
+E     At index 0 diff: 'failed' != 'succeeded'
+E     Use -v to get more diff
+------------------------------ Captured log call -------------------------------
+WARNING  daolab.engine:engine.py:429 event=tripwire_skipped reason=no_baseline count=1
+INFO     daolab.tickets:tickets.py:154 ticket written: user_id=2 public_id=a1e5d36158b8b5e8c30857ac6894a32e
+INFO     daolab.dputransport:dputransport.py:142 event=dpu_run rc=0 status=restored reason=ok files=5
+WARNING  daolab.engine:engine.py:842 event=restore_incomplete reservation=2 public_id=a1e5d36158b8b5e8c30857ac6894a32e reason=replay:run_failed
+=========================== short test summary info ============================
+FAILED tests/test_engine_replay.py::test_a_skip_reported_by_the_script_succeeds_too
+FAILED tests/test_engine_replay.py::test_the_engine_skips_a_replay_it_must_not_run[ansible-usecase]
+FAILED tests/test_engine_replay.py::test_the_engine_skips_a_replay_it_must_not_run[ansible-not-allowed]
+FAILED tests/test_engine_replay.py::test_the_engine_skips_a_replay_it_must_not_run[ansible-both]
+FAILED tests/test_engine_replay.py::test_the_engine_skips_a_replay_it_must_not_run[mock-usecase]
+FAILED tests/test_engine_replay.py::test_the_engine_skips_a_replay_it_must_not_run[mock-not-allowed]
+FAILED tests/test_engine_replay.py::test_the_engine_skips_a_replay_it_must_not_run[mock-both]
+FAILED tests/test_engine_replay.py::test_the_engine_skips_a_replay_it_must_not_run[no-replay-usecase]
+FAILED tests/test_engine_replay.py::test_the_engine_skips_a_replay_it_must_not_run[no-replay-not-allowed]
+FAILED tests/test_engine_replay.py::test_the_engine_skips_a_replay_it_must_not_run[no-replay-both]
+FAILED tests/test_profile_e2e.py::test_without_the_sign_off_the_restore_succeeds_and_the_replay_never_starts
+11 failed, 73 passed in 34.18s
+exit: 1

@@ -1,0 +1,12 @@
+date: 2026-12-01T03:29:58Z
+workdir: /home/akshay/b111b
+HEAD: ad8ffa86d3dc43602691629ae65f003046d60db0
+venv: /home/akshay/b111b/.venv
+python: Python 3.12.13
+ansible-core: ansible-playbook [core 2.21.6]
+command: python -m pytest tests/test_engine_replay.py tests/test_profile_e2e.py -q -p no:cacheprovider -rsf --tb=short
+----
+........................................................................ [ 85%]
+............                                                             [100%]
+84 passed in 36.72s
+exit: 0

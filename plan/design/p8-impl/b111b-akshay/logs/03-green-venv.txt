@@ -1,0 +1,28 @@
+date: 2026-11-30T19:42:43Z
+workdir: /home/akshay/b111b
+HEAD: ad8ffa86d3dc43602691629ae65f003046d60db0
+venv: /home/akshay/b111b/.venv
+python: Python 3.12.13
+ansible-core: ansible-playbook [core 2.21.6]
+command: python -m pytest tests/test_engine_replay.py tests/test_profile_e2e.py tests/test_snapshots.py tests/test_engine_restore.py tests/test_playbooks_profile.py -q -p no:cacheprovider -rsf --tb=short
+----
+........................................................................ [ 30%]
+F....................................................................... [ 60%]
+........................................................................ [ 90%]
+........................                                                 [100%]
+=================================== FAILURES ===================================
+_________ test_capture_then_restore_then_replay_applied_and_read_back __________
+tests/test_profile_e2e.py:183: in test_capture_then_restore_then_replay_applied_and_read_back
+    assert (a["status"], a["reason"], a["files"], a["replay"]) == ("restored", "ok", 2, "applied")
+E   AssertionError: assert ('restored', ... 5, 'applied') == ('restored', ... 2, 'applied')
+E     
+E     At index 2 diff: 5 != 2
+E     Use -v to get more diff
+------------------------------ Captured log call -------------------------------
+WARNING  daolab.engine:engine.py:429 event=tripwire_skipped reason=no_baseline count=1
+INFO     daolab.tickets:tickets.py:154 ticket written: user_id=2 public_id=88a4a58a4d54963b22e80bffb956a862
+INFO     daolab.dputransport:dputransport.py:142 event=dpu_run rc=0 status=restored reason=ok files=5
+=========================== short test summary info ============================
+FAILED tests/test_profile_e2e.py::test_capture_then_restore_then_replay_applied_and_read_back
+1 failed, 239 passed in 90.79s (0:01:30)
+exit: 1

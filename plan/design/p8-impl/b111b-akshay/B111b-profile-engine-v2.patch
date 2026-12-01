@@ -1,0 +1,1336 @@
+diff --git a/service/engine.py b/service/engine.py
+index bf1b0e8..4701bdb 100644
+--- a/service/engine.py
++++ b/service/engine.py
+@@ -101,11 +101,25 @@ files and a strict hdr.json; the runner can stage and reach the DPU), the swap c
+ ticket is taken with the wall clock at that moment (its 5-minute TTL runs from the API's write,
+ so it is taken before the slow copy) and S checked against hdr.json's s_recipient, then the
+ staging (snapshot_stage.yml: ciphertext only), a `restore_started` step, and the DPU script over
+-dputransport with S on its stdin. restored: audited. refused: the job fails, the home was not
+-touched, no residue. partial or a transport failure: residue restore_incomplete:<public_id> and
+-the SETUP is quarantined (not the slot's leased IPs, which its VMs still use; the end-of-slot
+-cleanup releases them as usual). A job crash recovery replays after `restore_started` is
+-restore_incomplete without contacting the DPU again. The snapshot row is never written.
++dputransport with S on its stdin. restored: the profile replay below, then audited. refused: the
++job fails, the home was not touched, no residue. partial or a transport failure: residue
++restore_incomplete:<public_id> and the SETUP is quarantined (not the slot's leased IPs, which its
++VMs still use; the end-of-slot cleanup releases them as usual). A job crash recovery replays after
++`restore_started` is restore_incomplete without contacting the DPU again. The snapshot row is
++never written.
++
++Device profile (B-111b; design v1.1 §6 restore step 4, Q-REPLAY): the save of a snapshot-enabled
++setup also records hdr.json's `profile` (or null). After `restored`, when it is not null, the
++engine first decides whether the replay may run. Another use case than the booking's
++(usecase_differs), or no owner's sign-off (DAOLAB_ALLOW_DESTRUCTIVE off: replay_not_allowed): it is
++skipped, the playbook is not started, and the job succeeds, because nothing on the board was
++touched. Otherwise it records a `replay_started` step and runs profile_replay.yml BEFORE the job
++is finished. applied (or skipped by the script's own use case check): the job succeeds. A replay
++that ran with any other result (refused, partial, a failed run, a missing or invalid report) is
++restore_incomplete as above; the home stays restored. `replay_started` comes after
++`restore_started`, so a crash during the replay follows the same rule. Every snapshot_restore audit
++row has the result as `replay`. Its `reason` is replay:<code> when the replay was skipped or went
++wrong, and `replayed` (as above) after a crash.
+ 
+ Tripwire (B-112b-2; design v1.1 §3): every verify_clean above, in all four cleanup / reconcile
+ paths, is followed by the tripwire check when the DPU's recorded hw_class has a baseline in
+@@ -715,7 +729,8 @@ def _run_reconcile_snapshot(db, rn, job, res, ctx, sink, out: TickResult) -> Run
+ # ---- B-110: restore a saved snapshot into the owner's live home -------------------------------
+ 
+ RESTORE_STARTED = "restore_started"               # the step recorded just before the DPU run
+-RESTORE_REPLAY_ENABLED = False                    # B-111's profile replay hook (off until B-111)
++REPLAY_STARTED = "replay_started"                 # ... and just before the profile replay
++RESTORE_REPLAY_ENABLED = True                     # B-111b: replay hdr.json's profile, if any
+ TICKET_MOUNTINFO = tickets.DEFAULT_MOUNTINFO
+ DPU_RESTORE_DIR = runner_mod.DPU_RESTORE_DIR
+ DPU_RESTORE_SCRIPT = DPU_RESTORE_DIR + "/daolab-restore.py"
+@@ -755,7 +770,8 @@ def _restore_header(path: str, row, ctx) -> dict:
+           and isinstance(hdr["age_sha256"], str)
+           and snapshots.SHA256_RE.fullmatch(hdr["age_sha256"]) is not None
+           and isinstance(hdr["s_recipient"], str)
+-          and agecli.RECIPIENT_RE.fullmatch(hdr["s_recipient"]) is not None)
++          and agecli.RECIPIENT_RE.fullmatch(hdr["s_recipient"]) is not None
++          and (hdr["profile"] is None or snapshots.profile_ok(hdr["profile"])))
+     if not ok:
+         raise _RestoreFail("restore:bad_header")
+     return hdr
+@@ -801,9 +817,12 @@ def _restore_checks(db, rn, job, res, ctx):
+     return row, paths, hdr, transport
+ 
+ 
+-def _restore_audit(db, job, row_id, public_id, status, reason, files=0) -> None:
++def _restore_audit(db, job, row_id, public_id, status, reason, files=0, replay="none") -> None:
++    """`replay` (B-111b): none (no replay ran), applied, skipped, refused, partial, failed (the
++    run), bad_report, or interrupted (a crash after `replay_started`)."""
+     _audit(db, job, "snapshot_restore", {"snapshot_id": row_id, "public_id": public_id,
+-                                         "status": status, "reason": reason, "files": files})
++                                         "status": status, "reason": reason, "files": files,
++                                         "replay": replay})
+ 
+ 
+ def _quarantine_setup_only(db, res) -> None:
+@@ -816,14 +835,15 @@ def _quarantine_setup_only(db, res) -> None:
+         models.set_setup_availability(db, res["setup_id"], "quarantined")
+ 
+ 
+-def _restore_incomplete(db, job, res, row_id, public_id, reason, files=0) -> RunResult:
++def _restore_incomplete(db, job, res, row_id, public_id, reason, files=0,
++                        replay="none") -> RunResult:
+     result = RunResult(ok=False, residue=(runner_mod.residue_item("restore_incomplete",
+                                                                   public_id),),
+                        error=f"residue after restore: restore_incomplete:{public_id}")
+     with _txn(db):
+         _finish(db, job["id"], result)
+         _quarantine_setup_only(db, res)
+-        _restore_audit(db, job, row_id, public_id, "partial", reason, files)
++        _restore_audit(db, job, row_id, public_id, "partial", reason, files, replay)
+     log.warning("event=restore_incomplete reservation=%s public_id=%s reason=%s",
+                 res["id"], public_id, reason)
+     return result
+@@ -843,12 +863,41 @@ def _unstage(rn, ctx, sink, public_id) -> None:
+         _call(lambda c, s: unstage(c, s, public_id=public_id), ctx, sink, "unstage")
+ 
+ 
++def _replay_profile(rn, ctx, sink, public_id, profile) -> tuple[str, str]:
++    """B-111b: put the recorded profile back. Returns the audit's replay status and a fixed
++    reason; only `applied` and `skipped` are good. The two skips decided here start nothing;
++    profile_replay.yml and its script check both again."""
++    if profile["usecase"] != ctx["usecase"]:         # Q-REPLAY
++        return "skipped", "usecase_differs"
++    if not config.settings.allow_destructive:        # the owner's sign-off, as for the deploys
++        return "skipped", "replay_not_allowed"
++    sink(REPLAY_STARTED, "ok", public_id)            # also counts as job activity (B-26)
++    replay = getattr(rn, "replay", None)
++    if not callable(replay):
++        return "failed", "no_runner"
++    try:
++        result, report = replay(ctx, sink, profile=profile)
++    except Exception as e:                           # noqa: BLE001 — not proven: fail closed
++        log.error("profile replay of reservation %s failed: %s", ctx["id"], type(e).__name__)
++        return "failed", "run_failed"
++    if report is None and not result.ok:
++        return "failed", "run_failed"
++    if not runner_mod.replay_report_ok(report):
++        return "bad_report", "bad_report"
++    if report["status"] in ("applied", "skipped") and not result.ok:
++        return "failed", "run_failed"
++    return report["status"], report["reason"]
++
++
+ def _run_restore(db, rn, job, res, ctx, sink) -> RunResult:
+     job = models.job_by_id(db, job["id"])
+-    started = [s for s in models.job_steps(job) if s["name"] == RESTORE_STARTED]
++    done = models.job_steps(job)
++    started = [s for s in done if s["name"] == RESTORE_STARTED]
+     if started:                                      # Q-2: a replay after the DPU run began
+         public_id = started[-1].get("detail") or "unknown"
+-        return _restore_incomplete(db, job, res, job["snapshot_id"], public_id, "replayed")
++        cut = any(s["name"] == REPLAY_STARTED for s in done)
++        return _restore_incomplete(db, job, res, job["snapshot_id"], public_id, "replayed",
++                                   replay="interrupted" if cut else "none")
+     try:
+         row, paths, hdr, transport = _restore_checks(db, rn, job, res, ctx)
+     except _RestoreFail as e:
+@@ -899,12 +948,17 @@ def _run_restore(db, rn, job, res, ctx, sink) -> RunResult:
+         del s                                        # Python can't zero memory; drop the reference
+     status, reason, files = out["status"], out["reason"], out["files"]
+     if status == "restored" and rc == 0:
++        replay = "none"
++        if RESTORE_REPLAY_ENABLED and hdr["profile"] is not None:   # before the job succeeds
++            replay, why = _replay_profile(rn, ctx, sink, pid, hdr["profile"])
++            if replay not in ("applied", "skipped"):
++                return _restore_incomplete(db, job, res, sid, pid, f"replay:{why}", files, replay)
++            if replay == "skipped":
++                reason = f"replay:{why}"
+         result = RunResult(ok=True)
+         with _txn(db):
+             _finish(db, job["id"], result)
+-            _restore_audit(db, job, sid, pid, "restored", reason, files)
+-        if RESTORE_REPLAY_ENABLED and callable(getattr(rn, "replay", None)):
+-            pass                                     # B-111 adds the profile replay here
++            _restore_audit(db, job, sid, pid, "restored", reason, files, replay)
+         return result
+     if status == "refused" and rc != 0:              # the script left the home untouched
+         code = f"restore_refused:{reason}"
+diff --git a/service/runner.py b/service/runner.py
+index d964534..11bfd33 100644
+--- a/service/runner.py
++++ b/service/runner.py
+@@ -62,6 +62,14 @@ SNAPSHOT_RECIPIENT_RE = re.compile(r"^age1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{58}
+ # daolab-restore.py over dputransport with S on stdin, never through Ansible)
+ STAGE_STEPS = ("stage_snapshot",)
+ SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
++# B-111b: the device profile's replay after a restore (profile_replay.yml): the one-line report
++# of daolab-profile.py, with its closed list of reasons
++REPLAY_STEPS = ("replay_profile",)
++REPLAY_KEYS = ("status", "reason", "bound", "unsafe", "skipped", "mismatch")
++REPLAY_REASONS = ("ok", "bad_args", "bad_profile", "usecase_differs", "hugepages_missing",
++                  "marker_failed", "unsafe_device", "device_mismatch", "device_busy",
++                  "driver_missing", "hugepages_limit", "hugepages_mismatch",
++                  "readback_mismatch", "write_failed", "read_failed")
+ DPU_RESTORE_DIR = "/var/lib/daolab/restore"
+ RESTORE_SCRIPT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                               "playbooks", "files", "daolab-restore.py")
+@@ -157,6 +165,11 @@ class Runner(Protocol):
+               age_sha256: str) -> tuple[RunResult, dict | None]: ...
+     def unstage(self, res: Mapping, step: StepSink, *, public_id: str) -> RunResult: ...
+     def transport_for(self, res: Mapping): ...
++    # B-111b, the replay of hdr.json's device profile after a restore (optional: without it a
++    # restore whose replay the engine doesn't skip is restore_incomplete). Returns (result, the
++    # replay's report or None); the engine checks the report with replay_report_ok.
++    def replay(self, res: Mapping, step: StepSink, *,
++               profile: dict) -> tuple[RunResult, dict | None]: ...
+     # B-112b-2, the tripwire (optional: without it a setup that has a baseline is never clean).
+     # Stages the checker and runs it with `data` (the baseline, or the collect document) as its
+     # stdin; returns (rc, stdout) for service.tripwire to parse. Raises a fixed-code
+@@ -183,6 +196,22 @@ def stage_args_ok(public_id, src, age_sha256) -> bool:
+             and isinstance(age_sha256, str) and SHA256_RE.fullmatch(age_sha256) is not None)
+ 
+ 
++def replay_report_ok(doc) -> bool:
++    """The replay's report exactly as daolab-profile.py's contract says (B-111b)."""
++    if not isinstance(doc, dict) or list(doc) != list(REPLAY_KEYS):
++        return False
++    status, reason = doc["status"], doc["reason"]
++    if not isinstance(status, str) or not isinstance(reason, str) or reason not in REPLAY_REASONS:
++        return False
++    if not all(type(doc[k]) is int and doc[k] >= 0 for k in REPLAY_KEYS[2:]):
++        return False
++    if status == "applied":
++        return reason == "ok" and doc["unsafe"] == 0 and doc["mismatch"] == 0
++    if status == "skipped":
++        return reason == "usecase_differs"
++    return status in ("refused", "partial") and reason not in ("ok", "usecase_differs")
++
++
+ def dpu_member(res: Mapping) -> str:
+     """The inventory name of the setup's one `kind: dpu` member (as tasks/resolve.yml)."""
+     from . import dputransport
+@@ -390,6 +419,10 @@ class MockRunner:
+     ``fail_stage = True`` makes it fail. `transport_for` returns `transport` (a test sets it;
+     None means this runner can't reach a DPU).
+ 
++    B-111b: for a snapshot-enabled reservation a saved capture also reports `profile` (None
++    unless a test sets it). `replay` answers applied, or skipped when the profile's use case is
++    not the booking's, as daolab-profile.py does.
++
+     B-112b-2: `tripwire` answers "tripwire:ok"; with both `transport` and `dpu_root` set it runs
+     the checker a test put on the fake DPU instead."""
+ 
+@@ -408,6 +441,7 @@ class MockRunner:
+         self.vms: set[str] = set()       # the "testbed": VM names a deploy created (B-73)
+         self.empty_home = False          # B-109c: the capture finds the home equal to skel
+         self.captured: list[str] = []    # public ids of the captures run (public, not secret)
++        self.profile: dict | None = None  # B-111b: what an enabled setup's capture records
+         self.wiped: set[int] = set()     # reservations whose home was wiped
+         self.dpu_root: str | None = None  # B-110: where stage puts the files (None: nowhere)
+         self.transport = None            # B-110: the DPU transport for restores
+@@ -555,9 +589,11 @@ class MockRunner:
+             fh.write(data)
+         step(CAPTURE_STEPS[0])
+         step(CAPTURE_STEPS[1])
+-        return RunResult(ok=True), {"status": "saved", "reason": "ok", "raw_bytes": 10240,
+-                                    "age_bytes": len(data),
+-                                    "age_sha256": hashlib.sha256(data).hexdigest()}
++        report = {"status": "saved", "reason": "ok", "raw_bytes": 10240, "age_bytes": len(data),
++                  "age_sha256": hashlib.sha256(data).hexdigest()}
++        if _field(res, "snapshot_enabled", False):
++            report["profile"] = self.profile
++        return RunResult(ok=True), report
+ 
+     def wipe(self, res: Mapping, step: StepSink, *, allowed: bool) -> RunResult:
+         """B-109c: home_wipe.yml without a DPU (the same gate: exactly True)."""
+@@ -616,6 +652,16 @@ class MockRunner:
+                     pass
+         return RunResult(ok=True)
+ 
++    def replay(self, res: Mapping, step: StepSink, *,
++               profile: dict) -> tuple[RunResult, dict | None]:
++        """B-111b: profile_replay.yml without a DPU (the use case check only)."""
++        self._sleep(self.step_sec)
++        same = profile["usecase"] == _field(res, "usecase")
++        step(REPLAY_STEPS[0])
++        return RunResult(ok=True), {"status": "applied" if same else "skipped",
++                                    "reason": "ok" if same else "usecase_differs",
++                                    "bound": 0, "unsafe": 0, "skipped": 0, "mismatch": 0}
++
+     def transport_for(self, res: Mapping):
+         if self.transport is None:
+             raise RunnerError("this runner has no DPU transport")
+@@ -669,6 +715,7 @@ class AnsibleRunner:
+       verify_clean  verify_clean.yml  (B-70)          orphans     orphans.yml   (B-73)
+       capture       snapshot_capture.yml (B-109)      wipe        home_wipe.yml (B-109)
+       tripwire      tripwire_stage.yml (B-112b-2), then the checker over dputransport
++      replay        profile_replay.yml (B-111b)
+ 
+     Extra vars are the playbook contract (plan/04): the reservation context's scalars plus the
+     structured `daolab_*` facts, the API URL + internal secret for the callbacks, and the
+@@ -688,7 +735,7 @@ class AnsibleRunner:
+                  "verify_clean": "verify_clean.yml", "reconcile": "reconcile.yml",
+                  "orphans": "orphans.yml", "snapshot_capture": "snapshot_capture.yml",
+                  "home_wipe": "home_wipe.yml", "snapshot_stage": "snapshot_stage.yml",
+-                 "tripwire_stage": "tripwire_stage.yml"}
++                 "tripwire_stage": "tripwire_stage.yml", "profile_replay": "profile_replay.yml"}
+     STEP_PREFIX = "step: "
+     _DONE = {"runner_on_ok": "ok", "runner_on_skipped": "skipped",
+              "runner_on_failed": "failed", "runner_on_unreachable": "failed"}
+@@ -867,13 +914,15 @@ class AnsibleRunner:
+ 
+     def capture(self, res, step, *, recipient, public_id, cap_bytes, fetch_to):
+         """B-109c: snapshot_capture.yml with exactly the four snapshot extra vars (S's PUBLIC
+-        recipient, the row's public_id, the raw cap, the controller fetch path). Returns
+-        (result, the capture script's report or None)."""
++        recipient, the row's public_id, the raw cap, the controller fetch path); B-111b: for a
++        snapshot-enabled setup it also records the device profile. Returns (result, the capture
++        script's report or None)."""
+         if not snapshot_args_ok(recipient, public_id, cap_bytes, fetch_to):
+             return RunResult(ok=False, error="snapshot capture: bad input"), None
+         return self._play("snapshot_capture", "snapshot_capture", res, step, extra={
+             "daolab_snapshot_recipient": recipient, "daolab_snapshot_public_id": public_id,
+-            "daolab_snapshot_cap_bytes": int(cap_bytes), "daolab_snapshot_fetch_to": fetch_to})
++            "daolab_snapshot_cap_bytes": int(cap_bytes), "daolab_snapshot_fetch_to": fetch_to,
++            **({"daolab_profile_enabled": True} if _field(res, "snapshot_enabled", False) else {})})
+ 
+     def wipe(self, res, step, *, allowed):
+         """B-109c: home_wipe.yml; daolab_wipe_allowed is True only for exactly True."""
+@@ -897,6 +946,14 @@ class AnsibleRunner:
+         return self._play("snapshot_stage", "snapshot_stage", res, step, extra={
+             "daolab_restore_public_id": public_id, "daolab_restore_unstage": True})[0]
+ 
++    def replay(self, res, step, *, profile):
++        """B-111b: profile_replay.yml. The profile is untrusted (the user was root on the board),
++        so it goes as a 0600 file that is removed after the run; only its path is an extra var.
++        The booking's use case and the owner's sign-off are the usual extra vars, as for a
++        deploy. Returns (result, the replay's report or None)."""
++        return self._play("profile_replay", "profile_replay", res, step,
++                          files={"daolab_profile_file": profile})
++
+     def transport_for(self, res):
+         """B-110: ssh to the setup's DPU as the inventory says (dputransport.SshTransport)."""
+         from . import dputransport
+diff --git a/service/snapshots.py b/service/snapshots.py
+index 2e4f537..d01e1af 100644
+--- a/service/snapshots.py
++++ b/service/snapshots.py
+@@ -22,6 +22,10 @@ wipe; the wipe is allowed only for a `saved` row (with its three files) or a hom
+ found equal to skel (`wipe_allowed`). Every failure keeps the home: the caller raises home:lab
+ and quarantines.
+ 
++The device profile (B-111b): a saved report may end with one more key, `profile`, which goes into
++hdr.json for the restore's replay. It comes from a board its user was root on, so `profile_ok`
++checks all of it. A profile that can't be used is stored as null and never costs the save.
++
+ Safe diagnostics only: audits and logs carry ids, public ids, states, counts and fixed reason
+ codes (REASONS). Never a path, a file name or key material.
+ """
+@@ -46,6 +50,7 @@ HEADROOM_MARGIN = 64 << 20                 # free >= 2 x cap + this before a cap
+ PUBLIC_ID_RE = re.compile(r"^[0-9a-f]{32}$")
+ SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+ REPORT_KEYS = ("status", "reason", "raw_bytes", "age_bytes", "age_sha256")
++PROFILE_KEY = "profile"                    # B-111b: the one key a saved report may have after them
+ STATUSES = ("saved", "empty", "refused")
+ # daolab-capture.py's closed list (B-109a)
+ SCRIPT_REASONS = ("ok", "empty_home", "path_unsafe", "home_missing", "home_not_dir", "home_owner",
+@@ -175,9 +180,74 @@ def _count(value) -> bool:
+     return isinstance(value, int) and not isinstance(value, bool) and 0 <= value < 2 ** 63
+ 
+ 
++# daolab-profile/1: the rules of playbooks/files/daolab-profile.py's `_valid` and its size limit
++# (a DPU script, so it can't be imported here; tests/test_snapshots.py compares the two).
++PROFILE_SCHEMA = "daolab-profile/1"
++PROFILE_MAX = 1 << 16                      # the most the replay reads
++_PROFILE_KEYS = {"schema", "hw_class", "usecase", "devices", "hugepages", "vf_counts"}
++_DEVICE_KEYS = {"role", "bdf", "id", "driver"}
++_NAME_RE = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
++_ROLE_RE = re.compile(r"[a-z][a-z0-9_]{0,31}")
++_BDF_RE = re.compile(r"[0-9a-f]{4}:[0-9a-f]{2}:[01][0-9a-f]\.[0-7]")
++_ID_RE = re.compile(r"[0-9a-f]{4}:[0-9a-f]{4}")
++_DRIVER_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
++_SIZE_RE = re.compile(r"[1-9][0-9]{0,9}")
++
++
++def _shape(value, regex) -> bool:
++    return isinstance(value, str) and regex.fullmatch(value) is not None
++
++
++def _name(value) -> bool:
++    return _shape(value, _NAME_RE) and len(value) <= 64
++
++
++def _upto(value, top: int) -> bool:
++    return type(value) is int and 0 <= value <= top
++
++
++def profile_ok(doc) -> bool:
++    """True only for exactly daolab-profile/1, small enough for the replay to read."""
++    if not isinstance(doc, dict) or set(doc) != _PROFILE_KEYS or doc["schema"] != PROFILE_SCHEMA:
++        return False
++    if not (_name(doc["usecase"]) and (doc["hw_class"] == "" or _name(doc["hw_class"]))):
++        return False
++    devices, pages, vfs = doc["devices"], doc["hugepages"], doc["vf_counts"]
++    if not (isinstance(devices, list) and len(devices) <= 32
++            and isinstance(pages, dict) and isinstance(vfs, dict)):
++        return False
++    for d in devices:
++        if not (isinstance(d, dict) and set(d) == _DEVICE_KEYS and _shape(d["role"], _ROLE_RE)
++                and _shape(d["bdf"], _BDF_RE) and _shape(d["id"], _ID_RE)
++                and (d["driver"] == "" or _shape(d["driver"], _DRIVER_RE))):
++            return False
++    roles = {d["role"] for d in devices}
++    if len(roles) != len(devices) or len({d["bdf"] for d in devices}) != len(devices):
++        return False
++    return (all(_shape(k, _SIZE_RE) and _upto(v, 2 ** 31 - 1) for k, v in pages.items())
++            and all(k in roles and _upto(v, 65535) for k, v in vfs.items())
++            and len(json.dumps(doc).encode()) <= PROFILE_MAX)
++
++
++def _drop_bad_profile(report, ctx):
++    """B-111a Q6: a profile that isn't valid, or isn't about this booking's use case and
++    hw_class, becomes null before check_report. Nothing else in the report changes."""
++    profile = report.get(PROFILE_KEY) if isinstance(report, dict) else None
++    if profile is None or (profile_ok(profile) and profile["usecase"] == ctx.get("usecase")
++                           and profile["hw_class"] == (ctx.get("hw_class") or "")):
++        return report
++    log.warning("event=snapshot_profile status=dropped")
++    return {**report, PROFILE_KEY: None}
++
++
+ def check_report(doc) -> dict:
+-    """The capture script's JSON exactly as its contract says, else bad_report."""
+-    if not isinstance(doc, dict) or list(doc) != list(REPORT_KEYS):
++    """The capture script's JSON exactly as its contract says, else bad_report. Only a saved
++    report may have the sixth key, `profile` (B-111b): daolab-profile/1 or null."""
++    if not isinstance(doc, dict) or list(doc) not in ([*REPORT_KEYS],
++                                                      [*REPORT_KEYS, PROFILE_KEY]):
++        raise SnapshotError("bad_report")
++    if PROFILE_KEY in doc and not (doc["status"] == "saved" and (
++            doc[PROFILE_KEY] is None or profile_ok(doc[PROFILE_KEY]))):
+         raise SnapshotError("bad_report")
+     status, reason, sha = doc["status"], doc["reason"], doc["age_sha256"]
+     if status not in STATUSES or reason not in SCRIPT_REASONS or not isinstance(sha, str):
+@@ -218,12 +288,12 @@ def verify_fetched(path: str, doc: dict) -> None:
+ 
+ 
+ def header(ctx, row, doc: dict, s_recipient: str) -> dict:
+-    """hdr.json (§5.8): plaintext, no user data. `profile` stays null until B-111."""
++    """hdr.json (§5.8): plaintext, no user data. `profile` is the report's, or null (B-111b)."""
+     return {"format": FORMAT, "compression": COMPRESSION, "public_id": row["public_id"],
+             "user_id": row["user_id"], "setup": ctx.get("setup"), "hw_class": ctx.get("hw_class"),
+             "usecase": ctx.get("usecase"), "created_at": row["created_at"],
+             "raw_bytes": doc["raw_bytes"], "age_sha256": doc["age_sha256"],
+-            "s_recipient": s_recipient, "profile": None}
++            "s_recipient": s_recipient, "profile": doc.get(PROFILE_KEY)}
+ 
+ 
+ # ---- rows ---------------------------------------------------------------------------------
+@@ -407,7 +477,7 @@ def save(conn, rn, job, res, ctx, sink, settings=None) -> Outcome:
+                                      cap_bytes=int(s.snapshot_cap_bytes), fetch_to=part)
+         except Exception:                                      # noqa: BLE001 — fail closed
+             raise SnapshotError("runner_error") from None
+-        doc = check_report(report)
++        doc = check_report(_drop_bad_profile(report, ctx))
+         if doc["status"] == "refused":
+             return _fail(conn, job, res, root, sid, pid, "refused", doc["reason"])
+         if doc["status"] == "empty":
+diff --git a/tests/test_engine_replay.py b/tests/test_engine_replay.py
+new file mode 100644
+index 0000000..5ad197f
+--- /dev/null
++++ b/tests/test_engine_replay.py
+@@ -0,0 +1,481 @@
++"""B-111b: the device profile replay inside the engine's restore job (design v1.1 §6, restore
++step 4; Q-REPLAY; B-111a's interface).
++
++After the DPU script reports `restored`, and only when hdr.json has a profile:
++
++  another use case, or no owner's sign-off  decided by the engine: `skipped`, the playbook is
++                                            not started, the job succeeds (nothing was touched)
++  otherwise: step `replay_started` -> rn.replay (profile_replay.yml) -> only then the finish
++
++  applied, skipped (by the script)          the job succeeds
++  refused, partial, a failed run, no report
++  or one outside the contract               restore_incomplete:<public_id>, the SETUP quarantined
++                                            (not the slot's IPs); the home stays restored
++  no profile                                no replay, status `none`
++
++Every snapshot_restore audit row has the `replay` status. A job that crashed after
++`restore_started` (so also during the replay) is never run again on the DPU.
++
++The mock runner stands in for the playbooks; test_profile_e2e.py runs the real ones.
++"""
++import dataclasses
++import json
++import logging
++import os
++import stat
++import types
++from datetime import datetime, timedelta, timezone
++
++import pytest
++
++from service import config, engine, models, runner, snapshots
++from service.dputransport import TransportError
++from service.runner import CLEANUP_STEPS, VERIFY_CLEAN_STEPS, AnsibleRunner, MockRunner, RunResult
++from tests.test_engine_restore import (CANARY, RW, Crash, FakeTransport, Rn, _search,  # noqa: F401
++                                       audits, db_dump, fake_recipient, rw, settings, steps, tick)
++from tests.test_snapshots import BAD_PROFILE_NAMES, World, _dpu_tests, good_profile
++
++REPORT = {"status": "applied", "reason": "ok", "bound": 1, "unsafe": 0, "skipped": 1,
++          "mismatch": 0}
++PLANT = "PLANTED-b111b"
++
++
++@pytest.fixture(autouse=True)
++def runtime_dir(tmp_path, monkeypatch):
++    """The runner's per-run files stay under tmp_path, so the canary search covers them."""
++    d = tmp_path / "runtime"
++    d.mkdir(mode=0o700)
++    monkeypatch.setenv("DAOLAB_RUNTIME_DIR", str(d))
++
++
++def sign_off(monkeypatch, on):
++    monkeypatch.setattr(config, "settings",
++                        dataclasses.replace(config.settings, allow_destructive=on))
++
++
++@pytest.fixture(autouse=True)
++def signed_off(settings, monkeypatch):
++    """DAOLAB_ALLOW_DESTRUCTIVE is on, except where a test turns it off."""
++    sign_off(monkeypatch, True)
++
++
++def set_profile(rw, profile):
++    path = snapshots.paths(rw.s.snapshot_root, rw.w.uid, rw.pid)["hdr"]
++    with open(path) as fh:
++        hdr = json.load(fh)
++    hdr["profile"] = profile
++    with open(path, "w") as fh:
++        json.dump(hdr, fh)
++
++
++class Replay(Rn):
++    """Rn whose replay records what the job looked like when it ran, then answers `answer`
++    (None: MockRunner's own answer)."""
++
++    def __init__(self, db, transport=None, answer=None, **kw):
++        super().__init__(FakeTransport() if transport is None else transport, **kw)
++        self.db, self.answer, self.seen = db, answer, []
++
++    def replay(self, res, step, *, profile):
++        self.order.append("replay")
++        job = models.job_by_id(self.db, res["job_id"])
++        self.seen.append({"state": job["state"], "steps": steps(job), "profile": profile,
++                          "usecase": res["usecase"], "restored": len(self.transport.calls),
++                          "audits": len(audits(self.db, "snapshot_restore"))})
++        if isinstance(self.answer, BaseException):
++            raise self.answer
++        if self.answer is not None:
++            return self.answer
++        return super().replay(res, step, profile=profile)
++
++
++def run(rw, rn, profile="good"):
++    set_profile(rw, good_profile() if profile == "good" else profile)
++    rw.ticket()
++    jid = rw.job()
++    tick(rw.db, rn)
++    return rw.jobrow(jid)
++
++
++def incomplete(rw, job, replay, reason):
++    """B-110's Q-5 rule, with the replay in the audit row. The restore itself was complete."""
++    assert (job["state"], job["error"]) == (
++        "failed", f"residue after restore: restore_incomplete:{rw.pid}")
++    assert rw.availability() == "quarantined"
++    assert rw.lease_states() == ["leased"] and rw.w.res()["state"] == "active"
++    [a] = audits(rw.db, "snapshot_restore")
++    assert a == {"job": job["id"], "attempt": job["attempt"], "snapshot_id": rw.sid,
++                 "public_id": rw.pid, "status": "partial", "reason": reason, "files": 4,
++                 "replay": replay}
++
++
++# ---- the results that succeed -----------------------------------------------------------------
++
++def test_applied_succeeds_and_only_after_the_replay(rw, fake_recipient):
++    rn = Replay(rw.db)
++    before = rw.row()
++    job = run(rw, rn)
++    assert job["state"] == "succeeded", job["error"]
++    assert rn.order == ["stage", "replay"]
++    [seen] = rn.seen
++    assert (seen["state"], seen["restored"], seen["audits"]) == ("running", 1, 0)
++    assert seen["steps"][-2:] == ["restore_started", "replay_started"]
++    assert seen["profile"] == good_profile() and seen["usecase"] == "uc"
++    assert steps(job)[-1] == "replay_profile"
++    [a] = audits(rw.db, "snapshot_restore")
++    assert a == {"job": job["id"], "attempt": 1, "snapshot_id": rw.sid, "public_id": rw.pid,
++                 "status": "restored", "reason": "ok", "files": 4, "replay": "applied"}
++    assert rw.availability() == "available" and rw.row() == before
++
++
++def test_a_skip_reported_by_the_script_succeeds_too(rw, fake_recipient):
++    """The engine checks the use case first; the script's own check stays a second layer."""
++    rn = Replay(rw.db, answer=(OK, _report("skipped", "usecase_differs")))
++    job = run(rw, rn)
++    assert job["state"] == "succeeded", job["error"]
++    assert len(rn.seen) == 1
++    [a] = audits(rw.db, "snapshot_restore")
++    assert (a["status"], a["reason"], a["replay"]) == ("restored", "replay:usecase_differs",
++                                                       "skipped")
++    assert rw.availability() == "available"
++
++
++@pytest.mark.parametrize("usecase,allowed,reason", [
++    ("vpp", True, "replay:usecase_differs"),
++    ("uc", False, "replay:replay_not_allowed"),
++    ("vpp", False, "replay:usecase_differs"),
++], ids=["usecase", "not-allowed", "both"])
++@pytest.mark.parametrize("backend", ["ansible", "mock", "no-replay"])
++def test_the_engine_skips_a_replay_it_must_not_run(rw, fake_recipient, monkeypatch, backend,
++                                                   usecase, allowed, reason):
++    """Nothing was touched, so nothing is quarantined (the booking's use case is "uc")."""
++    sign_off(monkeypatch, allowed)
++    fake = FakeRun({"snapshot_stage.yml": {"staged": True, "owner_uid": os.getuid()}})
++    if backend == "ansible":
++        rn = real_runner(rw, fake, FakeTransport(), allow_destructive=allowed)
++    else:
++        rn = Replay(rw.db)
++        if backend == "no-replay":
++            rn.replay = None
++    before = rw.row()
++    job = run(rw, rn, good_profile(usecase=usecase))
++    assert (job["state"], job["error"]) == ("succeeded", None)
++    if backend == "ansible":                                   # the playbook never started
++        assert [k["playbook"] for k in fake.calls] == ["snapshot_stage.yml"]
++        assert fake.files == []
++    else:
++        assert rn.seen == [] and rn.order == ["stage"]
++    assert "restore_started" in steps(job) and "replay_started" not in steps(job)
++    [a] = audits(rw.db, "snapshot_restore")
++    assert a == {"job": job["id"], "attempt": 1, "snapshot_id": rw.sid, "public_id": rw.pid,
++                 "status": "restored", "reason": reason, "files": 4, "replay": "skipped"}
++    assert "restore_incomplete" not in db_dump(rw.db)           # no residue
++    assert rw.availability() == "available" and rw.lease_states() == ["leased"]
++    assert rw.w.res()["state"] == "active" and rw.row() == before
++
++
++def test_no_profile_means_no_replay(rw, fake_recipient):
++    rn = Replay(rw.db, answer=AssertionError("replay called without a profile"))
++    job = run(rw, rn, None)
++    assert job["state"] == "succeeded", job["error"]
++    assert rn.seen == [] and "replay_started" not in steps(job)
++    assert audits(rw.db, "snapshot_restore")[0]["replay"] == "none"
++
++
++# ---- the results that quarantine --------------------------------------------------------------
++
++def _report(status, reason, **over):
++    return {**REPORT, "status": status, "reason": reason, "bound": 0, **over}
++
++
++OK, BAD = RunResult(ok=True), RunResult(ok=False, error=PLANT)
++
++
++@pytest.mark.parametrize("answer,replay,reason", [
++    ((BAD, _report("refused", "hugepages_missing")), "refused", "replay:hugepages_missing"),
++    ((BAD, _report("partial", "unsafe_device", unsafe=1)), "partial", "replay:unsafe_device"),
++    ((BAD, _report("partial", "readback_mismatch", mismatch=1)), "partial",
++     "replay:readback_mismatch"),
++    ((OK, _report("partial", "device_busy", mismatch=1)), "partial", "replay:device_busy"),
++    ((BAD, None), "failed", "replay:run_failed"),
++    ((BAD, REPORT), "failed", "replay:run_failed"),              # applied, but the run failed
++    ((BAD, _report("skipped", "usecase_differs")), "failed", "replay:run_failed"),
++    (OSError(PLANT), "failed", "replay:run_failed"),
++    (None, "failed", "replay:run_failed"),                       # not a pair at all
++    ((OK, None), "bad_report", "replay:bad_report"),
++], ids=["refused", "partial-unsafe", "partial-readback", "partial-run-ok", "run-failed",
++        "applied-run-failed", "skipped-run-failed", "raised", "not-a-pair", "no-report"])
++def test_any_other_result_is_restore_incomplete(rw, fake_recipient, caplog, answer, replay,
++                                                reason):
++    class NotAPair(Replay):
++        def replay(self, res, step, *, profile):
++            self.seen.append(profile)
++            return None
++    rn = NotAPair(rw.db) if answer is None else Replay(rw.db, answer=answer)
++    before = rw.row()
++    job = run(rw, rn)
++    incomplete(rw, job, replay, reason)
++    assert len(rn.seen) == 1 and len(rn.transport.calls) == 1
++    assert "unstage" not in rn.order and rw.row() == before
++    assert PLANT not in db_dump(rw.db) and PLANT not in caplog.text   # fixed codes only
++
++
++@pytest.mark.parametrize("report", [
++    [], "applied", {}, {**REPORT, "extra": 1},
++    {k: v for k, v in REPORT.items() if k != "mismatch"},
++    dict(reversed(REPORT.items())),
++    _report("done", "ok"), _report("partial", PLANT), _report("partial", ["ok"]),
++    _report("applied", "unsafe_device"), _report("partial", "ok"),
++    _report("refused", "usecase_differs"), _report("skipped", "ok"),
++    {**REPORT, "unsafe": 1}, {**REPORT, "mismatch": 1},
++    {**REPORT, "bound": True}, {**REPORT, "bound": -1}, {**REPORT, "bound": "1"},
++], ids=["list", "text", "empty", "extra", "missing", "order", "status", "reason", "reason-type",
++        "applied-reason", "partial-ok", "refused-skip", "skipped-ok", "applied-unsafe",
++        "applied-mismatch", "bool", "negative", "count-text"])
++def test_a_report_outside_the_contract_is_restore_incomplete(rw, fake_recipient, report):
++    job = run(rw, Replay(rw.db, answer=(OK, report)))
++    incomplete(rw, job, "bad_report", "replay:bad_report")
++    assert PLANT not in db_dump(rw.db)
++
++
++def test_a_runner_without_replay_is_restore_incomplete(rw, fake_recipient):
++    class NoReplay(Rn):
++        replay = None
++    job = run(rw, NoReplay(FakeTransport()))
++    incomplete(rw, job, "failed", "replay:no_runner")
++
++
++def test_a_maintenance_flag_is_left_alone(rw, fake_recipient):
++    models.set_setup_availability(rw.db, rw.w.sid, "maintenance")
++    job = run(rw, Replay(rw.db, answer=(BAD, _report("partial", "device_busy", mismatch=1))))
++    assert job["state"] == "failed" and rw.availability() == "maintenance"
++
++
++def test_the_replay_reasons_are_the_scripts():
++    script = _dpu_tests().load_module()
++    assert runner.REPLAY_REASONS == script.REPLAY_REASONS
++    assert list(runner.REPLAY_KEYS) == _dpu_tests().REPLAY_KEYS
++
++
++# ---- when the replay must not run -------------------------------------------------------------
++
++@pytest.mark.parametrize("transport", [
++    FakeTransport((1, {"status": "refused", "reason": "home_not_empty", "files": 0})),
++    FakeTransport((1, {"status": "partial", "reason": "tar_failed", "files": 1})),
++    FakeTransport((1, {"status": "restored", "reason": "ok", "files": 4})),    # rc disagrees
++    FakeTransport(raise_=TransportError("dputransport:timeout")),
++], ids=["refused", "partial", "rc", "transport"])
++def test_only_a_restored_home_is_followed_by_a_replay(rw, fake_recipient, transport):
++    transport.calls.clear()
++    rn = Replay(rw.db, transport)
++    job = run(rw, rn)
++    assert job["state"] == "failed" and rn.seen == []
++    assert "replay_started" not in steps(job)
++    assert audits(rw.db, "snapshot_restore")[0]["replay"] == "none"
++
++
++@pytest.mark.parametrize("name", BAD_PROFILE_NAMES)
++def test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket(rw, fake_recipient, name):
++    rn = Replay(rw.db)
++    job = run(rw, rn, _dpu_tests().BAD_PROFILES[name])
++    assert (job["state"], job["error"]) == ("failed", "restore:bad_header")
++    assert rn.order == [] and rn.transport.calls == [] and len(rw.ticket_files()) == 1
++    assert rw.availability() == "available"
++
++
++# ---- crash safety -----------------------------------------------------------------------------
++
++@pytest.mark.parametrize("where,replay", [("restore", "none"), ("replay", "interrupted")])
++def test_a_crash_after_the_dpu_run_started_never_reaches_the_dpu_again(rw, fake_recipient,
++                                                                       where, replay):
++    rn = Replay(rw.db)
++    if where == "restore":
++        rn.transport.raise_ = Crash()
++    else:
++        rn.answer = Crash()
++    set_profile(rw, good_profile())
++    rw.ticket()
++    jid = rw.job()
++    with pytest.raises(Crash):
++        tick(rw.db, rn)
++    j = rw.jobrow(jid)
++    assert j["state"] == "running" and audits(rw.db, "snapshot_restore") == []
++    assert ("replay_started" in steps(j)) is (where == "replay")
++    order, replays = list(rn.order), len(rn.seen)
++    rn.transport.raise_ = rn.answer = None                     # the engine comes back
++    tick(rw.db, rn, now=datetime.now(timezone.utc) + timedelta(hours=2))
++    j = rw.jobrow(jid)
++    assert (j["state"], j["error"]) == (
++        "failed", f"residue after restore: restore_incomplete:{rw.pid}")
++    assert rn.order == order and len(rn.seen) == replays and len(rn.transport.calls) == 1
++    assert rw.availability() == "quarantined" and rw.lease_states() == ["leased"]
++    [a] = audits(rw.db, "snapshot_restore")
++    assert (a["status"], a["reason"], a["replay"]) == ("partial", "replayed", replay)
++
++
++# ---- flag-off parity --------------------------------------------------------------------------
++
++class NoReplayEver(MockRunner):
++    def replay(self, *a, **k):
++        raise AssertionError("replay called")
++
++
++def test_flag_off_cleanup_and_restore_never_replay(db, settings, fake_recipient):
++    rw = RW(db, settings, enabled=0)
++    set_profile(rw, good_profile())
++    rw.ticket()
++    jid = rw.job()
++    rn = NoReplayEver()
++    rn.transport = FakeTransport()
++    tick(db, rn)
++    assert rw.jobrow(jid)["error"] == "restore:snapshots_off" and rn.transport.calls == []
++    assert audits(db, "snapshot_restore") == []
++    models.transition_reservation(db, rw.w.rid, "cleaning", from_state="active")
++    cid = models.create_job(db, rw.w.rid, "cleanup")
++    tick(db, rn)
++    assert rw.w.res()["state"] == "released" and rn.captured == []
++    assert steps(rw.jobrow(cid)) == list(CLEANUP_STEPS) + list(VERIFY_CLEAN_STEPS)
++
++
++@pytest.mark.parametrize("enabled", [False, True])
++def test_the_mock_reports_a_profile_only_for_an_enabled_setup(tmp_path, enabled):
++    pid = "0123456789abcdef0123456789abcdef"
++    rn = MockRunner()
++    rn.profile = good_profile()
++    res = {"id": 1, **({"snapshot_enabled": True} if enabled else {})}
++    _, report = rn.capture(res, lambda *a, **k: None, recipient="age1" + "q" * 58,
++                           public_id=pid, cap_bytes=1, fetch_to=str(tmp_path / f"{pid}.age.part"))
++    assert list(report) == [*snapshots.REPORT_KEYS, *(["profile"] if enabled else [])]
++    assert report.get("profile") == (good_profile() if enabled else None)
++
++
++def test_the_profile_of_a_cleanup_is_the_one_a_later_restore_replays(db, settings,
++                                                                     monkeypatch):
++    """The controller's whole path with the mock: capture -> hdr.json -> the restore's header."""
++    from service import agecli
++    from tests.test_snapshots import FAKE_S, S_RECIPIENT
++    monkeypatch.setattr(agecli, "keygen", lambda: (FAKE_S, S_RECIPIENT))
++    monkeypatch.setattr(agecli, "encrypt_to", lambda r, d: b"wrapped")
++    w = World(db, settings.snapshot_root)
++    rn = MockRunner()
++    rn.profile = good_profile()
++    models.create_job(db, w.rid, "cleanup")
++    tick(db, rn)
++    [row] = w.rows()
++    path = snapshots.paths(w.root, w.uid, row["public_id"])["hdr"]
++    ctx = models.reservation_context(db, w.rid)
++    assert engine._restore_header(path, row, ctx)["profile"] == good_profile()
++
++
++# ---- AnsibleRunner ----------------------------------------------------------------------------
++
++class FakeRun:
++    """ansible_runner.run: records the call and the profile file as the playbook would see it."""
++
++    def __init__(self, outputs=None, rc=0):
++        self.outputs, self.rc, self.calls, self.files = outputs or {}, rc, [], []
++
++    def __call__(self, **kw):
++        self.calls.append(kw)
++        ev = kw["extravars"]
++        path = ev.get("daolab_profile_file")
++        if path is not None:
++            with open(path) as fh:
++                self.files.append((path, stat.S_IMODE(os.lstat(path).st_mode), json.load(fh)))
++        out = self.outputs.get(kw["playbook"])
++        if out is not None:
++            with open(ev["daolab_output_file"], "w") as fh:
++                json.dump(out, fh)
++        return types.SimpleNamespace(status="successful" if self.rc == 0 else "failed",
++                                     rc=self.rc)
++
++
++def real_runner(rw, fake, transport, **over):
++    """The real AnsibleRunner: `fake` is ansible_runner.run, `transport` reaches the DPU."""
++    class Real(AnsibleRunner):
++        def transport_for(self, res):
++            return transport
++
++        def tagged_vms(self):
++            return []
++    return Real(dataclasses.replace(rw.s, internal_secret="", **over), run=fake)
++
++
++def _ctx(rw, **over):
++    return {**models.reservation_context(rw.db, rw.w.rid), "job_id": 99, "job_created_at": "x",
++            **over}
++
++
++@pytest.mark.parametrize("sign_off", [True, False])
++def test_the_replay_gets_the_profile_as_a_file_and_the_deploys_sign_off(rw, sign_off):
++    s = dataclasses.replace(rw.s, allow_destructive=sign_off, internal_secret="")
++    fake = FakeRun({"profile_replay.yml": REPORT})
++    ar = AnsibleRunner(s, run=fake)
++    ctx = _ctx(rw)
++    profile = good_profile(usecase="marker-" + "b111b")
++    result, report = ar.replay(ctx, lambda *a, **k: None, profile=profile)
++    assert result.ok and report == REPORT
++    [kw], [(path, mode, sent)] = fake.calls, fake.files
++    assert kw["playbook"] == "profile_replay.yml"
++    assert (mode, sent) == (0o600, profile) and not os.path.lexists(path)
++    ev = kw["extravars"]
++    assert set(ev) - set(ar.extravars(ctx)) == {"daolab_output_file", "daolab_profile_file"}
++    assert ev["usecase"] == "uc"                                # the booking's, from the DB
++    ar.deploy(ctx, lambda *a, **k: None)
++    deploy = fake.calls[-1]
++    assert deploy["playbook"] == "deploy.yml"
++    assert ev["allow_destructive_changes"] is sign_off
++    assert deploy["extravars"]["allow_destructive_changes"] is sign_off
++    assert "marker-b111b" not in json.dumps([ev, kw["envvars"]])
++    assert _search(s.artifacts_dir, b"marker-b111b") == []      # no copy in the job dir
++
++
++def test_the_profile_file_goes_even_when_the_run_raises(rw):
++    paths = []
++
++    def boom(**kw):
++        paths.append(kw["extravars"]["daolab_profile_file"])
++        raise OSError("no ansible")
++    with pytest.raises(OSError):
++        AnsibleRunner(rw.s, run=boom).replay(_ctx(rw), lambda *a, **k: None,
++                                             profile=good_profile())
++    assert len(paths) == 1 and not os.path.lexists(paths[0])
++
++
++@pytest.mark.parametrize("enabled", [False, True])
++def test_only_the_capture_of_an_enabled_setup_turns_the_profile_on(rw, tmp_path, enabled):
++    fake = FakeRun()
++    ar = AnsibleRunner(rw.s, run=fake)
++    ctx = _ctx(rw, **({"snapshot_enabled": True} if enabled else {}))
++    ar.capture(ctx, lambda *a, **k: None, recipient="age1" + "q" * 58, public_id=rw.pid,
++               cap_bytes=1, fetch_to=str(tmp_path / f"{rw.pid}.age.part"))
++    ev = fake.calls[-1]["extravars"]
++    assert (ev.get("daolab_profile_enabled") is True) is enabled
++    assert ("daolab_profile_enabled" in ev) is enabled
++    for call in (ar.cleanup, ar.verify_clean, ar.reconcile, ar.deploy):
++        call(ctx, lambda *a, **k: None)
++        assert "daolab_profile_enabled" not in fake.calls[-1]["extravars"]
++
++
++# ---- rule 8: the canary -------------------------------------------------------------------------
++
++@pytest.mark.parametrize("report,state", [(REPORT, "succeeded"),
++                                          (_report("partial", "device_busy", mismatch=1),
++                                           "failed")], ids=["applied", "partial"])
++def test_canary_s_is_nowhere_in_a_restore_with_a_replay(rw, fake_recipient, caplog, tmp_path,
++                                                        report, state):
++    caplog.set_level(logging.DEBUG)
++    fake = FakeRun({"snapshot_stage.yml": {"staged": True, "owner_uid": os.getuid()},
++                    "profile_replay.yml": report})
++    transport = FakeTransport()
++    job = run(rw, real_runner(rw, fake, transport, allow_destructive=True))
++    assert job["state"] == state, job["error"]
++    assert [k["playbook"] for k in fake.calls] == ["snapshot_stage.yml", "profile_replay.yml"]
++    assert transport.calls[0]["stdin"].strip() == CANARY       # S did travel, on stdin only
++    text = CANARY.decode()
++    where = {"run": json.dumps(fake.calls, default=str),      # argv, extravars, env of the runs
++             "profile": json.dumps(fake.files),
++             "transport argv": json.dumps(transport.calls[0]["args"]), "log": caplog.text,
++             "db": db_dump(rw.db), "environ": json.dumps(dict(os.environ))}
++    assert [k for k, v in where.items() if text in v] == []
++    assert os.path.isdir(rw.s.artifacts_dir) and _search(str(tmp_path), CANARY) == []
+diff --git a/tests/test_engine_restore.py b/tests/test_engine_restore.py
+index f04916b..c1cdda7 100644
+--- a/tests/test_engine_restore.py
++++ b/tests/test_engine_restore.py
+@@ -466,7 +466,7 @@ def test_restored_stages_then_marks_then_runs_with_s_on_stdin_and_audits(rw, fak
+     assert rw.row() == before
+     [a] = audits(rw.db, "snapshot_restore")
+     assert a == {"job": jid, "attempt": 1, "snapshot_id": rw.sid, "public_id": rw.pid,
+-                 "status": "restored", "reason": "ok", "files": 4}
++                 "status": "restored", "reason": "ok", "files": 4, "replay": "none"}
+     assert rw.availability() == "available" and rw.lease_states() == ["leased"]
+     assert rw.ticket_files() == []
+ 
+@@ -500,7 +500,7 @@ def test_the_profile_replay_hook_is_skipped_by_default(rw, fake_recipient):
+     jid = rw.job()
+     tick(rw.db, rn)
+     assert rw.jobrow(jid)["state"] == "succeeded" and called == []
+-    assert engine.RESTORE_REPLAY_ENABLED is False
++    assert engine.RESTORE_REPLAY_ENABLED is True
+ 
+ 
+ # ---- refused / partial / transport failure ----------------------------------------------------
+diff --git a/tests/test_playbooks_profile.py b/tests/test_playbooks_profile.py
+index 78e3580..7ee3bdc 100644
+--- a/tests/test_playbooks_profile.py
++++ b/tests/test_playbooks_profile.py
+@@ -158,10 +158,13 @@ def test_the_replay_roles_are_the_devices_the_runbooks_take():
+ 
+ def test_no_inventory_or_playbook_default_turns_the_profile_on():
+     """Q1: B-111b enables it together with the controller's parser."""
+-    out = subprocess.run(["git", "grep", "-nE", r"daolab_profile_enabled['\"]?\s*[:=]", "--",
+-                          "inventory", "playbooks", "service"], cwd=REPO, capture_output=True,
+-                         text=True)
+-    assert out.stdout == ""
++    def hits(*where):
++        out = subprocess.run(["git", "grep", "-nE", r"daolab_profile_enabled['\"]?\s*[:=]",
++                              "--", *where], cwd=REPO, capture_output=True, text=True)
++        return out.stdout.splitlines()
++    assert hits("inventory", "playbooks") == []
++    [hit] = hits("service")                  # B-111b: only the runner, snapshot-enabled only
++    assert hit.startswith("service/runner.py:") and '"snapshot_enabled"' in hit
+ 
+ 
+ # ---- capture ----------------------------------------------------------------------------------
+diff --git a/tests/test_profile_e2e.py b/tests/test_profile_e2e.py
+new file mode 100644
+index 0000000..983224d
+--- /dev/null
++++ b/tests/test_profile_e2e.py
+@@ -0,0 +1,230 @@
++"""B-111b: the device profile end to end, with the real playbooks, the real DPU scripts and the
++real age, on a fake sysfs:
++
++  cleanup job: snapshot_capture.yml records the profile -> hdr.json -> the apps cleanup gives
++  the board back -> home_wipe.yml -> verify_clean.yml
++  restore job in a later booking: snapshot_stage.yml -> daolab-restore.py (LocalTransport) ->
++  profile_replay.yml -> read back -> only then succeeded
++
++Without the owner's sign-off, the same restore succeeds and the replay never starts; called
++directly, profile_replay.yml still refuses and writes nothing.
++
++The engine and AnsibleRunner are the real ones; only ansible_runner.run is replaced, by the Lab
++harness (tests/test_playbooks.py: local connection, fakes on PATH, path prefixes, become off).
++The board is tests/dpu/test_profile.py's, with a thread as its kernel. Nothing outside tmp_path.
++"""
++import dataclasses
++import json
++import os
++import subprocess
++import sys
++import types
++
++import pytest
++
++from service import agecli, config, engine, hostcheck, models, snapshots, tickets
++from service.dputransport import LocalTransport
++from service.runner import AnsibleRunner, RunResult
++from tests.conftest import T, mk_res
++from tests.test_engine_restore import FAR, _search, audits, db_dump, steps, tick
++from tests.test_engine_snapshot import _age_tool, _identity
++from tests.test_playbooks import ANSIBLE, REPO, Lab
++from tests.test_playbooks_profile import (RPM_B, Board, canonical_sha, dev, inventory_vars,
++                                          kernel, prof)
++from tests.test_playbooks_snapshot import Snap, names
++from tests.test_snapshots import World, mk_key
++
++pytestmark = [pytest.mark.requires_age,
++              pytest.mark.skipif(not ANSIBLE, reason="ansible-playbook not installed "
++                                                     "(pip install -e .[ansible])")]
++
++
++class Runner(AnsibleRunner):
++    """The real runner, its playbooks run through the Lab. The apps cleanup (covered by
++    test_playbooks.py) is what matters here: it gives the port and the pages back."""
++    reconcile = None
++
++    def __init__(self, s, e2e):
++        super().__init__(s, run=e2e.through_the_lab)
++        self.e2e = e2e
++
++    def cleanup(self, res, step):
++        self.e2e.board.bind(RPM_B, "rvu_nicpf")
++        self.e2e.board.pages(524288, 2)
++        return RunResult(ok=True)
++
++    def transport_for(self, res):
++        return self.e2e.transport
++
++
++class E2E:
++    def __init__(self, db, tmp_path, monkeypatch):
++        self.db, self.tmp = db, tmp_path
++        (tmp_path / "lab").mkdir()
++        self.lab = Lab(tmp_path / "lab")
++        self.snap = Snap(self.lab)
++        self.snap.link_age()
++        self.board = Board(tmp_path / "board")
++        (self.snap.root / "run").mkdir()
++        self.marker = self.snap.root / "run" / "daolab" / "profile-applied"
++        bindir = self.snap.root / "usr" / "local" / "bin"
++        bindir.mkdir(parents=True)
++        os.symlink(_age_tool("DAOLAB_AGE_BIN", "age"), bindir / "age")
++        (tmp_path / "runtime").mkdir(mode=0o700)         # the runner's per-run files
++        monkeypatch.setenv("DAOLAB_RUNTIME_DIR", str(tmp_path / "runtime"))
++        tdir = tmp_path / "tickets"
++        tdir.mkdir(mode=0o700)
++        os.chmod(tdir, 0o700)
++        mi = tmp_path / "mountinfo"
++        mi.write_text(f"30 1 0:40 / {tmp_path} rw,nosuid - tmpfs tmpfs rw\n")
++        monkeypatch.setattr(engine, "TICKET_MOUNTINFO", str(mi))
++        monkeypatch.setattr(hostcheck, "require_safe_swap", lambda *a, **k: None)
++        dpu_mounts = tmp_path / "dpu-mountinfo"
++        dpu_mounts.write_text("22 1 8:2 / / rw - ext4 /dev/sda2 rw\n")
++        self.transport = LocalTransport(
++            prefix=str(self.snap.root), python=sys.executable,
++            extra_args=["--test-nonroot", "--mountinfo", str(dpu_mounts)])
++        self.s = dataclasses.replace(
++            config.settings, snapshot_root=str(tmp_path / "snaps"), ticket_dir=str(tdir),
++            snapshot_cap_bytes=1 << 20, artifacts_dir=str(tmp_path / "jobs"),
++            internal_secret="", deploy_vms=False, allow_destructive=True,
++            restore_timeout_sec=600, playbooks_dir=os.path.join(REPO, "playbooks"),
++            age_bin=_age_tool("DAOLAB_AGE_BIN", "age"),
++            age_keygen_bin=_age_tool("DAOLAB_AGE_KEYGEN_BIN", "age-keygen"))
++        monkeypatch.setattr(config, "settings", self.s)
++        self.ran = []                       # (playbook, extra vars, envvars), as the runner sent
++        self.owner = tmp_path / "owner.txt"
++        rcpt = _identity(self.owner)
++        self.w = World(db, self.s.snapshot_root, key=False)
++        db.execute("UPDATE usecases SET name = 'vpp' WHERE id = ?", (self.w.uc,))
++        self.w.key_id = mk_key(db, self.w.uid, self.w.admin, rcpt=rcpt)
++
++    def through_the_lab(self, **kw):
++        self.ran.append((kw["playbook"], dict(kw["extravars"]), dict(kw["envvars"])))
++        ev = {k: v for k, v in kw["extravars"].items()
++              if k not in ("daolab_members", "daolab_vms", "daolab_leases")}
++        board = {"daolab_sysfs": str(self.board.sys), "daolab_procfs": str(self.board.proc),
++                 "daolab_vfio_dir": str(self.board.vfio), **inventory_vars()}
++        with kernel(self.board):
++            rc = self.lab.run(kw["playbook"], **{**ev, **board, **self.snap.common()})
++        return types.SimpleNamespace(status="successful" if rc == 0 else "failed", rc=rc)
++
++    def save(self):
++        """A slot that used the board, then its cleanup job. Returns (row, paths, hdr.json)."""
++        (self.snap.home / "notes.txt").write_text("my work\n")
++        (self.snap.home / "proj").mkdir()
++        (self.snap.home / "proj" / "main.c").write_text("int main(){}\n")
++        self.board.bind(RPM_B, "vfio-pci")
++        self.board.pages(524288, 4)
++        models.create_job(self.db, self.w.rid, "cleanup")
++        tick(self.db, Runner(self.s, self))
++        assert self.w.res()["state"] == "released", self.lab.stdout[-3000:]
++        [row] = self.w.rows()
++        p = snapshots.paths(self.s.snapshot_root, self.w.uid, row["public_id"])
++        with open(p["hdr"]) as fh:
++            return row, p, json.load(fh)
++
++    def restore(self, row, p):
++        """The owner's next booking restores it. Returns (the job, S as the owner unsealed it)."""
++        rid = mk_res(self.db, self.w.sid, self.w.uc, T(10), T(12), state="active",
++                     user_id=self.w.uid)
++        self.db.execute("UPDATE reservations SET end_at = ? WHERE id = ?", (FAR, rid))
++        s = agecli.decrypt_file(self.owner.read_bytes(), p["key"]).strip()
++        tickets.write(self.w.uid, row["public_id"], s, mountinfo=engine.TICKET_MOUNTINFO)
++        jid = models.create_job(self.db, rid, "restore", snapshot_id=row["id"])
++        tick(self.db, Runner(self.s, self))
++        return models.job_by_id(self.db, jid), s
++
++    def availability(self):
++        return self.db.execute("SELECT availability FROM setups WHERE id = ?",
++                               (self.w.sid,)).fetchone()[0]
++
++
++@pytest.fixture
++def e2e(db, tmp_path, monkeypatch):
++    return E2E(db, tmp_path, monkeypatch)
++
++
++def _leaks(e2e, s, caplog):
++    """Where S (bytes) shows up, by name only. The message never holds the value."""
++    text = s.decode()
++    [call] = e2e.transport.calls
++    where = {"extravars or env": json.dumps(e2e.ran, default=str), "log": caplog.text,
++             "db": db_dump(e2e.db), "ansible output": e2e.lab.stdout,
++             "transport argv or env": json.dumps([call["argv"], call["env"]]),
++             "environ": json.dumps(dict(os.environ))}
++    return [k for k, v in where.items() if text in v] + _search(str(e2e.tmp), s)
++
++
++def test_capture_then_restore_then_replay_applied_and_read_back(e2e, caplog):
++    caplog.set_level("DEBUG")
++    row, p, hdr = e2e.save()
++    profile = hdr["profile"]
++    assert snapshots.profile_ok(profile)
++    assert (profile["usecase"], profile["hw_class"]) == ("vpp", "c")
++    assert {d["role"]: d["driver"] for d in profile["devices"]}["rpm_pf_b"] == "vfio-pci"
++    assert profile["hugepages"] == {"2048": 0, "524288": 4}
++    assert names(e2e.snap.home) == names(e2e.snap.skel)            # wiped
++    assert (e2e.board.driver(RPM_B), e2e.board.nr()) == ("rvu_nicpf", 2)   # given back
++    assert not e2e.marker.exists()
++
++    job, s = e2e.restore(row, p)
++    assert job["state"] == "succeeded", (job["error"], e2e.lab.stdout[-3000:])
++    assert (e2e.snap.home / "notes.txt").read_text() == "my work\n"
++    assert (e2e.snap.home / "proj" / "main.c").exists()
++    assert (e2e.board.driver(RPM_B), e2e.board.nr()) == ("vfio-pci", 4)
++    assert e2e.marker.read_text() == canonical_sha(profile) + "\n"
++    assert os.listdir(e2e.snap.root / "var" / "lib" / "daolab" / "profile") == []
++    assert [r[0] for r in e2e.ran][-2:] == ["snapshot_stage.yml", "profile_replay.yml"]
++    with open(e2e.ran[-1][1]["daolab_output_file"]) as fh:
++        assert json.load(fh) == {"status": "applied", "reason": "ok", "bound": 1, "unsafe": 0,
++                                 "skipped": 3, "mismatch": 0}
++    assert not os.path.lexists(e2e.ran[-1][1]["daolab_profile_file"])
++    assert steps(job).index("replay_started") > steps(job).index("restore_started")
++    a = audits(e2e.db, "snapshot_restore")[-1]
++    assert (a["status"], a["reason"], a["replay"]) == ("restored", "ok", "applied")
++    assert a["files"] == len(names(e2e.snap.home)) == 5    # members: 2 from skel, 2 files, 1 dir
++    assert e2e.availability() == "available"
++    assert e2e.transport.calls[0]["stdin"].strip() == s
++    assert _leaks(e2e, s, caplog) == []
++
++
++def test_without_the_sign_off_the_restore_succeeds_and_the_replay_never_starts(
++        e2e, caplog, monkeypatch):
++    """DAOLAB_ALLOW_DESTRUCTIVE off: the engine skips the replay. Nothing was touched, so the
++    setup stays available."""
++    caplog.set_level("DEBUG")
++    row, p, hdr = e2e.save()
++    assert hdr["profile"] is not None
++    e2e.s = dataclasses.replace(e2e.s, allow_destructive=False)
++    monkeypatch.setattr(config, "settings", e2e.s)
++    before = e2e.board.snapshot()
++    job, s = e2e.restore(row, p)
++    assert (job["state"], job["error"]) == ("succeeded", None), e2e.lab.stdout[-3000:]
++    assert e2e.ran[-1][0] == "snapshot_stage.yml"
++    assert "profile_replay.yml" not in [r[0] for r in e2e.ran]
++    assert (e2e.snap.home / "notes.txt").read_text() == "my work\n"
++    assert e2e.board.snapshot() == before and not e2e.marker.exists()
++    a = audits(e2e.db, "snapshot_restore")[-1]
++    assert (a["status"], a["reason"], a["replay"]) == ("restored", "replay:replay_not_allowed",
++                                                       "skipped")
++    assert e2e.availability() == "available"
++    assert _leaks(e2e, s, caplog) == []
++
++
++def test_the_playbook_itself_still_refuses_without_the_sign_off(e2e):
++    """The second layer, below the engine's check: called anyway, profile_replay.yml refuses
++    with its fixed message before it writes anything."""
++    s = dataclasses.replace(e2e.s, allow_destructive=False)
++    before = e2e.board.snapshot()
++    ctx = {**models.reservation_context(e2e.db, e2e.w.rid), "job_id": 99, "job_created_at": "x"}
++    result, report = Runner(s, e2e).replay(
++        ctx, lambda *a, **k: None, profile=prof(dev("rpm_pf_b", "vfio-pci"), hw_class="c"))
++    assert not result.ok and report is None                        # refused before any report
++    [(playbook, ev, _)] = e2e.ran
++    assert playbook == "profile_replay.yml" and ev["allow_destructive_changes"] is False
++    assert "profile replay: needs the owner's sign-off (DAOLAB_ALLOW_DESTRUCTIVE)" \
++        in e2e.lab.stdout
++    assert e2e.board.snapshot() == before and not e2e.marker.exists()
++    assert not (e2e.snap.root / "var" / "lib" / "daolab" / "profile").exists()
++    assert not os.path.lexists(ev["daolab_profile_file"])
+diff --git a/tests/test_snapshots.py b/tests/test_snapshots.py
+index 4844cbd..ef6e376 100644
+--- a/tests/test_snapshots.py
++++ b/tests/test_snapshots.py
+@@ -18,6 +18,7 @@ from datetime import timedelta
+ import pytest
+ 
+ from service import agecli, config, hostcheck, keys, models, snapshots
++from service.runner import MockRunner
+ from tests.conftest import NOW, T, mk_res, mk_setup, mk_usecase, mk_user
+ 
+ FAKE_S = ("AGE-SECRET-KEY-1" + "Q" * 58 + "\n").encode()
+@@ -229,6 +230,123 @@ def test_check_report_refuses_anything_else(doc):
+     assert str(e.value) == "bad_report"
+ 
+ 
++# ---- the device profile in the report (B-111b) --------------------------------------------------
++
++def _dpu_tests():
++    """tests/dpu/test_profile.py: its profile builders and its list of bad profiles."""
++    from tests.test_playbooks_profile import _board
++    return _board
++
++
++def good_profile(**over):
++    b = _dpu_tests()
++    return {**b.prof(b.dev("ml", ""), b.dev("rpm_pf_b", "vfio-pci"), usecase="uc", hw_class="c",
++                     hugepages={"2048": 0, "524288": 4}, vf_counts={"rpm_pf_b": 0}), **over}
++
++
++BAD_PROFILE_NAMES = ["extra-top", "extra-in-device", "missing-top", "schema", "usecase-shape",
++                     "hw-class-type", "devices-type", "role-shape", "bdf-shape", "bdf-newline",
++                     "driver-shape", "driver-dots", "duplicate-role", "duplicate-bdf",
++                     "count-bool", "count-negative", "count-float", "size-shape",
++                     "vf-role-unknown", "vf-count-type", "not-an-object"]
++
++
++def test_every_bad_profile_of_the_dpu_tests_is_covered_here():
++    assert sorted(BAD_PROFILE_NAMES) == sorted(_dpu_tests().BAD_PROFILES)
++
++
++@pytest.mark.parametrize("profile", [None, "good", "no-hw-class", "no-devices"])
++def test_check_report_accepts_a_valid_or_null_profile_as_the_last_key(profile):
++    b = _dpu_tests()
++    value = {None: None, "good": good_profile(), "no-hw-class": good_profile(hw_class=""),
++             "no-devices": b.prof()}[profile]
++    doc = {**GOOD, "profile": value}
++    assert snapshots.check_report(doc) == doc
++
++
++@pytest.mark.parametrize("name", BAD_PROFILE_NAMES)
++def test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does(name):
++    bad = _dpu_tests().BAD_PROFILES[name]
++    script = _dpu_tests().load_module()
++    assert script._valid(good_profile()) and snapshots.profile_ok(good_profile())
++    assert not script._valid(bad) and not snapshots.profile_ok(bad)
++    with pytest.raises(snapshots.SnapshotError) as e:
++        snapshots.check_report({**GOOD, "profile": bad})
++    assert str(e.value) == "bad_report"
++
++
++def test_a_profile_the_replay_would_not_load_is_not_valid():
++    """The script reads at most PROFILE_MAX bytes of it."""
++    assert snapshots.PROFILE_MAX == _dpu_tests().load_module().PROFILE_MAX
++    big = good_profile(hugepages={str(n): 0 for n in range(1, 9000)})
++    assert not snapshots.profile_ok(big)
++
++
++EMPTY = {"status": "empty", "reason": "empty_home", "raw_bytes": 0, "age_bytes": 0,
++         "age_sha256": ""}
++
++
++@pytest.mark.parametrize("doc", [
++    {"profile": None, **GOOD},                                  # not the last key
++    {**GOOD, "profile": None, "extra": 1},
++    {**GOOD, "profiles": None},
++    {**EMPTY, "profile": None},                                 # only a saved report has one
++    {**EMPTY, "status": "refused", "reason": "home_owner", "profile": None},
++], ids=["order", "seventh", "other-name", "empty", "refused"])
++def test_check_report_takes_no_other_extra_key(doc):
++    with pytest.raises(snapshots.SnapshotError) as e:
++        snapshots.check_report(doc)
++    assert str(e.value) == "bad_report"
++
++
++def _save(world, profile):
++    """One save whose capture reports `profile`; returns (the outcome, hdr.json or None)."""
++    class Rn(MockRunner):
++        def capture(self, res, step, **kw):
++            result, report = super().capture(res, step, **kw)
++            return result, {**{k: report[k] for k in snapshots.REPORT_KEYS}, **profile}
++    jid = models.create_job(world.db, world.rid, "cleanup")
++    models.transition_job(world.db, jid, "running")
++    ctx = {**models.reservation_context(world.db, world.rid), "snapshot_enabled": True}
++    out = snapshots.save(world.db, Rn(), models.job_by_id(world.db, jid), world.res(), ctx,
++                         lambda *a, **k: None)
++    if out.status != "saved":
++        return out, None
++    with open(snapshots.paths(world.root, world.uid, out.public_id)["hdr"]) as fh:
++        return out, json.load(fh)
++
++
++def test_the_profile_goes_into_hdr_json(world, fake_age):
++    out, hdr = _save(world, {"profile": good_profile()})
++    assert out.status == "saved" and hdr["profile"] == good_profile()
++
++
++@pytest.mark.parametrize("report", [{}, {"profile": None}], ids=["five-keys", "null"])
++def test_no_profile_is_null_in_hdr_json(world, fake_age, report):
++    out, hdr = _save(world, report)
++    assert out.status == "saved" and hdr["profile"] is None
++
++
++@pytest.mark.parametrize("value", [
++    "extra-top", "driver-shape", "not-an-object", "text", "usecase", "hw_class"])
++def test_a_bad_profile_never_costs_the_save(world, fake_age, caplog, value):
++    """B-111a Q6. The profile comes from a board its user was root on, so it must also be about
++    this booking's use case and hw_class, which the controller knows."""
++    made = {"text": "PLANTED-b111b", "usecase": good_profile(usecase="vpp"),
++            "hw_class": good_profile(hw_class="other")}
++    bad = made[value] if value in made else _dpu_tests().BAD_PROFILES[value]
++    out, hdr = _save(world, {"profile": bad})
++    assert (out.status, out.reason) == ("saved", "ok") and hdr["profile"] is None
++    assert world.rows()[0]["state"] == "saved"
++    assert "event=snapshot_profile status=dropped" in caplog.text
++    assert "PLANTED" not in caplog.text
++
++
++def test_another_extra_key_still_fails_the_save(world, fake_age):
++    out, _ = _save(world, {"profile": None, "extra": 1})
++    assert (out.status, out.reason) == ("failed", "bad_report")
++
++
+ def test_verify_fetched_checks_size_and_sha(tmp_path):
+     p = tmp_path / "x.part"
+     p.write_bytes(b"cipher")

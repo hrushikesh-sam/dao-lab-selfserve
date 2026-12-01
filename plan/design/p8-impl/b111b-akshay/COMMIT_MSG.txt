@@ -1,0 +1,148 @@
+Record the device profile and replay it after a restore (B-111b)
+
+What
+- Capture: for a snapshot-enabled setup the runner passes
+  daolab_profile_enabled, and hdr.json's profile is the recorded
+  daolab-profile/1 or null. check_report accepts profile only as the
+  last key of a saved report, and only valid or null. Any other extra
+  key is still bad_report.
+- A profile never costs the save: before check_report, one that is
+  invalid, or that names another use case or hw_class than the
+  controller's, becomes null (fixed log line). The profile comes from
+  a board its user was root on.
+- Restore: hdr.json's profile is checked before the ticket is taken
+  (restore:bad_header). A null profile: no replay.
+- The replay is skipped, not quarantined, when not allowed. Before it
+  starts profile_replay.yml, the engine decides two skips: another
+  use case than the booking's (usecase_differs, Q-REPLAY, checked
+  first), and DAOLAB_ALLOW_DESTRUCTIVE off (replay_not_allowed). The
+  playbook is not started and nothing on the board is touched, so the
+  job succeeds with no residue and no quarantine. The playbook and
+  its script keep their own checks as a second layer.
+- Otherwise, after `restored`, the engine records a replay_started
+  step and runs profile_replay.yml BEFORE the job is finished. The
+  profile goes as a 0600 file that is removed after the run; only its
+  path is an extra var.
+- applied (or skipped by the script's own use case check): the job
+  succeeds. refused, partial, a failed run, a missing or invalid
+  report, or a runner without replay: restore_incomplete:<public_id>,
+  only the SETUP is quarantined (B-110's Q-5), and the job fails. The
+  home stays restored.
+- Every snapshot_restore audit row gains replay: none, applied,
+  skipped, refused, partial, failed, bad_report or interrupted. A
+  skipped replay has status restored; one that went wrong has status
+  partial, and files is the restored count. Both have reason
+  replay:<fixed code>. After a crash, reason is replayed.
+- Crash safety: replay_started comes after restore_started, so
+  B-110's rule already covers a crash during the replay: no DPU
+  contact, restore_incomplete, quarantine. The new step also counts as
+  job activity and sets replay to interrupted.
+- RESTORE_REPLAY_ENABLED is now True and gates the replay.
+- MockRunner reports a profile for enabled setups and has a replay.
+
+Why
+- Design v1.1 section 6, restore step 4; section 5.8; Q-REPLAY;
+  B-111a's interface and follow-ups.
+
+Files
+- service/engine.py
+- service/runner.py
+- service/snapshots.py
+- tests/test_engine_replay.py (new)
+- tests/test_profile_e2e.py (new)
+- tests/test_snapshots.py
+- tests/test_engine_restore.py (two assertions, see below)
+- tests/test_playbooks_profile.py (one test, see below)
+No setting was needed: service/config.py is unchanged.
+
+Changed existing tests
+They were B-110/B-111a guards against enabling the profile before
+B-111b. Akshay approved these three edits before they were made.
+Line numbers are at BASE.
+- tests/test_engine_restore.py:468-469
+  old: the audit equals {..., "reason": "ok", "files": 4}
+  new: the audit equals {..., "reason": "ok", "files": 4,
+       "replay": "none"}
+  why: every restore audit row now has replay. Still an exact match.
+- tests/test_engine_restore.py:503
+  old: assert engine.RESTORE_REPLAY_ENABLED is False
+  new: assert engine.RESTORE_REPLAY_ENABLED is True
+  why: the replay is on now. The rest of the test is unchanged: a
+  null profile succeeds and replay is never called.
+- tests/test_playbooks_profile.py:161-164
+  old: no hit that sets daolab_profile_enabled in inventory,
+       playbooks or service
+  new: no hit in inventory and playbooks; exactly one in service, in
+       service/runner.py, on a line that names "snapshot_enabled"
+  why: the runner turns it on now. A new runner test checks that it
+  is sent only for a snapshot-enabled setup, and only by capture.
+
+Verified
+- Fake sysfs and Lab harness only. Nothing ran on the board.
+- Baseline at BASE (ansible-core 2.21.6): 2757 passed, 4 skipped (the
+  task expected about 2758; the difference was not investigated).
+- Red: 108 failed, 103 passed (the touched test files, whose existing
+  tests are in the passes, plus the one edited guard test).
+- Green, first run: 239 passed, 1 failed. The failure was a wrong
+  count in the new end-to-end test (the restore script counts
+  directories too). Only that test changed; its file re-run alone:
+  2 passed.
+- The two engine skips, the two touched test files. Red: 11 failed,
+  73 passed. Green: 84 passed. Then only two comments changed
+  (engine.py, runner.py), before final A and B.
+- Final A, full suite, ansible-core 2.21.6: 2883 passed, 4 skipped
+  (the baseline + 126 new tests; the same 4 skips).
+- Final B, ansible-core 2.20.11, 33 files (those that mention ansible
+  + the new ones): 1592 passed, 1 skipped.
+- Earlier A and B logs are kept and are not used as results: 05 and
+  06 were stopped at Akshay's request; 07 and 08 are from before the
+  two engine skips.
+- C (Python 3.10) was not run: no DPU script or tests/dpu file
+  changed.
+- End to end (real ansible, scripts and age): capture -> hdr.json ->
+  restore -> replay applied -> drivers, pages and marker read back.
+- Both skips, with the real AnsibleRunner, the mock and a runner
+  without replay: the replay never starts (AnsibleRunner runs only
+  snapshot_stage.yml), the job succeeds, the audit has the reason, no
+  residue, no quarantine. Sign-off off is also tested end to end.
+- Called directly with sign-off off, profile_replay.yml still refuses
+  with its fixed message, and the fake board is unchanged.
+- The controller's profile check is compared with the DPU script's on
+  every bad profile in the DPU tests.
+- Parity: with snapshots off, no capture or replay runs, and a
+  capture without the flag keeps the five keys.
+- Canary: a fake S was absent from job dirs, caplog, the DB, argv,
+  env and extra vars in restores with a replay. The end-to-end tests
+  check the real S the same way, and in the last playbook's output.
+- The patch applied to a fresh worktree at BASE gives the same tree;
+  git diff --cached --check is clean.
+- Evidence: branch akshay-p8-gate, plan/design/p8-impl/b111b-akshay/
+
+Interface
+- Runner.replay(res, step, *, profile) -> (RunResult, report or None).
+  Report: status, reason, bound, unsafe, skipped, mismatch, checked by
+  runner.replay_report_ok.
+- snapshots.profile_ok(doc): exactly daolab-profile/1, at most 64 KiB.
+- snapshot_restore audit: the new replay field above.
+
+For Rama
+- Will sign-off (DAOLAB_ALLOW_DESTRUCTIVE) be on at the Phase 9
+  controller?
+- Real driver binds are still unproven here: they are B-114's board
+  run.
+
+Follow-ups
+- The shared extra vars (service/runner.py:750 at BASE) have always
+  sent allow_destructive_changes to every reservation playbook. They
+  are unchanged, and no new place sends it. Idea: narrow it to the
+  deploys and profile_replay.yml in a separate task (runner.py is
+  Akshay's file).
+- The profile's temporary file uses _play's existing daolab-vmids-
+  prefix. That name is misleading, but the startup sweep covers it.
+- Some playbook comments still describe the time before B-111b, such
+  as "Nothing calls this yet" in profile_replay.yml. Playbooks were
+  not in FILES.
+
+Patch
+- B111b-profile-engine-v2.patch
+  sha256 cd2e65e987eb29ad41fac1035744bf70cc5249dfe5e8f08cdfeb55eca9d1eb39

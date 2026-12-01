@@ -1,0 +1,880 @@
+date: 2026-11-30T19:41:10Z
+workdir: /home/akshay/b111b
+HEAD: ad8ffa86d3dc43602691629ae65f003046d60db0
+venv: /home/akshay/b111b/.venv
+python: Python 3.12.13
+ansible-core: ansible-playbook [core 2.21.6]
+command: python -m pytest tests/test_engine_replay.py tests/test_profile_e2e.py tests/test_snapshots.py tests/test_engine_restore.py tests/test_playbooks_profile.py::test_no_inventory_or_playbook_default_turns_the_profile_on -q -p no:cacheprovider -rsf --tb=short
+----
+FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF..FFFFF.FFF [ 34%]
+FF.............................FFFFFFFFFFFFFFFFFFFFFFFFFF.....F.FFFFFFF. [ 68%]
+..........................................F.F.....................F      [100%]
+=================================== FAILURES ===================================
+_______________ test_applied_succeeds_and_only_after_the_replay ________________
+tests/test_engine_replay.py:106: in test_applied_succeeds_and_only_after_the_replay
+    assert rn.order == ["stage", "replay"]
+E   AssertionError: assert ['stage'] == ['stage', 'replay']
+E     
+E     Right contains one more item: 'replay'
+E     Use -v to get more diff
+________________ test_another_use_case_is_skipped_and_succeeds _________________
+tests/test_engine_replay.py:123: in test_another_use_case_is_skipped_and_succeeds
+    assert len(rn.seen) == 1
+E   assert 0 == 1
+E    +  where 0 = len([])
+E    +    where [] = <tests.test_engine_replay.Replay object at 0x7d001dcda990>.seen
+_______________________ test_no_profile_means_no_replay ________________________
+tests/test_engine_replay.py:134: in test_no_profile_means_no_replay
+    assert audits(rw.db, "snapshot_restore")[0]["replay"] == "none"
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   KeyError: 'replay'
+_____________ test_any_other_result_is_restore_incomplete[refused] _____________
+tests/test_engine_replay.py:169: in test_any_other_result_is_restore_incomplete
+    incomplete(rw, job, replay, reason)
+tests/test_engine_replay.py:89: in incomplete
+    assert (job["state"], job["error"]) == (
+E   AssertionError: assert ('succeeded', None) == ('failed', 'r...d5d290a0d323')
+E     
+E     At index 0 diff: 'succeeded' != 'failed'
+E     Use -v to get more diff
+_________ test_any_other_result_is_restore_incomplete[partial-unsafe] __________
+tests/test_engine_replay.py:169: in test_any_other_result_is_restore_incomplete
+    incomplete(rw, job, replay, reason)
+tests/test_engine_replay.py:89: in incomplete
+    assert (job["state"], job["error"]) == (
+E   AssertionError: assert ('succeeded', None) == ('failed', 'r...4a8890f2a349')
+E     
+E     At index 0 diff: 'succeeded' != 'failed'
+E     Use -v to get more diff
+________ test_any_other_result_is_restore_incomplete[partial-readback] _________
+tests/test_engine_replay.py:169: in test_any_other_result_is_restore_incomplete
+    incomplete(rw, job, replay, reason)
+tests/test_engine_replay.py:89: in incomplete
+    assert (job["state"], job["error"]) == (
+E   AssertionError: assert ('succeeded', None) == ('failed', 'r...0ce039448a14')
+E     
+E     At index 0 diff: 'succeeded' != 'failed'
+E     Use -v to get more diff
+_________ test_any_other_result_is_restore_incomplete[partial-run-ok] __________
+tests/test_engine_replay.py:169: in test_any_other_result_is_restore_incomplete
+    incomplete(rw, job, replay, reason)
+tests/test_engine_replay.py:89: in incomplete
+    assert (job["state"], job["error"]) == (
+E   AssertionError: assert ('succeeded', None) == ('failed', 'r...45a49c52cfd1')
+E     
+E     At index 0 diff: 'succeeded' != 'failed'
+E     Use -v to get more diff
+___________ test_any_other_result_is_restore_incomplete[run-failed] ____________
+tests/test_engine_replay.py:169: in test_any_other_result_is_restore_incomplete
+    incomplete(rw, job, replay, reason)
+tests/test_engine_replay.py:89: in incomplete
+    assert (job["state"], job["error"]) == (
+E   AssertionError: assert ('succeeded', None) == ('failed', 'r...a2125f5434de')
+E     
+E     At index 0 diff: 'succeeded' != 'failed'
+E     Use -v to get more diff
+_______ test_any_other_result_is_restore_incomplete[applied-run-failed] ________
+tests/test_engine_replay.py:169: in test_any_other_result_is_restore_incomplete
+    incomplete(rw, job, replay, reason)
+tests/test_engine_replay.py:89: in incomplete
+    assert (job["state"], job["error"]) == (
+E   AssertionError: assert ('succeeded', None) == ('failed', 'r...7ff550409560')
+E     
+E     At index 0 diff: 'succeeded' != 'failed'
+E     Use -v to get more diff
+_______ test_any_other_result_is_restore_incomplete[skipped-run-failed] ________
+tests/test_engine_replay.py:169: in test_any_other_result_is_restore_incomplete
+    incomplete(rw, job, replay, reason)
+tests/test_engine_replay.py:89: in incomplete
+    assert (job["state"], job["error"]) == (
+E   AssertionError: assert ('succeeded', None) == ('failed', 'r...64b2af8a7c66')
+E     
+E     At index 0 diff: 'succeeded' != 'failed'
+E     Use -v to get more diff
+_____________ test_any_other_result_is_restore_incomplete[raised] ______________
+tests/test_engine_replay.py:169: in test_any_other_result_is_restore_incomplete
+    incomplete(rw, job, replay, reason)
+tests/test_engine_replay.py:89: in incomplete
+    assert (job["state"], job["error"]) == (
+E   AssertionError: assert ('succeeded', None) == ('failed', 'r...1ab11ffde9ef')
+E     
+E     At index 0 diff: 'succeeded' != 'failed'
+E     Use -v to get more diff
+___________ test_any_other_result_is_restore_incomplete[not-a-pair] ____________
+tests/test_engine_replay.py:169: in test_any_other_result_is_restore_incomplete
+    incomplete(rw, job, replay, reason)
+tests/test_engine_replay.py:89: in incomplete
+    assert (job["state"], job["error"]) == (
+E   AssertionError: assert ('succeeded', None) == ('failed', 'r...982aadb56164')
+E     
+E     At index 0 diff: 'succeeded' != 'failed'
+E     Use -v to get more diff
+____________ test_any_other_result_is_restore_incomplete[no-report] ____________
+tests/test_engine_replay.py:169: in test_any_other_result_is_restore_incomplete
+    incomplete(rw, job, replay, reason)
+tests/test_engine_replay.py:89: in incomplete
+    assert (job["state"], job["error"]) == (
+E   AssertionError: assert ('succeeded', None) == ('failed', 'r...97e867c5d1e9')
+E     
+E     At index 0 diff: 'succeeded' != 'failed'
+E     Use -v to get more diff
+________ test_a_report_outside_the_contract_is_restore_incomplete[list] ________
+tests/test_engine_replay.py:189: in test_a_report_outside_the_contract_is_restore_incomplete
+    incomplete(rw, job, "bad_report", "replay:bad_report")
+tests/test_engine_replay.py:89: in incomplete
+    assert (job["state"], job["error"]) == (
+E   AssertionError: assert ('succeeded', None) == ('failed', 'r...ec5598786284')
+E     
+E     At index 0 diff: 'succeeded' != 'failed'
+E     Use -v to get more diff
+________ test_a_report_outside_the_contract_is_restore_incomplete[text] ________
+tests/test_engine_replay.py:189: in test_a_report_outside_the_contract_is_restore_incomplete
+    incomplete(rw, job, "bad_report", "replay:bad_report")
+tests/test_engine_replay.py:89: in incomplete
+    assert (job["state"], job["error"]) == (
+E   AssertionError: assert ('succeeded', None) == ('failed', 'r...735f4bc6e885')
+E     
+E     At index 0 diff: 'succeeded' != 'failed'
+E     Use -v to get more diff
+_______ test_a_report_outside_the_contract_is_restore_incomplete[empty] ________
+tests/test_engine_replay.py:189: in test_a_report_outside_the_contract_is_restore_incomplete
+    incomplete(rw, job, "bad_report", "replay:bad_report")
+tests/test_engine_replay.py:89: in incomplete
+    assert (job["state"], job["error"]) == (
+E   AssertionError: assert ('succeeded', None) == ('failed', 'r...97ef36cdf2a1')
+E     
+E     At index 0 diff: 'succeeded' != 'failed'
+E     Use -v to get more diff
+_______ test_a_report_outside_the_contract_is_restore_incomplete[extra] ________
+tests/test_engine_replay.py:189: in test_a_report_outside_the_contract_is_restore_incomplete
+    incomplete(rw, job, "bad_report", "replay:bad_report")
+tests/test_engine_replay.py:89: in incomplete
+    assert (job["state"], job["error"]) == (
+E   AssertionError: assert ('succeeded', None) == ('failed', 'r...6d032520a20b')
+E     
+E     At index 0 diff: 'succeeded' != 'failed'
+E     Use -v to get more diff
+______ test_a_report_outside_the_contract_is_restore_incomplete[missing] _______
+tests/test_engine_replay.py:189: in test_a_report_outside_the_contract_is_restore_incomplete
+    incomplete(rw, job, "bad_report", "replay:bad_report")
+tests/test_engine_replay.py:89: in incomplete
+    assert (job["state"], job["error"]) == (
+E   AssertionError: assert ('succeeded', None) == ('failed', 'r...a8f4c9f124dd')
+E     
+E     At index 0 diff: 'succeeded' != 'failed'
+E     Use -v to get more diff
+_______ test_a_report_outside_the_contract_is_restore_incomplete[order] ________
+tests/test_engine_replay.py:189: in test_a_report_outside_the_contract_is_restore_incomplete
+    incomplete(rw, job, "bad_report", "replay:bad_report")
+tests/test_engine_replay.py:89: in incomplete
+    assert (job["state"], job["error"]) == (
+E   AssertionError: assert ('succeeded', None) == ('failed', 'r...79ce8a88fb36')
+E     
+E     At index 0 diff: 'succeeded' != 'failed'
+E     Use -v to get more diff
+_______ test_a_report_outside_the_contract_is_restore_incomplete[status] _______
+tests/test_engine_replay.py:189: in test_a_report_outside_the_contract_is_restore_incomplete
+    incomplete(rw, job, "bad_report", "replay:bad_report")
+tests/test_engine_replay.py:89: in incomplete
+    assert (job["state"], job["error"]) == (
+E   AssertionError: assert ('succeeded', None) == ('failed', 'r...83f7e4a6a7b4')
+E     
+E     At index 0 diff: 'succeeded' != 'failed'
+E     Use -v to get more diff
+_______ test_a_report_outside_the_contract_is_restore_incomplete[reason] _______
+tests/test_engine_replay.py:189: in test_a_report_outside_the_contract_is_restore_incomplete
+    incomplete(rw, job, "bad_report", "replay:bad_report")
+tests/test_engine_replay.py:89: in incomplete
+    assert (job["state"], job["error"]) == (
+E   AssertionError: assert ('succeeded', None) == ('failed', 'r...2bb30c167172')
+E     
+E     At index 0 diff: 'succeeded' != 'failed'
+E     Use -v to get more diff
+____ test_a_report_outside_the_contract_is_restore_incomplete[reason-type] _____
+tests/test_engine_replay.py:189: in test_a_report_outside_the_contract_is_restore_incomplete
+    incomplete(rw, job, "bad_report", "replay:bad_report")
+tests/test_engine_replay.py:89: in incomplete
+    assert (job["state"], job["error"]) == (
+E   AssertionError: assert ('succeeded', None) == ('failed', 'r...28e587dd24a2')
+E     
+E     At index 0 diff: 'succeeded' != 'failed'
+E     Use -v to get more diff
+___ test_a_report_outside_the_contract_is_restore_incomplete[applied-reason] ___
+tests/test_engine_replay.py:189: in test_a_report_outside_the_contract_is_restore_incomplete
+    incomplete(rw, job, "bad_report", "replay:bad_report")
+tests/test_engine_replay.py:89: in incomplete
+    assert (job["state"], job["error"]) == (
+E   AssertionError: assert ('succeeded', None) == ('failed', 'r...c604f2ca929e')
+E     
+E     At index 0 diff: 'succeeded' != 'failed'
+E     Use -v to get more diff
+_____ test_a_report_outside_the_contract_is_restore_incomplete[partial-ok] _____
+tests/test_engine_replay.py:189: in test_a_report_outside_the_contract_is_restore_incomplete
+    incomplete(rw, job, "bad_report", "replay:bad_report")
+tests/test_engine_replay.py:89: in incomplete
+    assert (job["state"], job["error"]) == (
+E   AssertionError: assert ('succeeded', None) == ('failed', 'r...b06b28233bb2')
+E     
+E     At index 0 diff: 'succeeded' != 'failed'
+E     Use -v to get more diff
+____ test_a_report_outside_the_contract_is_restore_incomplete[refused-skip] ____
+tests/test_engine_replay.py:189: in test_a_report_outside_the_contract_is_restore_incomplete
+    incomplete(rw, job, "bad_report", "replay:bad_report")
+tests/test_engine_replay.py:89: in incomplete
+    assert (job["state"], job["error"]) == (
+E   AssertionError: assert ('succeeded', None) == ('failed', 'r...bff72992bfe4')
+E     
+E     At index 0 diff: 'succeeded' != 'failed'
+E     Use -v to get more diff
+_____ test_a_report_outside_the_contract_is_restore_incomplete[skipped-ok] _____
+tests/test_engine_replay.py:189: in test_a_report_outside_the_contract_is_restore_incomplete
+    incomplete(rw, job, "bad_report", "replay:bad_report")
+tests/test_engine_replay.py:89: in incomplete
+    assert (job["state"], job["error"]) == (
+E   AssertionError: assert ('succeeded', None) == ('failed', 'r...a2e8f6effb8f')
+E     
+E     At index 0 diff: 'succeeded' != 'failed'
+E     Use -v to get more diff
+___ test_a_report_outside_the_contract_is_restore_incomplete[applied-unsafe] ___
+tests/test_engine_replay.py:189: in test_a_report_outside_the_contract_is_restore_incomplete
+    incomplete(rw, job, "bad_report", "replay:bad_report")
+tests/test_engine_replay.py:89: in incomplete
+    assert (job["state"], job["error"]) == (
+E   AssertionError: assert ('succeeded', None) == ('failed', 'r...e67778072023')
+E     
+E     At index 0 diff: 'succeeded' != 'failed'
+E     Use -v to get more diff
+__ test_a_report_outside_the_contract_is_restore_incomplete[applied-mismatch] __
+tests/test_engine_replay.py:189: in test_a_report_outside_the_contract_is_restore_incomplete
+    incomplete(rw, job, "bad_report", "replay:bad_report")
+tests/test_engine_replay.py:89: in incomplete
+    assert (job["state"], job["error"]) == (
+E   AssertionError: assert ('succeeded', None) == ('failed', 'r...49682bd93b5c')
+E     
+E     At index 0 diff: 'succeeded' != 'failed'
+E     Use -v to get more diff
+________ test_a_report_outside_the_contract_is_restore_incomplete[bool] ________
+tests/test_engine_replay.py:189: in test_a_report_outside_the_contract_is_restore_incomplete
+    incomplete(rw, job, "bad_report", "replay:bad_report")
+tests/test_engine_replay.py:89: in incomplete
+    assert (job["state"], job["error"]) == (
+E   AssertionError: assert ('succeeded', None) == ('failed', 'r...e166f3e8fafe')
+E     
+E     At index 0 diff: 'succeeded' != 'failed'
+E     Use -v to get more diff
+______ test_a_report_outside_the_contract_is_restore_incomplete[negative] ______
+tests/test_engine_replay.py:189: in test_a_report_outside_the_contract_is_restore_incomplete
+    incomplete(rw, job, "bad_report", "replay:bad_report")
+tests/test_engine_replay.py:89: in incomplete
+    assert (job["state"], job["error"]) == (
+E   AssertionError: assert ('succeeded', None) == ('failed', 'r...b085714da865')
+E     
+E     At index 0 diff: 'succeeded' != 'failed'
+E     Use -v to get more diff
+_____ test_a_report_outside_the_contract_is_restore_incomplete[count-text] _____
+tests/test_engine_replay.py:189: in test_a_report_outside_the_contract_is_restore_incomplete
+    incomplete(rw, job, "bad_report", "replay:bad_report")
+tests/test_engine_replay.py:89: in incomplete
+    assert (job["state"], job["error"]) == (
+E   AssertionError: assert ('succeeded', None) == ('failed', 'r...670157c579ae')
+E     
+E     At index 0 diff: 'succeeded' != 'failed'
+E     Use -v to get more diff
+______________ test_a_runner_without_replay_is_restore_incomplete ______________
+tests/test_engine_replay.py:197: in test_a_runner_without_replay_is_restore_incomplete
+    incomplete(rw, job, "failed", "replay:no_runner")
+tests/test_engine_replay.py:89: in incomplete
+    assert (job["state"], job["error"]) == (
+E   AssertionError: assert ('succeeded', None) == ('failed', 'r...1561039be148')
+E     
+E     At index 0 diff: 'succeeded' != 'failed'
+E     Use -v to get more diff
+____________________ test_a_maintenance_flag_is_left_alone _____________________
+tests/test_engine_replay.py:203: in test_a_maintenance_flag_is_left_alone
+    assert job["state"] == "failed" and rw.availability() == "maintenance"
+E   AssertionError: assert ('succeeded' == 'failed'
+E     
+E     - failed
+E     + succeeded)
+___________________ test_the_replay_reasons_are_the_scripts ____________________
+tests/test_engine_replay.py:208: in test_the_replay_reasons_are_the_scripts
+    assert runner.REPLAY_REASONS == script.REPLAY_REASONS
+           ^^^^^^^^^^^^^^^^^^^^^
+E   AttributeError: module 'service.runner' has no attribute 'REPLAY_REASONS'
+__________ test_only_a_restored_home_is_followed_by_a_replay[refused] __________
+tests/test_engine_replay.py:226: in test_only_a_restored_home_is_followed_by_a_replay
+    assert audits(rw.db, "snapshot_restore")[0]["replay"] == "none"
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   KeyError: 'replay'
+__________ test_only_a_restored_home_is_followed_by_a_replay[partial] __________
+tests/test_engine_replay.py:226: in test_only_a_restored_home_is_followed_by_a_replay
+    assert audits(rw.db, "snapshot_restore")[0]["replay"] == "none"
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   KeyError: 'replay'
+------------------------------ Captured log call -------------------------------
+WARNING  daolab.engine:engine.py:827 event=restore_incomplete reservation=1 public_id=508fd7eda1ad27948e6c0f3ab16be719 reason=tar_failed
+____________ test_only_a_restored_home_is_followed_by_a_replay[rc] _____________
+tests/test_engine_replay.py:226: in test_only_a_restored_home_is_followed_by_a_replay
+    assert audits(rw.db, "snapshot_restore")[0]["replay"] == "none"
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   KeyError: 'replay'
+------------------------------ Captured log call -------------------------------
+WARNING  daolab.engine:engine.py:827 event=restore_incomplete reservation=1 public_id=c19d23ace9e8af63776c92a3f14d40d2 reason=ok
+_________ test_only_a_restored_home_is_followed_by_a_replay[transport] _________
+tests/test_engine_replay.py:226: in test_only_a_restored_home_is_followed_by_a_replay
+    assert audits(rw.db, "snapshot_restore")[0]["replay"] == "none"
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   KeyError: 'replay'
+------------------------------ Captured log call -------------------------------
+WARNING  daolab.engine:engine.py:827 event=restore_incomplete reservation=1 public_id=8ad50c2fb92e428427231bdbd1c4daee reason=dputransport:timeout
+____ test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket[extra-top] ____
+tests/test_engine_replay.py:233: in test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket
+    assert (job["state"], job["error"]) == ("failed", "restore:bad_header")
+E   AssertionError: assert ('succeeded', None) == ('failed', 'r...e:bad_header')
+E     
+E     At index 0 diff: 'succeeded' != 'failed'
+E     Use -v to get more diff
+_ test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket[extra-in-device] _
+tests/test_engine_replay.py:233: in test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket
+    assert (job["state"], job["error"]) == ("failed", "restore:bad_header")
+E   AssertionError: assert ('succeeded', None) == ('failed', 'r...e:bad_header')
+E     
+E     At index 0 diff: 'succeeded' != 'failed'
+E     Use -v to get more diff
+___ test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket[missing-top] ___
+tests/test_engine_replay.py:233: in test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket
+    assert (job["state"], job["error"]) == ("failed", "restore:bad_header")
+E   AssertionError: assert ('succeeded', None) == ('failed', 'r...e:bad_header')
+E     
+E     At index 0 diff: 'succeeded' != 'failed'
+E     Use -v to get more diff
+_____ test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket[schema] ______
+tests/test_engine_replay.py:233: in test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket
+    assert (job["state"], job["error"]) == ("failed", "restore:bad_header")
+E   AssertionError: assert ('succeeded', None) == ('failed', 'r...e:bad_header')
+E     
+E     At index 0 diff: 'succeeded' != 'failed'
+E     Use -v to get more diff
+__ test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket[usecase-shape] __
+tests/test_engine_replay.py:233: in test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket
+    assert (job["state"], job["error"]) == ("failed", "restore:bad_header")
+E   AssertionError: assert ('succeeded', None) == ('failed', 'r...e:bad_header')
+E     
+E     At index 0 diff: 'succeeded' != 'failed'
+E     Use -v to get more diff
+__ test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket[hw-class-type] __
+tests/test_engine_replay.py:233: in test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket
+    assert (job["state"], job["error"]) == ("failed", "restore:bad_header")
+E   AssertionError: assert ('succeeded', None) == ('failed', 'r...e:bad_header')
+E     
+E     At index 0 diff: 'succeeded' != 'failed'
+E     Use -v to get more diff
+__ test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket[devices-type] ___
+tests/test_engine_replay.py:233: in test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket
+    assert (job["state"], job["error"]) == ("failed", "restore:bad_header")
+E   AssertionError: assert ('succeeded', None) == ('failed', 'r...e:bad_header')
+E     
+E     At index 0 diff: 'succeeded' != 'failed'
+E     Use -v to get more diff
+___ test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket[role-shape] ____
+tests/test_engine_replay.py:233: in test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket
+    assert (job["state"], job["error"]) == ("failed", "restore:bad_header")
+E   AssertionError: assert ('succeeded', None) == ('failed', 'r...e:bad_header')
+E     
+E     At index 0 diff: 'succeeded' != 'failed'
+E     Use -v to get more diff
+____ test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket[bdf-shape] ____
+tests/test_engine_replay.py:233: in test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket
+    assert (job["state"], job["error"]) == ("failed", "restore:bad_header")
+E   AssertionError: assert ('succeeded', None) == ('failed', 'r...e:bad_header')
+E     
+E     At index 0 diff: 'succeeded' != 'failed'
+E     Use -v to get more diff
+___ test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket[bdf-newline] ___
+tests/test_engine_replay.py:233: in test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket
+    assert (job["state"], job["error"]) == ("failed", "restore:bad_header")
+E   AssertionError: assert ('succeeded', None) == ('failed', 'r...e:bad_header')
+E     
+E     At index 0 diff: 'succeeded' != 'failed'
+E     Use -v to get more diff
+__ test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket[driver-shape] ___
+tests/test_engine_replay.py:233: in test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket
+    assert (job["state"], job["error"]) == ("failed", "restore:bad_header")
+E   AssertionError: assert ('succeeded', None) == ('failed', 'r...e:bad_header')
+E     
+E     At index 0 diff: 'succeeded' != 'failed'
+E     Use -v to get more diff
+___ test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket[driver-dots] ___
+tests/test_engine_replay.py:233: in test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket
+    assert (job["state"], job["error"]) == ("failed", "restore:bad_header")
+E   AssertionError: assert ('succeeded', None) == ('failed', 'r...e:bad_header')
+E     
+E     At index 0 diff: 'succeeded' != 'failed'
+E     Use -v to get more diff
+_ test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket[duplicate-role] __
+tests/test_engine_replay.py:233: in test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket
+    assert (job["state"], job["error"]) == ("failed", "restore:bad_header")
+E   AssertionError: assert ('succeeded', None) == ('failed', 'r...e:bad_header')
+E     
+E     At index 0 diff: 'succeeded' != 'failed'
+E     Use -v to get more diff
+__ test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket[duplicate-bdf] __
+tests/test_engine_replay.py:233: in test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket
+    assert (job["state"], job["error"]) == ("failed", "restore:bad_header")
+E   AssertionError: assert ('succeeded', None) == ('failed', 'r...e:bad_header')
+E     
+E     At index 0 diff: 'succeeded' != 'failed'
+E     Use -v to get more diff
+___ test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket[count-bool] ____
+tests/test_engine_replay.py:233: in test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket
+    assert (job["state"], job["error"]) == ("failed", "restore:bad_header")
+E   AssertionError: assert ('succeeded', None) == ('failed', 'r...e:bad_header')
+E     
+E     At index 0 diff: 'succeeded' != 'failed'
+E     Use -v to get more diff
+_ test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket[count-negative] __
+tests/test_engine_replay.py:233: in test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket
+    assert (job["state"], job["error"]) == ("failed", "restore:bad_header")
+E   AssertionError: assert ('succeeded', None) == ('failed', 'r...e:bad_header')
+E     
+E     At index 0 diff: 'succeeded' != 'failed'
+E     Use -v to get more diff
+___ test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket[count-float] ___
+tests/test_engine_replay.py:233: in test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket
+    assert (job["state"], job["error"]) == ("failed", "restore:bad_header")
+E   AssertionError: assert ('succeeded', None) == ('failed', 'r...e:bad_header')
+E     
+E     At index 0 diff: 'succeeded' != 'failed'
+E     Use -v to get more diff
+___ test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket[size-shape] ____
+tests/test_engine_replay.py:233: in test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket
+    assert (job["state"], job["error"]) == ("failed", "restore:bad_header")
+E   AssertionError: assert ('succeeded', None) == ('failed', 'r...e:bad_header')
+E     
+E     At index 0 diff: 'succeeded' != 'failed'
+E     Use -v to get more diff
+_ test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket[vf-role-unknown] _
+tests/test_engine_replay.py:233: in test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket
+    assert (job["state"], job["error"]) == ("failed", "restore:bad_header")
+E   AssertionError: assert ('succeeded', None) == ('failed', 'r...e:bad_header')
+E     
+E     At index 0 diff: 'succeeded' != 'failed'
+E     Use -v to get more diff
+__ test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket[vf-count-type] __
+tests/test_engine_replay.py:233: in test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket
+    assert (job["state"], job["error"]) == ("failed", "restore:bad_header")
+E   AssertionError: assert ('succeeded', None) == ('failed', 'r...e:bad_header')
+E     
+E     At index 0 diff: 'succeeded' != 'failed'
+E     Use -v to get more diff
+__ test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket[not-an-object] __
+tests/test_engine_replay.py:233: in test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket
+    assert (job["state"], job["error"]) == ("failed", "restore:bad_header")
+E   AssertionError: assert ('succeeded', None) == ('failed', 'r...e:bad_header')
+E     
+E     At index 0 diff: 'succeeded' != 'failed'
+E     Use -v to get more diff
+_ test_a_crash_after_the_dpu_run_started_never_reaches_the_dpu_again[restore-none] _
+tests/test_engine_replay.py:265: in test_a_crash_after_the_dpu_run_started_never_reaches_the_dpu_again
+    assert (a["status"], a["reason"], a["replay"]) == ("partial", "replayed", replay)
+                                      ^^^^^^^^^^^
+E   KeyError: 'replay'
+------------------------------ Captured log call -------------------------------
+WARNING  daolab.engine:engine.py:219 job 1 had no activity for 1800s; back to pending
+WARNING  daolab.engine:engine.py:827 event=restore_incomplete reservation=1 public_id=1a1c27d7c6bb920fb79c42f52fb71723 reason=replayed
+_ test_a_crash_after_the_dpu_run_started_never_reaches_the_dpu_again[replay-interrupted] _
+tests/test_engine_replay.py:251: in test_a_crash_after_the_dpu_run_started_never_reaches_the_dpu_again
+    with pytest.raises(Crash):
+         ^^^^^^^^^^^^^^^^^^^^
+E   Failed: DID NOT RAISE Crash
+_______ test_the_mock_reports_a_profile_only_for_an_enabled_setup[True] ________
+tests/test_engine_replay.py:300: in test_the_mock_reports_a_profile_only_for_an_enabled_setup
+    assert list(report) == [*snapshots.REPORT_KEYS, *(["profile"] if enabled else [])]
+E   AssertionError: assert ['status', 'r... 'age_sha256'] == ['status', 'r...6', 'profile']
+E     
+E     Right contains one more item: 'profile'
+E     Use -v to get more diff
+_______ test_the_profile_of_a_cleanup_is_the_one_a_later_restore_replays _______
+tests/test_engine_replay.py:319: in test_the_profile_of_a_cleanup_is_the_one_a_later_restore_replays
+    assert engine._restore_header(path, row, ctx)["profile"] == good_profile()
+E   AssertionError: assert None == {'schema': 'daolab-profile/1', 'hw_class': 'c', 'usecase': 'uc', 'devices': [{'role': 'ml', 'bdf': '0000:00:10.0', 'id': '177d:a092', 'driver': ''}, {'role': 'rpm_pf_b', 'bdf': '0002:04:00.0', 'id': '177d:a063', 'driver': 'vfio-pci'}], ...}
+E    +  where {'schema': 'daolab-profile/1', 'hw_class': 'c', 'usecase': 'uc', 'devices': [{'role': 'ml', 'bdf': '0000:00:10.0', 'id': '177d:a092', 'driver': ''}, {'role': 'rpm_pf_b', 'bdf': '0002:04:00.0', 'id': '177d:a063', 'driver': 'vfio-pci'}], ...} = good_profile()
+------------------------------ Captured log call -------------------------------
+WARNING  daolab.engine:engine.py:420 event=tripwire_skipped reason=no_baseline count=1
+__ test_the_replay_gets_the_profile_as_a_file_and_the_deploys_sign_off[True] ___
+tests/test_engine_replay.py:357: in test_the_replay_gets_the_profile_as_a_file_and_the_deploys_sign_off
+    result, report = ar.replay(ctx, lambda *a, **k: None, profile=profile)
+                     ^^^^^^^^^
+E   AttributeError: 'AnsibleRunner' object has no attribute 'replay'. Did you mean: '_play'?
+__ test_the_replay_gets_the_profile_as_a_file_and_the_deploys_sign_off[False] __
+tests/test_engine_replay.py:357: in test_the_replay_gets_the_profile_as_a_file_and_the_deploys_sign_off
+    result, report = ar.replay(ctx, lambda *a, **k: None, profile=profile)
+                     ^^^^^^^^^
+E   AttributeError: 'AnsibleRunner' object has no attribute 'replay'. Did you mean: '_play'?
+_____________ test_the_profile_file_goes_even_when_the_run_raises ______________
+tests/test_engine_replay.py:381: in test_the_profile_file_goes_even_when_the_run_raises
+    AnsibleRunner(rw.s, run=boom).replay(_ctx(rw), lambda *a, **k: None,
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   AttributeError: 'AnsibleRunner' object has no attribute 'replay'. Did you mean: '_play'?
+_____ test_only_the_capture_of_an_enabled_setup_turns_the_profile_on[True] _____
+tests/test_engine_replay.py:394: in test_only_the_capture_of_an_enabled_setup_turns_the_profile_on
+    assert (ev.get("daolab_profile_enabled") is True) is enabled
+E   AssertionError: assert (None is True) is True
+E    +  where None = <built-in method get of dict object at 0x7d001d37f480>('daolab_profile_enabled')
+E    +    where <built-in method get of dict object at 0x7d001d37f480> = {'reservation_id': 1, 'usecase': 'uc', 'setup': 'tb', 'user': 'alice', ...}.get
+_________ test_canary_s_is_nowhere_in_a_restore_with_a_replay[applied] _________
+tests/test_engine_replay.py:422: in test_canary_s_is_nowhere_in_a_restore_with_a_replay
+    assert [k["playbook"] for k in fake.calls] == ["snapshot_stage.yml", "profile_replay.yml"]
+E   AssertionError: assert ['snapshot_stage.yml'] == ['snapshot_st...e_replay.yml']
+E     
+E     Right contains one more item: 'profile_replay.yml'
+E     Use -v to get more diff
+------------------------------ Captured log call -------------------------------
+INFO     daolab.tickets:tickets.py:154 ticket written: user_id=2 public_id=da7e09c3799a8e9f77532727a76354fc
+_________ test_canary_s_is_nowhere_in_a_restore_with_a_replay[partial] _________
+tests/test_engine_replay.py:421: in test_canary_s_is_nowhere_in_a_restore_with_a_replay
+    assert job["state"] == state, job["error"]
+E   AssertionError: None
+E   assert 'succeeded' == 'failed'
+E     
+E     - failed
+E     + succeeded
+------------------------------ Captured log call -------------------------------
+INFO     daolab.tickets:tickets.py:154 ticket written: user_id=2 public_id=a730e71e8422cec1eebaf9eab0e45a3b
+_________ test_capture_then_restore_then_replay_applied_and_read_back __________
+tests/test_profile_e2e.py:161: in test_capture_then_restore_then_replay_applied_and_read_back
+    assert snapshots.profile_ok(profile)
+           ^^^^^^^^^^^^^^^^^^^^
+E   AttributeError: module 'service.snapshots' has no attribute 'profile_ok'
+------------------------------ Captured log call -------------------------------
+WARNING  daolab.engine:engine.py:420 event=tripwire_skipped reason=no_baseline count=1
+_______ test_without_the_sign_off_the_replay_refuses_and_writes_nothing ________
+tests/test_profile_e2e.py:194: in test_without_the_sign_off_the_replay_refuses_and_writes_nothing
+    assert hdr["profile"] is not None
+E   assert None is not None
+------------------------------ Captured log call -------------------------------
+WARNING  daolab.engine:engine.py:420 event=tripwire_skipped reason=no_baseline count=1
+___ test_check_report_accepts_a_valid_or_null_profile_as_the_last_key[None] ____
+tests/test_snapshots.py:264: in test_check_report_accepts_a_valid_or_null_profile_as_the_last_key
+    assert snapshots.check_report(doc) == doc
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+service/snapshots.py:181: in check_report
+    raise SnapshotError("bad_report")
+E   service.snapshots.SnapshotError: bad_report
+___ test_check_report_accepts_a_valid_or_null_profile_as_the_last_key[good] ____
+tests/test_snapshots.py:264: in test_check_report_accepts_a_valid_or_null_profile_as_the_last_key
+    assert snapshots.check_report(doc) == doc
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+service/snapshots.py:181: in check_report
+    raise SnapshotError("bad_report")
+E   service.snapshots.SnapshotError: bad_report
+_ test_check_report_accepts_a_valid_or_null_profile_as_the_last_key[no-hw-class] _
+tests/test_snapshots.py:264: in test_check_report_accepts_a_valid_or_null_profile_as_the_last_key
+    assert snapshots.check_report(doc) == doc
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+service/snapshots.py:181: in check_report
+    raise SnapshotError("bad_report")
+E   service.snapshots.SnapshotError: bad_report
+_ test_check_report_accepts_a_valid_or_null_profile_as_the_last_key[no-devices] _
+tests/test_snapshots.py:264: in test_check_report_accepts_a_valid_or_null_profile_as_the_last_key
+    assert snapshots.check_report(doc) == doc
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+service/snapshots.py:181: in check_report
+    raise SnapshotError("bad_report")
+E   service.snapshots.SnapshotError: bad_report
+_ test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does[extra-top] _
+tests/test_snapshots.py:271: in test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does
+    assert script._valid(good_profile()) and snapshots.profile_ok(good_profile())
+                                             ^^^^^^^^^^^^^^^^^^^^
+E   AttributeError: module 'service.snapshots' has no attribute 'profile_ok'
+_ test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does[extra-in-device] _
+tests/test_snapshots.py:271: in test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does
+    assert script._valid(good_profile()) and snapshots.profile_ok(good_profile())
+                                             ^^^^^^^^^^^^^^^^^^^^
+E   AttributeError: module 'service.snapshots' has no attribute 'profile_ok'
+_ test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does[missing-top] _
+tests/test_snapshots.py:271: in test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does
+    assert script._valid(good_profile()) and snapshots.profile_ok(good_profile())
+                                             ^^^^^^^^^^^^^^^^^^^^
+E   AttributeError: module 'service.snapshots' has no attribute 'profile_ok'
+_ test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does[schema] _
+tests/test_snapshots.py:271: in test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does
+    assert script._valid(good_profile()) and snapshots.profile_ok(good_profile())
+                                             ^^^^^^^^^^^^^^^^^^^^
+E   AttributeError: module 'service.snapshots' has no attribute 'profile_ok'
+_ test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does[usecase-shape] _
+tests/test_snapshots.py:271: in test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does
+    assert script._valid(good_profile()) and snapshots.profile_ok(good_profile())
+                                             ^^^^^^^^^^^^^^^^^^^^
+E   AttributeError: module 'service.snapshots' has no attribute 'profile_ok'
+_ test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does[hw-class-type] _
+tests/test_snapshots.py:271: in test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does
+    assert script._valid(good_profile()) and snapshots.profile_ok(good_profile())
+                                             ^^^^^^^^^^^^^^^^^^^^
+E   AttributeError: module 'service.snapshots' has no attribute 'profile_ok'
+_ test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does[devices-type] _
+tests/test_snapshots.py:271: in test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does
+    assert script._valid(good_profile()) and snapshots.profile_ok(good_profile())
+                                             ^^^^^^^^^^^^^^^^^^^^
+E   AttributeError: module 'service.snapshots' has no attribute 'profile_ok'
+_ test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does[role-shape] _
+tests/test_snapshots.py:271: in test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does
+    assert script._valid(good_profile()) and snapshots.profile_ok(good_profile())
+                                             ^^^^^^^^^^^^^^^^^^^^
+E   AttributeError: module 'service.snapshots' has no attribute 'profile_ok'
+_ test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does[bdf-shape] _
+tests/test_snapshots.py:271: in test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does
+    assert script._valid(good_profile()) and snapshots.profile_ok(good_profile())
+                                             ^^^^^^^^^^^^^^^^^^^^
+E   AttributeError: module 'service.snapshots' has no attribute 'profile_ok'
+_ test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does[bdf-newline] _
+tests/test_snapshots.py:271: in test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does
+    assert script._valid(good_profile()) and snapshots.profile_ok(good_profile())
+                                             ^^^^^^^^^^^^^^^^^^^^
+E   AttributeError: module 'service.snapshots' has no attribute 'profile_ok'
+_ test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does[driver-shape] _
+tests/test_snapshots.py:271: in test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does
+    assert script._valid(good_profile()) and snapshots.profile_ok(good_profile())
+                                             ^^^^^^^^^^^^^^^^^^^^
+E   AttributeError: module 'service.snapshots' has no attribute 'profile_ok'
+_ test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does[driver-dots] _
+tests/test_snapshots.py:271: in test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does
+    assert script._valid(good_profile()) and snapshots.profile_ok(good_profile())
+                                             ^^^^^^^^^^^^^^^^^^^^
+E   AttributeError: module 'service.snapshots' has no attribute 'profile_ok'
+_ test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does[duplicate-role] _
+tests/test_snapshots.py:271: in test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does
+    assert script._valid(good_profile()) and snapshots.profile_ok(good_profile())
+                                             ^^^^^^^^^^^^^^^^^^^^
+E   AttributeError: module 'service.snapshots' has no attribute 'profile_ok'
+_ test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does[duplicate-bdf] _
+tests/test_snapshots.py:271: in test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does
+    assert script._valid(good_profile()) and snapshots.profile_ok(good_profile())
+                                             ^^^^^^^^^^^^^^^^^^^^
+E   AttributeError: module 'service.snapshots' has no attribute 'profile_ok'
+_ test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does[count-bool] _
+tests/test_snapshots.py:271: in test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does
+    assert script._valid(good_profile()) and snapshots.profile_ok(good_profile())
+                                             ^^^^^^^^^^^^^^^^^^^^
+E   AttributeError: module 'service.snapshots' has no attribute 'profile_ok'
+_ test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does[count-negative] _
+tests/test_snapshots.py:271: in test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does
+    assert script._valid(good_profile()) and snapshots.profile_ok(good_profile())
+                                             ^^^^^^^^^^^^^^^^^^^^
+E   AttributeError: module 'service.snapshots' has no attribute 'profile_ok'
+_ test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does[count-float] _
+tests/test_snapshots.py:271: in test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does
+    assert script._valid(good_profile()) and snapshots.profile_ok(good_profile())
+                                             ^^^^^^^^^^^^^^^^^^^^
+E   AttributeError: module 'service.snapshots' has no attribute 'profile_ok'
+_ test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does[size-shape] _
+tests/test_snapshots.py:271: in test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does
+    assert script._valid(good_profile()) and snapshots.profile_ok(good_profile())
+                                             ^^^^^^^^^^^^^^^^^^^^
+E   AttributeError: module 'service.snapshots' has no attribute 'profile_ok'
+_ test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does[vf-role-unknown] _
+tests/test_snapshots.py:271: in test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does
+    assert script._valid(good_profile()) and snapshots.profile_ok(good_profile())
+                                             ^^^^^^^^^^^^^^^^^^^^
+E   AttributeError: module 'service.snapshots' has no attribute 'profile_ok'
+_ test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does[vf-count-type] _
+tests/test_snapshots.py:271: in test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does
+    assert script._valid(good_profile()) and snapshots.profile_ok(good_profile())
+                                             ^^^^^^^^^^^^^^^^^^^^
+E   AttributeError: module 'service.snapshots' has no attribute 'profile_ok'
+_ test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does[not-an-object] _
+tests/test_snapshots.py:271: in test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does
+    assert script._valid(good_profile()) and snapshots.profile_ok(good_profile())
+                                             ^^^^^^^^^^^^^^^^^^^^
+E   AttributeError: module 'service.snapshots' has no attribute 'profile_ok'
+____________ test_a_profile_the_replay_would_not_load_is_not_valid _____________
+tests/test_snapshots.py:280: in test_a_profile_the_replay_would_not_load_is_not_valid
+    assert snapshots.PROFILE_MAX == _dpu_tests().load_module().PROFILE_MAX
+           ^^^^^^^^^^^^^^^^^^^^^
+E   AttributeError: module 'service.snapshots' has no attribute 'PROFILE_MAX'
+_____________________ test_the_profile_goes_into_hdr_json ______________________
+tests/test_snapshots.py:321: in test_the_profile_goes_into_hdr_json
+    assert out.status == "saved" and hdr["profile"] == good_profile()
+E   AssertionError: assert ('failed' == 'saved'
+E     
+E     - saved
+E     + failed)
+__________________ test_no_profile_is_null_in_hdr_json[null] ___________________
+tests/test_snapshots.py:327: in test_no_profile_is_null_in_hdr_json
+    assert out.status == "saved" and hdr["profile"] is None
+E   AssertionError: assert ('failed' == 'saved'
+E     
+E     - saved
+E     + failed)
+______________ test_a_bad_profile_never_costs_the_save[extra-top] ______________
+tests/test_snapshots.py:339: in test_a_bad_profile_never_costs_the_save
+    assert (out.status, out.reason) == ("saved", "ok") and hdr["profile"] is None
+E   AssertionError: assert (('failed', 'bad_report') == ('saved', 'ok')
+E     
+E     At index 0 diff: 'failed' != 'saved'
+E     Use -v to get more diff)
+____________ test_a_bad_profile_never_costs_the_save[driver-shape] _____________
+tests/test_snapshots.py:339: in test_a_bad_profile_never_costs_the_save
+    assert (out.status, out.reason) == ("saved", "ok") and hdr["profile"] is None
+E   AssertionError: assert (('failed', 'bad_report') == ('saved', 'ok')
+E     
+E     At index 0 diff: 'failed' != 'saved'
+E     Use -v to get more diff)
+____________ test_a_bad_profile_never_costs_the_save[not-an-object] ____________
+tests/test_snapshots.py:339: in test_a_bad_profile_never_costs_the_save
+    assert (out.status, out.reason) == ("saved", "ok") and hdr["profile"] is None
+E   AssertionError: assert (('failed', 'bad_report') == ('saved', 'ok')
+E     
+E     At index 0 diff: 'failed' != 'saved'
+E     Use -v to get more diff)
+________________ test_a_bad_profile_never_costs_the_save[text] _________________
+tests/test_snapshots.py:339: in test_a_bad_profile_never_costs_the_save
+    assert (out.status, out.reason) == ("saved", "ok") and hdr["profile"] is None
+E   AssertionError: assert (('failed', 'bad_report') == ('saved', 'ok')
+E     
+E     At index 0 diff: 'failed' != 'saved'
+E     Use -v to get more diff)
+_______________ test_a_bad_profile_never_costs_the_save[usecase] _______________
+tests/test_snapshots.py:339: in test_a_bad_profile_never_costs_the_save
+    assert (out.status, out.reason) == ("saved", "ok") and hdr["profile"] is None
+E   AssertionError: assert (('failed', 'bad_report') == ('saved', 'ok')
+E     
+E     At index 0 diff: 'failed' != 'saved'
+E     Use -v to get more diff)
+______________ test_a_bad_profile_never_costs_the_save[hw_class] _______________
+tests/test_snapshots.py:339: in test_a_bad_profile_never_costs_the_save
+    assert (out.status, out.reason) == ("saved", "ok") and hdr["profile"] is None
+E   AssertionError: assert (('failed', 'bad_report') == ('saved', 'ok')
+E     
+E     At index 0 diff: 'failed' != 'saved'
+E     Use -v to get more diff)
+_____ test_restored_stages_then_marks_then_runs_with_s_on_stdin_and_audits _____
+tests/test_engine_restore.py:468: in test_restored_stages_then_marks_then_runs_with_s_on_stdin_and_audits
+    assert a == {"job": jid, "attempt": 1, "snapshot_id": rw.sid, "public_id": rw.pid,
+E   AssertionError: assert {'attempt': 1...c207e15', ...} == {'job': 1, 'a...c207e15', ...}
+E     
+E     Omitting 7 identical items, use -vv to show
+E     Right contains 1 more item:
+E     {'replay': 'none'}
+E     Use -v to get more diff
+______________ test_the_profile_replay_hook_is_skipped_by_default ______________
+tests/test_engine_restore.py:503: in test_the_profile_replay_hook_is_skipped_by_default
+    assert engine.RESTORE_REPLAY_ENABLED is True
+E   assert False is True
+E    +  where False = engine.RESTORE_REPLAY_ENABLED
+__________ test_no_inventory_or_playbook_default_turns_the_profile_on __________
+tests/test_playbooks_profile.py:166: in test_no_inventory_or_playbook_default_turns_the_profile_on
+    [hit] = hits("service")                  # B-111b: only the runner, snapshot-enabled only
+    ^^^^^
+E   ValueError: not enough values to unpack (expected 1, got 0)
+=========================== short test summary info ============================
+FAILED tests/test_engine_replay.py::test_applied_succeeds_and_only_after_the_replay
+FAILED tests/test_engine_replay.py::test_another_use_case_is_skipped_and_succeeds
+FAILED tests/test_engine_replay.py::test_no_profile_means_no_replay - KeyErro...
+FAILED tests/test_engine_replay.py::test_any_other_result_is_restore_incomplete[refused]
+FAILED tests/test_engine_replay.py::test_any_other_result_is_restore_incomplete[partial-unsafe]
+FAILED tests/test_engine_replay.py::test_any_other_result_is_restore_incomplete[partial-readback]
+FAILED tests/test_engine_replay.py::test_any_other_result_is_restore_incomplete[partial-run-ok]
+FAILED tests/test_engine_replay.py::test_any_other_result_is_restore_incomplete[run-failed]
+FAILED tests/test_engine_replay.py::test_any_other_result_is_restore_incomplete[applied-run-failed]
+FAILED tests/test_engine_replay.py::test_any_other_result_is_restore_incomplete[skipped-run-failed]
+FAILED tests/test_engine_replay.py::test_any_other_result_is_restore_incomplete[raised]
+FAILED tests/test_engine_replay.py::test_any_other_result_is_restore_incomplete[not-a-pair]
+FAILED tests/test_engine_replay.py::test_any_other_result_is_restore_incomplete[no-report]
+FAILED tests/test_engine_replay.py::test_a_report_outside_the_contract_is_restore_incomplete[list]
+FAILED tests/test_engine_replay.py::test_a_report_outside_the_contract_is_restore_incomplete[text]
+FAILED tests/test_engine_replay.py::test_a_report_outside_the_contract_is_restore_incomplete[empty]
+FAILED tests/test_engine_replay.py::test_a_report_outside_the_contract_is_restore_incomplete[extra]
+FAILED tests/test_engine_replay.py::test_a_report_outside_the_contract_is_restore_incomplete[missing]
+FAILED tests/test_engine_replay.py::test_a_report_outside_the_contract_is_restore_incomplete[order]
+FAILED tests/test_engine_replay.py::test_a_report_outside_the_contract_is_restore_incomplete[status]
+FAILED tests/test_engine_replay.py::test_a_report_outside_the_contract_is_restore_incomplete[reason]
+FAILED tests/test_engine_replay.py::test_a_report_outside_the_contract_is_restore_incomplete[reason-type]
+FAILED tests/test_engine_replay.py::test_a_report_outside_the_contract_is_restore_incomplete[applied-reason]
+FAILED tests/test_engine_replay.py::test_a_report_outside_the_contract_is_restore_incomplete[partial-ok]
+FAILED tests/test_engine_replay.py::test_a_report_outside_the_contract_is_restore_incomplete[refused-skip]
+FAILED tests/test_engine_replay.py::test_a_report_outside_the_contract_is_restore_incomplete[skipped-ok]
+FAILED tests/test_engine_replay.py::test_a_report_outside_the_contract_is_restore_incomplete[applied-unsafe]
+FAILED tests/test_engine_replay.py::test_a_report_outside_the_contract_is_restore_incomplete[applied-mismatch]
+FAILED tests/test_engine_replay.py::test_a_report_outside_the_contract_is_restore_incomplete[bool]
+FAILED tests/test_engine_replay.py::test_a_report_outside_the_contract_is_restore_incomplete[negative]
+FAILED tests/test_engine_replay.py::test_a_report_outside_the_contract_is_restore_incomplete[count-text]
+FAILED tests/test_engine_replay.py::test_a_runner_without_replay_is_restore_incomplete
+FAILED tests/test_engine_replay.py::test_a_maintenance_flag_is_left_alone - A...
+FAILED tests/test_engine_replay.py::test_the_replay_reasons_are_the_scripts
+FAILED tests/test_engine_replay.py::test_only_a_restored_home_is_followed_by_a_replay[refused]
+FAILED tests/test_engine_replay.py::test_only_a_restored_home_is_followed_by_a_replay[partial]
+FAILED tests/test_engine_replay.py::test_only_a_restored_home_is_followed_by_a_replay[rc]
+FAILED tests/test_engine_replay.py::test_only_a_restored_home_is_followed_by_a_replay[transport]
+FAILED tests/test_engine_replay.py::test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket[extra-top]
+FAILED tests/test_engine_replay.py::test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket[extra-in-device]
+FAILED tests/test_engine_replay.py::test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket[missing-top]
+FAILED tests/test_engine_replay.py::test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket[schema]
+FAILED tests/test_engine_replay.py::test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket[usecase-shape]
+FAILED tests/test_engine_replay.py::test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket[hw-class-type]
+FAILED tests/test_engine_replay.py::test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket[devices-type]
+FAILED tests/test_engine_replay.py::test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket[role-shape]
+FAILED tests/test_engine_replay.py::test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket[bdf-shape]
+FAILED tests/test_engine_replay.py::test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket[bdf-newline]
+FAILED tests/test_engine_replay.py::test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket[driver-shape]
+FAILED tests/test_engine_replay.py::test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket[driver-dots]
+FAILED tests/test_engine_replay.py::test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket[duplicate-role]
+FAILED tests/test_engine_replay.py::test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket[duplicate-bdf]
+FAILED tests/test_engine_replay.py::test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket[count-bool]
+FAILED tests/test_engine_replay.py::test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket[count-negative]
+FAILED tests/test_engine_replay.py::test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket[count-float]
+FAILED tests/test_engine_replay.py::test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket[size-shape]
+FAILED tests/test_engine_replay.py::test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket[vf-role-unknown]
+FAILED tests/test_engine_replay.py::test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket[vf-count-type]
+FAILED tests/test_engine_replay.py::test_a_bad_profile_in_hdr_json_is_refused_before_the_ticket[not-an-object]
+FAILED tests/test_engine_replay.py::test_a_crash_after_the_dpu_run_started_never_reaches_the_dpu_again[restore-none]
+FAILED tests/test_engine_replay.py::test_a_crash_after_the_dpu_run_started_never_reaches_the_dpu_again[replay-interrupted]
+FAILED tests/test_engine_replay.py::test_the_mock_reports_a_profile_only_for_an_enabled_setup[True]
+FAILED tests/test_engine_replay.py::test_the_profile_of_a_cleanup_is_the_one_a_later_restore_replays
+FAILED tests/test_engine_replay.py::test_the_replay_gets_the_profile_as_a_file_and_the_deploys_sign_off[True]
+FAILED tests/test_engine_replay.py::test_the_replay_gets_the_profile_as_a_file_and_the_deploys_sign_off[False]
+FAILED tests/test_engine_replay.py::test_the_profile_file_goes_even_when_the_run_raises
+FAILED tests/test_engine_replay.py::test_only_the_capture_of_an_enabled_setup_turns_the_profile_on[True]
+FAILED tests/test_engine_replay.py::test_canary_s_is_nowhere_in_a_restore_with_a_replay[applied]
+FAILED tests/test_engine_replay.py::test_canary_s_is_nowhere_in_a_restore_with_a_replay[partial]
+FAILED tests/test_profile_e2e.py::test_capture_then_restore_then_replay_applied_and_read_back
+FAILED tests/test_profile_e2e.py::test_without_the_sign_off_the_replay_refuses_and_writes_nothing
+FAILED tests/test_snapshots.py::test_check_report_accepts_a_valid_or_null_profile_as_the_last_key[None]
+FAILED tests/test_snapshots.py::test_check_report_accepts_a_valid_or_null_profile_as_the_last_key[good]
+FAILED tests/test_snapshots.py::test_check_report_accepts_a_valid_or_null_profile_as_the_last_key[no-hw-class]
+FAILED tests/test_snapshots.py::test_check_report_accepts_a_valid_or_null_profile_as_the_last_key[no-devices]
+FAILED tests/test_snapshots.py::test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does[extra-top]
+FAILED tests/test_snapshots.py::test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does[extra-in-device]
+FAILED tests/test_snapshots.py::test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does[missing-top]
+FAILED tests/test_snapshots.py::test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does[schema]
+FAILED tests/test_snapshots.py::test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does[usecase-shape]
+FAILED tests/test_snapshots.py::test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does[hw-class-type]
+FAILED tests/test_snapshots.py::test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does[devices-type]
+FAILED tests/test_snapshots.py::test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does[role-shape]
+FAILED tests/test_snapshots.py::test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does[bdf-shape]
+FAILED tests/test_snapshots.py::test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does[bdf-newline]
+FAILED tests/test_snapshots.py::test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does[driver-shape]
+FAILED tests/test_snapshots.py::test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does[driver-dots]
+FAILED tests/test_snapshots.py::test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does[duplicate-role]
+FAILED tests/test_snapshots.py::test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does[duplicate-bdf]
+FAILED tests/test_snapshots.py::test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does[count-bool]
+FAILED tests/test_snapshots.py::test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does[count-negative]
+FAILED tests/test_snapshots.py::test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does[count-float]
+FAILED tests/test_snapshots.py::test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does[size-shape]
+FAILED tests/test_snapshots.py::test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does[vf-role-unknown]
+FAILED tests/test_snapshots.py::test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does[vf-count-type]
+FAILED tests/test_snapshots.py::test_check_report_refuses_a_bad_profile_exactly_as_the_dpu_script_does[not-an-object]
+FAILED tests/test_snapshots.py::test_a_profile_the_replay_would_not_load_is_not_valid
+FAILED tests/test_snapshots.py::test_the_profile_goes_into_hdr_json - Asserti...
+FAILED tests/test_snapshots.py::test_no_profile_is_null_in_hdr_json[null] - A...
+FAILED tests/test_snapshots.py::test_a_bad_profile_never_costs_the_save[extra-top]
+FAILED tests/test_snapshots.py::test_a_bad_profile_never_costs_the_save[driver-shape]
+FAILED tests/test_snapshots.py::test_a_bad_profile_never_costs_the_save[not-an-object]
+FAILED tests/test_snapshots.py::test_a_bad_profile_never_costs_the_save[text]
+FAILED tests/test_snapshots.py::test_a_bad_profile_never_costs_the_save[usecase]
+FAILED tests/test_snapshots.py::test_a_bad_profile_never_costs_the_save[hw_class]
+FAILED tests/test_engine_restore.py::test_restored_stages_then_marks_then_runs_with_s_on_stdin_and_audits
+FAILED tests/test_engine_restore.py::test_the_profile_replay_hook_is_skipped_by_default
+FAILED tests/test_playbooks_profile.py::test_no_inventory_or_playbook_default_turns_the_profile_on
+108 failed, 103 passed in 28.52s
+exit: 1

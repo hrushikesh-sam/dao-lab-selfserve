@@ -1,0 +1,11 @@
+date: 2026-11-30T19:44:27Z
+workdir: /home/akshay/b111b
+HEAD: ad8ffa86d3dc43602691629ae65f003046d60db0
+venv: /home/akshay/b111b/.venv
+python: Python 3.12.13
+ansible-core: ansible-playbook [core 2.21.6]
+command: python -m pytest tests/test_profile_e2e.py -q -p no:cacheprovider -rsf --tb=short
+----
+..                                                                       [100%]
+2 passed in 31.90s
+exit: 0
