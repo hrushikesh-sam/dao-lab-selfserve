@@ -62,6 +62,14 @@ SNAPSHOT_RECIPIENT_RE = re.compile(r"^age1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{58}
 # daolab-restore.py over dputransport with S on stdin, never through Ansible)
 STAGE_STEPS = ("stage_snapshot",)
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+# B-111b: the device profile's replay after a restore (profile_replay.yml): the one-line report
+# of daolab-profile.py, with its closed list of reasons
+REPLAY_STEPS = ("replay_profile",)
+REPLAY_KEYS = ("status", "reason", "bound", "unsafe", "skipped", "mismatch")
+REPLAY_REASONS = ("ok", "bad_args", "bad_profile", "usecase_differs", "hugepages_missing",
+                  "marker_failed", "unsafe_device", "device_mismatch", "device_busy",
+                  "driver_missing", "hugepages_limit", "hugepages_mismatch",
+                  "readback_mismatch", "write_failed", "read_failed")
 DPU_RESTORE_DIR = "/var/lib/daolab/restore"
 RESTORE_SCRIPT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                               "playbooks", "files", "daolab-restore.py")
@@ -157,6 +165,11 @@ class Runner(Protocol):
               age_sha256: str) -> tuple[RunResult, dict | None]: ...
     def unstage(self, res: Mapping, step: StepSink, *, public_id: str) -> RunResult: ...
     def transport_for(self, res: Mapping): ...
+    # B-111b, the replay of hdr.json's device profile after a restore (optional: without it a
+    # restore whose replay the engine doesn't skip is restore_incomplete). Returns (result, the
+    # replay's report or None); the engine checks the report with replay_report_ok.
+    def replay(self, res: Mapping, step: StepSink, *,
+               profile: dict) -> tuple[RunResult, dict | None]: ...
     # B-112b-2, the tripwire (optional: without it a setup that has a baseline is never clean).
     # Stages the checker and runs it with `data` (the baseline, or the collect document) as its
     # stdin; returns (rc, stdout) for service.tripwire to parse. Raises a fixed-code
@@ -181,6 +194,22 @@ def stage_args_ok(public_id, src, age_sha256) -> bool:
             and isinstance(src, str) and os.path.isabs(src) and os.path.normpath(src) == src
             and src.endswith(f"/{public_id}.age")
             and isinstance(age_sha256, str) and SHA256_RE.fullmatch(age_sha256) is not None)
+
+
+def replay_report_ok(doc) -> bool:
+    """The replay's report exactly as daolab-profile.py's contract says (B-111b)."""
+    if not isinstance(doc, dict) or list(doc) != list(REPLAY_KEYS):
+        return False
+    status, reason = doc["status"], doc["reason"]
+    if not isinstance(status, str) or not isinstance(reason, str) or reason not in REPLAY_REASONS:
+        return False
+    if not all(type(doc[k]) is int and doc[k] >= 0 for k in REPLAY_KEYS[2:]):
+        return False
+    if status == "applied":
+        return reason == "ok" and doc["unsafe"] == 0 and doc["mismatch"] == 0
+    if status == "skipped":
+        return reason == "usecase_differs"
+    return status in ("refused", "partial") and reason not in ("ok", "usecase_differs")
 
 
 def dpu_member(res: Mapping) -> str:
@@ -390,6 +419,10 @@ class MockRunner:
     ``fail_stage = True`` makes it fail. `transport_for` returns `transport` (a test sets it;
     None means this runner can't reach a DPU).
 
+    B-111b: for a snapshot-enabled reservation a saved capture also reports `profile` (None
+    unless a test sets it). `replay` answers applied, or skipped when the profile's use case is
+    not the booking's, as daolab-profile.py does.
+
     B-112b-2: `tripwire` answers "tripwire:ok"; with both `transport` and `dpu_root` set it runs
     the checker a test put on the fake DPU instead."""
 
@@ -408,6 +441,7 @@ class MockRunner:
         self.vms: set[str] = set()       # the "testbed": VM names a deploy created (B-73)
         self.empty_home = False          # B-109c: the capture finds the home equal to skel
         self.captured: list[str] = []    # public ids of the captures run (public, not secret)
+        self.profile: dict | None = None  # B-111b: what an enabled setup's capture records
         self.wiped: set[int] = set()     # reservations whose home was wiped
         self.dpu_root: str | None = None  # B-110: where stage puts the files (None: nowhere)
         self.transport = None            # B-110: the DPU transport for restores
@@ -555,9 +589,11 @@ class MockRunner:
             fh.write(data)
         step(CAPTURE_STEPS[0])
         step(CAPTURE_STEPS[1])
-        return RunResult(ok=True), {"status": "saved", "reason": "ok", "raw_bytes": 10240,
-                                    "age_bytes": len(data),
-                                    "age_sha256": hashlib.sha256(data).hexdigest()}
+        report = {"status": "saved", "reason": "ok", "raw_bytes": 10240, "age_bytes": len(data),
+                  "age_sha256": hashlib.sha256(data).hexdigest()}
+        if _field(res, "snapshot_enabled", False):
+            report["profile"] = self.profile
+        return RunResult(ok=True), report
 
     def wipe(self, res: Mapping, step: StepSink, *, allowed: bool) -> RunResult:
         """B-109c: home_wipe.yml without a DPU (the same gate: exactly True)."""
@@ -616,6 +652,16 @@ class MockRunner:
                     pass
         return RunResult(ok=True)
 
+    def replay(self, res: Mapping, step: StepSink, *,
+               profile: dict) -> tuple[RunResult, dict | None]:
+        """B-111b: profile_replay.yml without a DPU (the use case check only)."""
+        self._sleep(self.step_sec)
+        same = profile["usecase"] == _field(res, "usecase")
+        step(REPLAY_STEPS[0])
+        return RunResult(ok=True), {"status": "applied" if same else "skipped",
+                                    "reason": "ok" if same else "usecase_differs",
+                                    "bound": 0, "unsafe": 0, "skipped": 0, "mismatch": 0}
+
     def transport_for(self, res: Mapping):
         if self.transport is None:
             raise RunnerError("this runner has no DPU transport")
@@ -669,6 +715,7 @@ class AnsibleRunner:
       verify_clean  verify_clean.yml  (B-70)          orphans     orphans.yml   (B-73)
       capture       snapshot_capture.yml (B-109)      wipe        home_wipe.yml (B-109)
       tripwire      tripwire_stage.yml (B-112b-2), then the checker over dputransport
+      replay        profile_replay.yml (B-111b)
 
     Extra vars are the playbook contract (plan/04): the reservation context's scalars plus the
     structured `daolab_*` facts, the API URL + internal secret for the callbacks, and the
@@ -688,7 +735,7 @@ class AnsibleRunner:
                  "verify_clean": "verify_clean.yml", "reconcile": "reconcile.yml",
                  "orphans": "orphans.yml", "snapshot_capture": "snapshot_capture.yml",
                  "home_wipe": "home_wipe.yml", "snapshot_stage": "snapshot_stage.yml",
-                 "tripwire_stage": "tripwire_stage.yml"}
+                 "tripwire_stage": "tripwire_stage.yml", "profile_replay": "profile_replay.yml"}
     STEP_PREFIX = "step: "
     _DONE = {"runner_on_ok": "ok", "runner_on_skipped": "skipped",
              "runner_on_failed": "failed", "runner_on_unreachable": "failed"}
@@ -867,13 +914,15 @@ class AnsibleRunner:
 
     def capture(self, res, step, *, recipient, public_id, cap_bytes, fetch_to):
         """B-109c: snapshot_capture.yml with exactly the four snapshot extra vars (S's PUBLIC
-        recipient, the row's public_id, the raw cap, the controller fetch path). Returns
-        (result, the capture script's report or None)."""
+        recipient, the row's public_id, the raw cap, the controller fetch path); B-111b: for a
+        snapshot-enabled setup it also records the device profile. Returns (result, the capture
+        script's report or None)."""
         if not snapshot_args_ok(recipient, public_id, cap_bytes, fetch_to):
             return RunResult(ok=False, error="snapshot capture: bad input"), None
         return self._play("snapshot_capture", "snapshot_capture", res, step, extra={
             "daolab_snapshot_recipient": recipient, "daolab_snapshot_public_id": public_id,
-            "daolab_snapshot_cap_bytes": int(cap_bytes), "daolab_snapshot_fetch_to": fetch_to})
+            "daolab_snapshot_cap_bytes": int(cap_bytes), "daolab_snapshot_fetch_to": fetch_to,
+            **({"daolab_profile_enabled": True} if _field(res, "snapshot_enabled", False) else {})})
 
     def wipe(self, res, step, *, allowed):
         """B-109c: home_wipe.yml; daolab_wipe_allowed is True only for exactly True."""
@@ -896,6 +945,14 @@ class AnsibleRunner:
             return RunResult(ok=False, error="snapshot stage: bad input")
         return self._play("snapshot_stage", "snapshot_stage", res, step, extra={
             "daolab_restore_public_id": public_id, "daolab_restore_unstage": True})[0]
+
+    def replay(self, res, step, *, profile):
+        """B-111b: profile_replay.yml. The profile is untrusted (the user was root on the board),
+        so it goes as a 0600 file that is removed after the run; only its path is an extra var.
+        The booking's use case and the owner's sign-off are the usual extra vars, as for a
+        deploy. Returns (result, the replay's report or None)."""
+        return self._play("profile_replay", "profile_replay", res, step,
+                          files={"daolab_profile_file": profile})
 
     def transport_for(self, res):
         """B-110: ssh to the setup's DPU as the inventory says (dputransport.SshTransport)."""
