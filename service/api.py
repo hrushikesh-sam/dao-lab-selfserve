@@ -24,23 +24,20 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Str
 from pydantic import BaseModel, ConfigDict
 
 from . import (access, approvals, challenges, config, hostcheck, ipam, keys, migrations,
-               models, otel, scheduler)
+               models, otel, scheduler, snapshot_holds, snapshots)
 from . import health as health_eval     # `health` is the liveness route below
 
 logging.basicConfig(level=getattr(logging, config.settings.log_level.upper(), logging.INFO))
 log = logging.getLogger("daolab.api")
-
 
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
     startup_checks()
     yield
 
-
 app = FastAPI(title="daolab", docs_url=None, redoc_url=None, lifespan=_lifespan)
 
 otel.setup_tracing(app, "daolab-api")
-
 
 # ---- error layer -----------------------------------------------------------
 
@@ -50,12 +47,10 @@ class DaolabError(Exception):
         self.code, self.http_status, self.message = code, http_status, message
         self.detail = detail or {}
 
-
 @app.exception_handler(DaolabError)
 async def daolab_error_handler(request: Request, exc: DaolabError):
     return JSONResponse(status_code=exc.http_status, content={
         "error": {"code": exc.code, "message": exc.message, "detail": exc.detail}})
-
 
 @app.exception_handler(RequestValidationError)
 async def validation_error_handler(request: Request, exc: RequestValidationError):
@@ -68,13 +63,11 @@ async def validation_error_handler(request: Request, exc: RequestValidationError
     return JSONResponse(status_code=422, content={
         "error": {"code": "validation_error", "message": msg, "detail": {}}})
 
-
 @app.exception_handler(Exception)
 async def internal_error_handler(request: Request, exc: Exception):
     log.exception("unhandled error on %s %s", request.method, request.url.path)
     return JSONResponse(status_code=500, content={
         "error": {"code": "internal_error", "message": "internal error", "detail": {}}})
-
 
 # ---- auth dependencies -----------------------------------------------------
 
@@ -84,7 +77,6 @@ def db_conn():
         yield conn
     finally:
         conn.close()
-
 
 def startup_checks(conn: sqlite3.Connection | None = None) -> None:
     own = conn is None
@@ -106,7 +98,6 @@ def startup_checks(conn: sqlite3.Connection | None = None) -> None:
         if own:
             conn.close()
 
-
 def current_user(authorization: str | None = Header(None),
                 conn: sqlite3.Connection = Depends(db_conn)) -> sqlite3.Row:
     if not authorization or not authorization.lower().startswith("bearer "):
@@ -124,7 +115,6 @@ def current_user(authorization: str | None = Header(None),
                           {"reason": "token_expired", "expired_at": exp})
     return user
 
-
 def require_admin(request: Request, user: sqlite3.Row = Depends(current_user)) -> sqlite3.Row:
     if user["role"] != "admin":
         raise DaolabError("forbidden", 403,
@@ -132,12 +122,10 @@ def require_admin(request: Request, user: sqlite3.Row = Depends(current_user)) -
                           {"required_role": "admin"})
     return user
 
-
 def require_internal(x_daolab_secret: str | None = Header(None)) -> None:
     secret = config.settings.internal_secret
     if not secret or not x_daolab_secret or not hmac.compare_digest(x_daolab_secret, secret):
         raise DaolabError("unauthorized", 401, "invalid or missing X-Daolab-Secret")
-
 
 # ---- request models --------------------------------------------------------
 
@@ -153,63 +141,56 @@ class ReservationCreate(BaseModel):
     # a public key (one per line) -> that key; "" -> no key, a generated password instead.
     ssh_pubkey: str | None = None
 
-
 class VmIpCallback(BaseModel):
     model_config = ConfigDict(extra="forbid")
     reservation_id: int
     role: str
     ip: str
 
-
 class LeaseRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     reservation_id: int
     role: str
 
-
 class LeaseConflict(BaseModel):
     model_config = ConfigDict(extra="forbid")
     ip: str
-
 
 class ForceClean(BaseModel):
     model_config = ConfigDict(extra="forbid")
     skip_verify: bool = False
 
-
 class UserPatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
     enabled: bool
 
+class SetupSnapshots(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: bool
 
 class KeyEnroll(BaseModel):
     model_config = ConfigDict(extra="forbid")
     recipient: str
-
 
 class ApprovalCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     action: Literal["lost_key_reset", "home_discard", "tripwire_accept", "tripwire_rebaseline"]
     target_ref: str
 
-
 class ChallengeCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     purpose: Literal["rotate", "delete", "cancel_delete", "discard_home"]
     target_ref: str
-
 
 class ChallengeAnswer(BaseModel):
     model_config = ConfigDict(extra="forbid")
     challenge_id: int
     nonce_b64: str
 
-
 # ---- access: SSH key or generated password ----------------------------------
 
 _PASSWORD_CHARS = string.ascii_letters + string.digits
 _LIVE = ("ready", "active")
-
 
 def _deploy_access(given: str | None) -> tuple[str | None, str | None]:
     """(ssh_pubkey, access_password) to store for a new reservation. Keys are checked line by
@@ -230,7 +211,6 @@ def _deploy_access(given: str | None) -> tuple[str | None, str | None]:
                                    "comment, no braces), or leave it empty to get a password"})
     return "\n".join(lines), None
 
-
 def _key_label(keys: str) -> str | None:
     """`ssh-ed25519 …alice@laptop` for display (type + comment, never the whole key)."""
     first = (keys or "").strip().splitlines()[:1]
@@ -238,7 +218,6 @@ def _key_label(keys: str) -> str | None:
         return None
     parts = first[0].split()
     return f"{parts[0]} …{parts[2] if len(parts) > 2 else parts[1][-8:]}"
-
 
 def _access_object(conn, row, user) -> dict | None:
     """How the owner logs into the DPU: `ssh lab@<static address>` plus their key or the
@@ -257,20 +236,16 @@ def _access_object(conn, row, user) -> dict | None:
             "password": row["access_password"] if (password_mode and live) else None,
             "key": None if password_mode else _key_label(models.access_keys(row, user))}
 
-
 # ---- serializers -----------------------------------------------------------
 
 def _sched_config() -> scheduler.SchedConfig:
     return scheduler.SchedConfig.from_settings(config.settings)
 
-
 def _node_id(name: str) -> str:
     return "n_" + re.sub(r"[^a-z0-9_]", "_", str(name).lower())
 
-
 def _label(*lines) -> str:
     return "<br/>".join(str(line) for line in lines if line).replace('"', "'")
-
 
 def _reservation_diagram(conn, row, user, uc) -> str | None:
     """Mermaid topology of the provisioned reservation, generated from data only
@@ -323,14 +298,12 @@ def _reservation_diagram(conn, row, user, uc) -> str | None:
                 lines.append(f'  {_node_id(va["role"])} ---|"{link["capability"]}"| {_node_id(vb["role"])}')
     return "\n".join(lines)
 
-
 def _dpu_address(conn, setup_id: int) -> str | None:
     """The static management address of the setup's DPU (resources.address, from the
     inventory), or None."""
     dpu = conn.execute("SELECT address FROM resources WHERE setup_id = ? AND kind = 'dpu' "
                        "ORDER BY name LIMIT 1", (setup_id,)).fetchone()
     return dpu["address"] if dpu else None
-
 
 def reservation_object(conn, row) -> dict:
     user = models.user_by_id(conn, row["user_id"])
@@ -371,7 +344,6 @@ def reservation_object(conn, row) -> dict:
         "created_at": row["created_at"], "updated_at": row["updated_at"],
     }
 
-
 def _latest_job_summary(conn, res_id: int) -> dict | None:
     """The reservation's most recent job, for the card's progress line."""
     jobs = models.jobs_for_reservation(conn, res_id)
@@ -383,7 +355,6 @@ def _latest_job_summary(conn, res_id: int) -> dict | None:
             "error": j["error"], "steps": len(steps),
             "last_step": steps[-1] if steps else None}
 
-
 def _health_summary(conn, res_id: int) -> dict | None:
     """The engine's latest verdict (B-67) for the card's badge; None until it has one."""
     snap = models.health_snapshot(conn, res_id)
@@ -392,21 +363,17 @@ def _health_summary(conn, res_id: int) -> dict | None:
     return {"verdict": snap["verdict"], "reason": snap["reason"],
             "evaluated_at": snap["evaluated_at"], "changed_at": snap["changed_at"]}
 
-
 def reservation_summary(conn, row) -> dict:
     user = models.user_by_id(conn, row["user_id"])
     uc = conn.execute("SELECT name FROM usecases WHERE id = ?", (row["usecase_id"],)).fetchone()
     return {"id": row["id"], "user": user["username"], "usecase": uc["name"],
             "state": row["state"], "start_at": row["start_at"], "end_at": row["end_at"]}
 
-
 def user_object(row) -> dict:
     return {"id": row["id"], "username": row["username"], "role": row["role"],
             "enabled": bool(row["enabled"]), "created_at": row["created_at"]}
 
-
 _LOG_TAIL_BYTES = 8192
-
 
 def _log_tail(path: str | None) -> str | None:
     """The last few KB of a job's playbook log (plan/09 §4); None when there is no log yet."""
@@ -420,7 +387,6 @@ def _log_tail(path: str | None) -> str | None:
     except OSError:
         return None
 
-
 def job_object(job) -> dict:
     """The canonical job shape (plan/09 §4), returned by the cleanup/redeploy responses and
     GET /jobs/{id}: state, parsed steps, trace_id and the playbook log tail."""
@@ -433,15 +399,12 @@ def job_object(job) -> dict:
         "created_at": job["created_at"], "updated_at": job["updated_at"],
     }
 
-
 _TERMINAL_RESERVATION_STATES = ("released", "failed")
 _EVENTS_POLL_SEC = 1.0
 _EVENTS_MAX_SEC = 900.0
 
-
 def _sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data)}\n\n"
-
 
 def _reservation_events(conn: sqlite3.Connection, res_id: int):
     """Yield SSE frames for a reservation: its state, then every job step as it lands
@@ -471,13 +434,11 @@ def _reservation_events(conn: sqlite3.Connection, res_id: int):
             return
         time.sleep(_EVENTS_POLL_SEC)
 
-
 # ---- routes ----------------------------------------------------------------
 
 @app.get("/health")
 def health():
     return {"status": "ok"}
-
 
 @app.get("/whoami")
 def whoami(user: sqlite3.Row = Depends(current_user)):
@@ -485,13 +446,11 @@ def whoami(user: sqlite3.Row = Depends(current_user)):
             "created_at": user["created_at"], "ssh_pubkey": user["ssh_pubkey"],
             "token_expires_at": user["token_expires_at"]}
 
-
 def _deployable(uc) -> bool:
     """A use case the dashboard may deploy: it has a YAML and DAOLAB_DEPLOYABLE (when set)
     names it. The others stay in the catalog, as "coming soon"."""
     allowed = config.settings.deployable
     return uc["yaml_path"] is not None and (not allowed or uc["name"] in allowed)
-
 
 @app.get("/usecases")
 def usecases(user: sqlite3.Row = Depends(current_user),
@@ -540,7 +499,6 @@ def usecases(user: sqlite3.Row = Depends(current_user),
         out.append(row)
     return out
 
-
 @app.get("/pools")
 def pools(user: sqlite3.Row = Depends(require_admin),
           conn: sqlite3.Connection = Depends(db_conn)):
@@ -550,7 +508,6 @@ def pools(user: sqlite3.Row = Depends(require_admin),
             "SELECT name FROM setups WHERE pool_id = ? ORDER BY name", (pool["id"],))]
         out.append({"id": pool["id"], "name": pool["name"], "setups": setups})
     return out
-
 
 @app.get("/setups")
 def setups(user: sqlite3.Row = Depends(require_admin),
@@ -575,7 +532,6 @@ def setups(user: sqlite3.Row = Depends(require_admin),
         })
     return out
 
-
 def _dirty_object(conn, row) -> dict:
     """A reservation whose residue is not cleared, with what its last cleanup / reconcile
     found: the admin.html quarantine banner (plan/09 §9)."""
@@ -586,10 +542,8 @@ def _dirty_object(conn, row) -> dict:
             "residue_job": job["id"] if job else None,
             "residue": job["error"] if job else None}
 
-
 def _residue_has_tripwire(conn, row) -> bool:
     return "tripwire:" in (_dirty_object(conn, row)["residue"] or "")
-
 
 @app.get("/availability")
 def availability(usecase: str,
@@ -629,12 +583,10 @@ def availability(usecase: str,
     return {"usecase": usecase, "from": models.format_ts(start), "to": models.format_ts(end),
             "slot_min": config.settings.slot_min, "windows": windows}
 
-
 @app.get("/users")
 def users(user: sqlite3.Row = Depends(require_admin),
           conn: sqlite3.Connection = Depends(db_conn)):
     return models.list_users(conn)
-
 
 @app.patch("/users/{user_id}")
 def patch_user(user_id: int, body: UserPatch,
@@ -650,7 +602,6 @@ def patch_user(user_id: int, body: UserPatch,
     models.audit(conn, admin["username"], "admin_override", "user", user_id,
                  {"username": target["username"], "enabled": bool(body.enabled)})
     return user_object(models.user_by_id(conn, user_id))
-
 
 @app.post("/admin/setups/{name}/force-clean", status_code=202)
 def force_clean(name: str, body: ForceClean | None = None,
@@ -724,7 +675,6 @@ def force_clean(name: str, body: ForceClean | None = None,
             "skip_verify": skip, "reservations": [r["id"] for r in dirty],
             "jobs": [job_object(models.job_by_id(conn, j)) for j in job_ids]}
 
-
 @app.get("/admin/audit")
 def admin_audit(limit: int = 100, admin: sqlite3.Row = Depends(require_admin),
                 conn: sqlite3.Connection = Depends(db_conn)):
@@ -735,10 +685,8 @@ def admin_audit(limit: int = 100, admin: sqlite3.Row = Depends(require_admin),
              "detail": models.from_json(r["detail"]) if r["detail"] else None,
              "trace_id": r["trace_id"], "created_at": r["created_at"]} for r in rows]
 
-
 def _raise_service(exc) -> None:
     raise DaolabError(exc.code, exc.http_status, exc.message, exc.detail)
-
 
 def _key_object(row, admin: bool = False) -> dict:
     out = {"id": row["id"], "fingerprint": row["fingerprint"], "state": row["state"],
@@ -747,12 +695,10 @@ def _key_object(row, admin: bool = False) -> dict:
         out["user_id"] = row["user_id"]
     return out
 
-
 def _approval_object(row) -> dict:
     return {name: row[name] for name in (
         "id", "action", "target_ref", "requested_by", "decided_by", "state", "decided_at",
         "execute_after", "executed_at", "created_at")}
-
 
 def _decode_nonce(value: str) -> bytes:
     try:
@@ -763,7 +709,6 @@ def _decode_nonce(value: str) -> bytes:
         raise DaolabError("validation_error", 422, "nonce_b64: invalid")
     return nonce
 
-
 @app.post("/keys", status_code=201)
 def enroll_key(body: KeyEnroll, user: sqlite3.Row = Depends(current_user),
                conn: sqlite3.Connection = Depends(db_conn)):
@@ -773,7 +718,6 @@ def enroll_key(body: KeyEnroll, user: sqlite3.Row = Depends(current_user),
         _raise_service(exc)
     return {"id": key_id, "fingerprint": keys.fingerprint(body.recipient), "state": "pending"}
 
-
 @app.get("/keys")
 def my_keys(user: sqlite3.Row = Depends(current_user),
             conn: sqlite3.Connection = Depends(db_conn)):
@@ -781,7 +725,6 @@ def my_keys(user: sqlite3.Row = Depends(current_user),
         """SELECT id, fingerprint, state, created_at, activated_at FROM keys
            WHERE user_id = ? ORDER BY id""", (user["id"],)).fetchall()
     return [_key_object(row) for row in rows]
-
 
 @app.get("/admin/keys")
 def admin_keys(state: Literal["pending", "active", "retired", "revoked"] | None = None,
@@ -795,7 +738,6 @@ def admin_keys(state: Literal["pending", "active", "retired", "revoked"] | None 
     rows = conn.execute(sql + " ORDER BY k.id", params).fetchall()
     return [{**_key_object(row, admin=True), "username": row["username"]} for row in rows]
 
-
 @app.post("/admin/keys/{key_id}/activate")
 def activate_key(key_id: int, admin: sqlite3.Row = Depends(require_admin),
                  conn: sqlite3.Connection = Depends(db_conn)):
@@ -806,7 +748,6 @@ def activate_key(key_id: int, admin: sqlite3.Row = Depends(require_admin),
     row = conn.execute("SELECT * FROM keys WHERE id = ?", (key_id,)).fetchone()
     return {**_key_object(row, admin=True), "activated_by": row["activated_by"]}
 
-
 @app.post("/admin/approvals", status_code=201)
 def request_approval(body: ApprovalCreate, admin: sqlite3.Row = Depends(require_admin),
                      conn: sqlite3.Connection = Depends(db_conn)):
@@ -816,7 +757,6 @@ def request_approval(body: ApprovalCreate, admin: sqlite3.Row = Depends(require_
         _raise_service(exc)
     return {"id": approval_id, "action": body.action, "target_ref": body.target_ref,
             "state": "pending", "requested_by": admin["id"]}
-
 
 @app.get("/admin/approvals")
 def admin_approvals(state: Literal["pending", "approved", "rejected", "cancelled"] | None = None,
@@ -830,7 +770,6 @@ def admin_approvals(state: Literal["pending", "approved", "rejected", "cancelled
     rows = conn.execute(sql + " ORDER BY id", params).fetchall()
     return [_approval_object(row) for row in rows]
 
-
 def _decide_approval(approval_id: int, admin: sqlite3.Row, conn: sqlite3.Connection,
                      approve: bool) -> dict:
     try:
@@ -840,18 +779,15 @@ def _decide_approval(approval_id: int, admin: sqlite3.Row, conn: sqlite3.Connect
     return _approval_object(conn.execute("SELECT * FROM admin_approvals WHERE id = ?",
                                          (approval_id,)).fetchone())
 
-
 @app.post("/admin/approvals/{approval_id}/approve")
 def approve_approval(approval_id: int, admin: sqlite3.Row = Depends(require_admin),
                      conn: sqlite3.Connection = Depends(db_conn)):
     return _decide_approval(approval_id, admin, conn, True)
 
-
 @app.post("/admin/approvals/{approval_id}/reject")
 def reject_approval(approval_id: int, admin: sqlite3.Row = Depends(require_admin),
                     conn: sqlite3.Connection = Depends(db_conn)):
     return _decide_approval(approval_id, admin, conn, False)
-
 
 @app.get("/approvals")
 def my_approvals(user: sqlite3.Row = Depends(current_user),
@@ -873,7 +809,6 @@ def my_approvals(user: sqlite3.Row = Depends(current_user),
     return [_approval_object(row) for row in conn.execute(
         f"SELECT * FROM admin_approvals WHERE id IN ({marks}) ORDER BY id", visible).fetchall()]
 
-
 @app.post("/challenges")
 def create_challenge(body: ChallengeCreate, user: sqlite3.Row = Depends(current_user),
                      conn: sqlite3.Connection = Depends(db_conn)):
@@ -883,7 +818,6 @@ def create_challenge(body: ChallengeCreate, user: sqlite3.Row = Depends(current_
         _raise_service(exc)
     return {"challenge_id": result["challenge_id"], "expires_at": result["expires_at"],
             "ciphertext": result["ciphertext"].decode("ascii")}
-
 
 @app.post("/approvals/{approval_id}/cancel")
 def cancel_approval(approval_id: int, body: ChallengeAnswer,
@@ -898,7 +832,6 @@ def cancel_approval(approval_id: int, body: ChallengeAnswer,
     row = conn.execute("SELECT * FROM admin_approvals WHERE id = ?", (approval_id,)).fetchone()
     return _approval_object(row)
 
-
 def _parse_start(value: str | None, now: datetime) -> datetime:
     if value is None or value == "now":
         return now
@@ -906,7 +839,6 @@ def _parse_start(value: str | None, now: datetime) -> datetime:
         return models.parse_ts(value)
     except ValueError:
         raise DaolabError("validation_error", 422, f"start_at: invalid timestamp: {value}")
-
 
 @app.post("/reservations", status_code=201)
 def create_reservation(body: ReservationCreate,
@@ -1004,6 +936,27 @@ def create_reservation(body: ReservationCreate,
                  "end_at": models.format_ts(placement.end_at),
                  "reason": placement.reason,
                  "alternatives": [models.format_ts(a) for a in placement.alternatives]})
+        setup_row = conn.execute("SELECT snapshot_enabled, name FROM setups WHERE id = ?",
+                                  (placement.setup_id,)).fetchone()
+        save_snapshot = 0
+        if setup_row and setup_row["snapshot_enabled"] == 1:
+            if keys.active_key(conn, user["id"]) is None:
+                raise DaolabError("snapshot_key_required", 409,
+                                  "active snapshot key required for snapshot-enabled setup",
+                                  {"setup": setup_row["name"]})
+            if keys.reset_open_for_user(conn, user["id"]):
+                raise DaolabError("snapshot_reset_pending", 409,
+                                  "snapshot key reset is pending",
+                                  {"setup": setup_row["name"]})
+            n = conn.execute(
+                "SELECT COUNT(*) FROM snapshots WHERE user_id=? AND state IN ('saved','capturing')",
+                (user["id"],)).fetchone()[0]
+            if n >= config.settings.snapshot_quota_per_user:
+                raise DaolabError("snapshot_quota", 409, "snapshot quota exceeded",
+                                  {"limit": config.settings.snapshot_quota_per_user, "current": n})
+            # Byte quota is intentionally not enforced in B-108a: snapshots schema has no
+            # size column; capture-time free-space guard remains (B-109c). Follow-up with DDL sign-off.
+            save_snapshot = 1
         rid = models.insert(conn, "reservations", {
             "user_id": user["id"], "usecase_id": uc["id"], "setup_id": placement.setup_id,
             "state": "queued", "requested_start_at": models.format_ts(start),
@@ -1012,14 +965,13 @@ def create_reservation(body: ReservationCreate,
             "diy": int(is_diy),
             "diy_templates": models.to_json(body.templates) if is_diy else None,
             "ssh_pubkey": ssh_pubkey, "access_password": access_password,
-            "mode": body.mode,
+            "mode": body.mode, "save_snapshot": int(save_snapshot),
         })
         conn.execute("COMMIT")
     except BaseException:
         conn.execute("ROLLBACK")
         raise
     return reservation_object(conn, models.reservation_by_id(conn, rid))
-
 
 @app.get("/reservations")
 def list_reservations(all: int = 0,
@@ -1034,7 +986,6 @@ def list_reservations(all: int = 0,
         rows = models.list_reservations(conn, user["id"])
     return [reservation_object(conn, r) for r in rows]
 
-
 def _owned_reservation(conn, res_id: int, user) -> sqlite3.Row:
     row = models.reservation_by_id(conn, res_id)
     if row is None:
@@ -1043,12 +994,10 @@ def _owned_reservation(conn, res_id: int, user) -> sqlite3.Row:
         raise DaolabError("forbidden", 403, "not your reservation", {"id": res_id})
     return row
 
-
 @app.get("/reservations/{res_id}")
 def get_reservation(res_id: int, user: sqlite3.Row = Depends(current_user),
                     conn: sqlite3.Connection = Depends(db_conn)):
     return reservation_object(conn, _owned_reservation(conn, res_id, user))
-
 
 @app.delete("/reservations/{res_id}")
 def cancel_reservation(res_id: int, user: sqlite3.Row = Depends(current_user),
@@ -1079,7 +1028,6 @@ def cancel_reservation(res_id: int, user: sqlite3.Row = Depends(current_user),
         raise
     return {"id": res_id, "state": "released"}
 
-
 @app.post("/reservations/{res_id}/cleanup", status_code=202)
 def cleanup_reservation(res_id: int, user: sqlite3.Row = Depends(current_user),
                         conn: sqlite3.Connection = Depends(db_conn)):
@@ -1108,7 +1056,6 @@ def cleanup_reservation(res_id: int, user: sqlite3.Row = Depends(current_user),
         raise
     return {"id": res_id, "state": "cleaning",
             "job": job_object(models.job_by_id(conn, job_id))}
-
 
 @app.post("/reservations/{res_id}/redeploy", status_code=202)
 def redeploy_reservation(res_id: int, user: sqlite3.Row = Depends(current_user),
@@ -1140,25 +1087,21 @@ def redeploy_reservation(res_id: int, user: sqlite3.Row = Depends(current_user),
     return {"id": res_id, "state": row["state"],
             "job": job_object(models.job_by_id(conn, job_id))}
 
-
 # ---- health (B-66, plan/09 §8) ----------------------------------------------
 
 _HEALTH_CACHE_SEC = 15.0
 _health_cache: dict[int, tuple[float, dict]] = {}      # reservation id -> (monotonic, verdict)
 _LIVE_STATES = ("ready", "active")
 
-
 def _latest_job(conn, res_id: int, kind: str):
     jobs = models.jobs_for_reservation(conn, res_id, kind=kind)
     return jobs[-1] if jobs else None
-
 
 def _probe_summary(job) -> dict | None:
     if job is None:
         return None
     return {"job_id": job["id"], "state": job["state"], "error": job["error"],
             "steps": models.job_steps(job), "finished_at": job["finished_at"]}
-
 
 def _evaluate_cached(conn, res_id: int) -> tuple[dict, bool]:
     """The verdict for a live reservation, at most _HEALTH_CACHE_SEC old. Returns (verdict,
@@ -1172,7 +1115,6 @@ def _evaluate_cached(conn, res_id: int) -> tuple[dict, bool]:
         health_eval.evaluate_reservation(conn, res_id, datetime.now(timezone.utc)))
     _health_cache[res_id] = (now, verdict)
     return verdict, False
-
 
 @app.get("/reservations/{res_id}/health")
 def reservation_health(res_id: int, user: sqlite3.Row = Depends(current_user),
@@ -1197,7 +1139,6 @@ def reservation_health(res_id: int, user: sqlite3.Row = Depends(current_user),
     verdict, cached = _evaluate_cached(conn, res_id)
     return {**base, **verdict, "cached": cached}
 
-
 @app.post("/reservations/{res_id}/health/probe", status_code=202)
 def probe_reservation(res_id: int, user: sqlite3.Row = Depends(current_user),
                       conn: sqlite3.Connection = Depends(db_conn)):
@@ -1220,7 +1161,6 @@ def probe_reservation(res_id: int, user: sqlite3.Row = Depends(current_user),
         raise
     return {"id": res_id, "state": row["state"], "job": job_object(models.job_by_id(conn, job_id))}
 
-
 @app.get("/jobs/{job_id}")
 def get_job(job_id: int, user: sqlite3.Row = Depends(current_user),
             conn: sqlite3.Connection = Depends(db_conn)):
@@ -1231,7 +1171,6 @@ def get_job(job_id: int, user: sqlite3.Row = Depends(current_user),
     _owned_reservation(conn, job["reservation_id"], user)
     return job_object(job)
 
-
 @app.get("/reservations/{res_id}/jobs")
 def reservation_jobs(res_id: int, user: sqlite3.Row = Depends(current_user),
                      conn: sqlite3.Connection = Depends(db_conn)):
@@ -1239,7 +1178,6 @@ def reservation_jobs(res_id: int, user: sqlite3.Row = Depends(current_user),
     what the admin dashboard's reservation detail shows - steps, errors, traces, log tails."""
     _owned_reservation(conn, res_id, user)
     return [job_object(j) for j in models.jobs_for_reservation(conn, res_id)]
-
 
 @app.get("/reservations/{res_id}/events")
 def reservation_events(res_id: int, user: sqlite3.Row = Depends(current_user),
@@ -1250,7 +1188,6 @@ def reservation_events(res_id: int, user: sqlite3.Row = Depends(current_user),
     return StreamingResponse(_reservation_events(conn, res_id),
                              media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
-
 
 @app.post("/internal/vm-ip")
 def vm_ip_callback(body: VmIpCallback, _: None = Depends(require_internal),
@@ -1296,11 +1233,9 @@ def vm_ip_callback(body: VmIpCallback, _: None = Depends(require_internal),
     models.set_vm_ip(conn, vm["id"], ip)         # idempotent: re-posting is a harmless UPDATE
     return {"ok": True}
 
-
 # ---- IP leases for the deploy playbook (B-42, plan/09 §6) ------------------
 
 _LEASE_STATES = ("provisioning", "ready", "active")     # deploying, or a redeploy in the slot
-
 
 def _lease_target(conn, reservation_id: int, role: str):
     """The reservation + VM a playbook may lease for; raises the API error otherwise."""
@@ -1324,7 +1259,6 @@ def _lease_target(conn, reservation_id: int, role: str):
                           {"reservation_id": reservation_id, "role": role})
     return res
 
-
 def _lease(conn, reservation_id: int, role: str):
     try:
         return ipam.lease(conn, reservation_id, role)
@@ -1332,7 +1266,6 @@ def _lease(conn, reservation_id: int, role: str):
         raise DaolabError("pool_exhausted", 409, str(e), {"reservation_id": reservation_id})
     except ipam.IpamError as e:
         raise DaolabError("no_ip_pool", 409, str(e), {})
-
 
 @app.post("/internal/leases")
 def lease_ip(body: LeaseRequest, _: None = Depends(require_internal),
@@ -1349,7 +1282,6 @@ def lease_ip(body: LeaseRequest, _: None = Depends(require_internal),
         conn.execute("ROLLBACK")
         raise
     return ipam.lease_object(lease)
-
 
 @app.post("/internal/leases/conflict")
 def lease_conflict(body: LeaseConflict, _: None = Depends(require_internal),
@@ -1377,7 +1309,6 @@ def lease_conflict(body: LeaseConflict, _: None = Depends(require_internal),
                 ip, bad["reservation_id"], bad["role"], lease["ip"])
     return {**ipam.lease_object(lease), "replaced": ip}
 
-
 # ---- DPU access: sshd AuthorizedKeysCommand (B-51, plan/09 §7) -------------
 
 def _authz_secret_ok(given: str | None) -> bool:
@@ -1389,7 +1320,6 @@ def _authz_secret_ok(given: str | None) -> bool:
         if secret and hmac.compare_digest(given, secret):
             return True
     return False
-
 
 @app.get("/internal/authz/keys", response_class=PlainTextResponse)
 def authz_keys(host: str = "", login: str = "",
@@ -1411,27 +1341,169 @@ def authz_keys(host: str = "", login: str = "",
             conn.close()
     return PlainTextResponse("".join(f"{k}\n" for k in keys))
 
-
 # ---- static dashboards (registered after all API routes) -------------------
 
 PAGE_CSP = ("default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; "
             "object-src 'none'; base-uri 'none'")
 
+def _snapshot_object(conn, row) -> dict:
+    setup = conn.execute("SELECT name FROM setups WHERE id = ?", (row["setup_id"],)).fetchone()
+    held_by = None
+    if row["delete_after"] is not None:
+        held_by = f"approval:{row['hold_approval_id']}" if row["hold_approval_id"] is not None else "own"
+    return {"public_id": row["public_id"], "setup": setup["name"] if setup else None,
+            "state": row["state"], "created_at": row["created_at"],
+            "delete_after": row["delete_after"], "held_by": held_by}
+
+# ---- snapshots (B-108a) -----------------------------------------------------
+
+def _snapshot_row(conn, public_id: str):
+    row = conn.execute("SELECT * FROM snapshots WHERE public_id = ?", (public_id,)).fetchone()
+    if row is None:
+        raise DaolabError("not_found", 404, f"unknown snapshot: {public_id}", {"public_id": public_id})
+    return row
+
+def _snapshot_owner(row, user):
+    if row["user_id"] != user["id"] and user["role"] != "admin":
+        raise DaolabError("not_found", 404, f"unknown snapshot: {row['public_id']}",
+                          {"public_id": row["public_id"]})
+
+@app.get("/snapshots")
+def list_snapshots(user: sqlite3.Row = Depends(current_user),
+                   conn: sqlite3.Connection = Depends(db_conn)):
+    rows = conn.execute("SELECT * FROM snapshots WHERE user_id = ? ORDER BY id DESC",
+                        (user["id"],)).fetchall()
+    return [_snapshot_object(conn, r) for r in rows]
+
+def _snapshot_file(public_id: str, kind: str, user, conn):
+    row = _snapshot_row(conn, public_id); _snapshot_owner(row, user)
+    if row["state"] != "saved":
+        raise DaolabError("not_found", 404, f"snapshot not saved: {public_id}", {"public_id": public_id})
+    path = snapshots.paths(config.settings.snapshot_root, row["user_id"], public_id)[kind]
+    if not os.path.exists(path):
+        raise DaolabError("not_found", 404, "snapshot file missing", {"public_id": public_id})
+    names = {"key": f"{public_id}.key.age", "hdr": f"{public_id}.hdr.json", "age": f"{public_id}.age"}
+    return FileResponse(path, filename=names[kind])
+
+@app.get("/snapshots/{public_id}/key.age")
+def snapshot_key(public_id: str, user: sqlite3.Row = Depends(current_user),
+                 conn: sqlite3.Connection = Depends(db_conn)):
+    return _snapshot_file(public_id, "key", user, conn)
+
+@app.get("/snapshots/{public_id}/hdr.json")
+def snapshot_hdr(public_id: str, user: sqlite3.Row = Depends(current_user),
+                 conn: sqlite3.Connection = Depends(db_conn)):
+    return _snapshot_file(public_id, "hdr", user, conn)
+
+@app.get("/snapshots/{public_id}/payload")
+def snapshot_payload(public_id: str, user: sqlite3.Row = Depends(current_user),
+                     conn: sqlite3.Connection = Depends(db_conn)):
+    return _snapshot_file(public_id, "age", user, conn)
+
+@app.post("/snapshots/{public_id}/delete")
+def snapshot_delete_hold(public_id: str, body: ChallengeAnswer,
+                         user: sqlite3.Row = Depends(current_user),
+                         conn: sqlite3.Connection = Depends(db_conn)):
+    row = _snapshot_row(conn, public_id); _snapshot_owner(row, user)
+    nonce = _decode_nonce(body.nonce_b64)
+    now = models.utcnow()
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        row = _snapshot_row(conn, public_id)
+        challenges.consume(conn, body.challenge_id, user, "delete", public_id, nonce, now)
+        snapshot_holds.place_own_hold(conn, row, user["id"], now)
+        models.audit(conn, user["username"], "snapshot_hold", "snapshot", row["id"],
+                     {"public_id": public_id})
+        conn.execute("COMMIT")
+    except challenges.ChallengeError as exc:
+        conn.execute("ROLLBACK"); _raise_service(exc)
+    except Exception:
+        conn.execute("ROLLBACK"); raise
+    return _snapshot_object(conn, conn.execute(
+        "SELECT * FROM snapshots WHERE public_id=?", (public_id,)).fetchone())
+
+@app.post("/snapshots/{public_id}/cancel-delete")
+def snapshot_cancel_delete(public_id: str, body: ChallengeAnswer,
+                           user: sqlite3.Row = Depends(current_user),
+                           conn: sqlite3.Connection = Depends(db_conn)):
+    row = _snapshot_row(conn, public_id); _snapshot_owner(row, user)
+    nonce = _decode_nonce(body.nonce_b64)
+    now = models.utcnow()
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        row = _snapshot_row(conn, public_id)
+        challenges.consume(conn, body.challenge_id, user, "cancel_delete", public_id, nonce, now)
+        snapshot_holds.clear_own_hold(conn, row, now)
+        models.audit(conn, user["username"], "snapshot_hold_cancel", "snapshot", row["id"],
+                     {"public_id": public_id})
+        conn.execute("COMMIT")
+    except challenges.ChallengeError as exc:
+        conn.execute("ROLLBACK"); _raise_service(exc)
+    except Exception:
+        conn.execute("ROLLBACK"); raise
+    return _snapshot_object(conn, conn.execute(
+        "SELECT * FROM snapshots WHERE public_id=?", (public_id,)).fetchone())
+
+@app.post("/admin/snapshots/{public_id}/delete")
+def admin_snapshot_delete(public_id: str, admin: sqlite3.Row = Depends(require_admin),
+                          conn: sqlite3.Connection = Depends(db_conn)):
+    row = _snapshot_row(conn, public_id)
+    now = models.utcnow()
+    delete_after = models.format_ts(models.parse_ts(now) + timedelta(hours=24))
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        conn.execute(
+            """UPDATE snapshots SET delete_after=?, delete_requested_by=?, hold_approval_id=NULL,
+                                     updated_at=? WHERE id=? AND state='saved'""",
+            (delete_after, admin["id"], now, row["id"]))
+        models.audit(conn, admin["username"], "snapshot_hold", "snapshot", row["id"],
+                     {"public_id": public_id, "admin": True})
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK"); raise
+    return _snapshot_object(conn, conn.execute(
+        "SELECT * FROM snapshots WHERE public_id=?", (public_id,)).fetchone())
+
+@app.post("/admin/setups/{name}/snapshots")
+def admin_setup_snapshots(name: str, body: SetupSnapshots,
+                          admin: sqlite3.Row = Depends(require_admin),
+                          conn: sqlite3.Connection = Depends(db_conn)):
+    setup = models.setup_by_name(conn, name)
+    if setup is None:
+        raise DaolabError("not_found", 404, f"unknown setup: {name}", {"setup": name})
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        if not body.enabled:
+            in_use = conn.execute(
+                """SELECT 1 FROM reservations WHERE setup_id=? AND state IN
+                   ('queued','provisioning','ready','active','cleaning') AND save_snapshot=1
+                   LIMIT 1""", (setup["id"],)).fetchone()
+            if in_use:
+                raise DaolabError("snapshots_in_use", 409,
+                                  "snapshots in use; drain before disabling", {"setup": name})
+        conn.execute("UPDATE setups SET snapshot_enabled=? WHERE id=?",
+                     (1 if body.enabled else 0, setup["id"]))
+        models.audit(conn, admin["username"], "setup_snapshots", "setup", setup["id"],
+                     {"setup": name, "enabled": bool(body.enabled)})
+        conn.execute("COMMIT")
+    except DaolabError:
+        conn.execute("ROLLBACK"); raise
+    except Exception:
+        conn.execute("ROLLBACK"); raise
+    row = models.setup_by_name(conn, name)
+    return {"name": row["name"], "snapshot_enabled": bool(row["snapshot_enabled"])}
 
 def _page(name: str) -> FileResponse:
     return FileResponse(os.path.join(config.settings.dashboard_dir, name), media_type="text/html",
                         headers={"Content-Security-Policy-Report-Only": PAGE_CSP})
 
-
 @app.get("/")
 def index():
     return _page("user.html")
 
-
 @app.get("/user.html")
 def user_page():
     return _page("user.html")
-
 
 @app.get("/admin.html")
 def admin_page():
