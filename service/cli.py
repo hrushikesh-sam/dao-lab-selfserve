@@ -22,7 +22,7 @@ def _die(msg: str) -> NoReturn:
     sys.exit(1)
 
 
-def _api(method: str, path: str, body: dict | None = None) -> dict | list:
+def _api(method: str, path: str, body: dict | None = None, raw: bool = False):
     settings = config.settings
     req = urllib.request.Request(
         settings.api_url.rstrip("/") + path, method=method,
@@ -31,7 +31,8 @@ def _api(method: str, path: str, body: dict | None = None) -> dict | list:
                  **({"Content-Type": "application/json"} if body is not None else {})})
     try:
         with urllib.request.urlopen(req, timeout=30) as resp:
-            return json.loads(resp.read())
+            data = resp.read()
+            return data if raw else json.loads(data)
     except urllib.error.HTTPError as e:
         try:
             err = json.loads(e.read())["error"]
@@ -306,6 +307,50 @@ def cmd_approvals(args) -> int:
     return handler(args)
 
 
+def cmd_snapshots(args) -> int:
+    rows = cast("list", _api("GET", "/snapshots"))
+    if not rows:
+        print("no snapshots")
+        return 0
+    print(f"{'public_id':<34}{'state':<10}{'created_at':<22}{'held_by'}")
+    for r in rows:
+        print(f"{r['public_id']:<34}{r['state']:<10}{r['created_at']:<22}{r.get('held_by') or '-'}")
+    return 0
+
+
+def cmd_snapshot_download(args) -> int:
+    out = args.dir
+    os.makedirs(out, exist_ok=True)
+    for suffix, name in (("key.age", "key.age"), ("hdr.json", "hdr.json"), ("payload", "age")):
+        data = _api("GET", f"/snapshots/{args.public_id}/{suffix}", raw=True)
+        with open(os.path.join(out, f"{args.public_id}.{name}"), "wb") as fh:
+            fh.write(data)
+    print(f"downloaded: {args.public_id}")
+    return 0
+
+
+def cmd_snapshot_delete(args) -> int:
+    challenge_id, nonce_b64 = answer("delete", f"snapshot:{args.public_id}")
+    _api("POST", f"/snapshots/{args.public_id}/delete",
+         {"challenge_id": challenge_id, "nonce_b64": nonce_b64})
+    print(f"held: {args.public_id}")
+    return 0
+
+
+def cmd_snapshot_cancel(args) -> int:
+    challenge_id, nonce_b64 = answer("cancel_delete", f"snapshot:{args.public_id}")
+    _api("POST", f"/snapshots/{args.public_id}/cancel-delete",
+         {"challenge_id": challenge_id, "nonce_b64": nonce_b64})
+    print(f"cancelled: {args.public_id}")
+    return 0
+
+
+def cmd_snapshot(args) -> int:
+    handler = {"delete": cmd_snapshot_delete, "cancel-delete": cmd_snapshot_cancel,
+               "download": cmd_snapshot_download}[args.snapshot_command]
+    return handler(args)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="daolab", description="DAO use-case reservation system")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -349,11 +394,23 @@ def main() -> None:
     cancel = approval_sub.add_parser("cancel", help="cancel an approved hold with your key")
     cancel.add_argument("approval_id", type=int)
 
+    sub.add_parser("snapshots", help="list your snapshots")
+    p = sub.add_parser("snapshot", help="manage snapshots")
+    snap_sub = p.add_subparsers(dest="snapshot_command", required=True)
+    d = snap_sub.add_parser("delete", help="place a 24h own-delete hold")
+    d.add_argument("public_id")
+    c2 = snap_sub.add_parser("cancel-delete", help="cancel an own-delete hold")
+    c2.add_argument("public_id")
+    dl = snap_sub.add_parser("download", help="download snapshot files")
+    dl.add_argument("public_id")
+    dl.add_argument("dir")
+
     args = parser.parse_args()
     handler = {"init": cmd_init, "sync": cmd_sync, "add-user": cmd_add_user,
                "revoke-token": cmd_revoke_token,
                "reserve": cmd_reserve, "status": cmd_status, "key": cmd_key,
-               "approvals": cmd_approvals}[args.command]
+               "approvals": cmd_approvals, "snapshots": cmd_snapshots,
+               "snapshot": cmd_snapshot}[args.command]
     sys.exit(handler(args))
 
 

@@ -1072,7 +1072,7 @@ def test_the_fetch_is_timed_the_way_production_fetches(tmp_path, monkeypatch, ca
 
 
 @pytest.mark.requires_age
-@pytest.mark.skipif(os.geteuid() == 0, reason="timing.py refuses to run as root")
+@pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0, reason="timing.py refuses to run as root")
 def test_capture_wipe_and_verify_run_the_real_scripts_on_a_small_tree(tmp_path, capsys, age_path):
     t = load("timing")
     _, recipient = agecli.keygen()
