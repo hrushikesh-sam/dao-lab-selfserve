@@ -42,6 +42,8 @@ files_of() {
       tests/dpu/test_profile.py
       tests/test_dputransport.py
       tests/test_engine_restore.py
+      tests/test_api_restore.py
+      tests/test_cli_restore.py
       tests/test_playbooks_restore.py
       tests/test_playbooks_profile.py
       tests/test_engine_replay.py

@@ -23,8 +23,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict
 
-from . import (access, approvals, challenges, config, hostcheck, ipam, keys, migrations,
-               models, otel, scheduler, snapshot_holds, snapshots)
+from . import (access, agecli, approvals, challenges, config, hostcheck, ipam, keys, migrations,
+               models, otel, scheduler, snapshot_holds, snapshots, tickets)
 from . import health as health_eval     # `health` is the liveness route below
 
 logging.basicConfig(level=getattr(logging, config.settings.log_level.upper(), logging.INFO))
@@ -186,6 +186,11 @@ class ChallengeAnswer(BaseModel):
     model_config = ConfigDict(extra="forbid")
     challenge_id: int
     nonce_b64: str
+
+class RestoreRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    public_id: str
+    s_b64: str          # S; decoded and checked in the handler, never echoed (B-108b)
 
 # ---- access: SSH key or generated password ----------------------------------
 
@@ -1492,6 +1497,146 @@ def admin_setup_snapshots(name: str, body: SetupSnapshots,
         conn.execute("ROLLBACK"); raise
     row = models.setup_by_name(conn, name)
     return {"name": row["name"], "snapshot_enabled": bool(row["snapshot_enabled"])}
+
+# ---- restore (B-108b) -------------------------------------------------------
+# The owner hands S (unwrapped from key.age on their own machine) to the API for one restore.
+# Everything that can refuse is checked BEFORE the ticket exists; S is never logged, echoed,
+# stored in the DB or passed on except into the 0600 tmpfs ticket (B-107). The engine's restore
+# job (B-110) takes the ticket and re-checks all of this when it runs.
+
+TICKET_MOUNTINFO = tickets.DEFAULT_MOUNTINFO     # the mount table tickets.write checks (tests)
+_S_B64_MAX = 256                                 # S is 74 ASCII chars: 100 in base64 (+ "\n")
+
+def _restore_busy(conn, setup_id: int) -> bool:
+    """A pending or running deploy / cleanup / reconcile / restore job on the setup. Pending
+    counts too: a second restore request while the first job waits would write a second ticket
+    for the same snapshot, and the engine's take refuses both (ticket:ambiguous)."""
+    marks = ", ".join("?" for _ in models.MUTATING_JOB_KINDS)
+    return conn.execute(
+        f"""SELECT 1 FROM jobs j JOIN reservations r ON r.id = j.reservation_id
+            WHERE r.setup_id = ? AND j.state IN ('pending', 'running') AND j.kind IN ({marks})
+            LIMIT 1""", (setup_id, *models.MUTATING_JOB_KINDS)).fetchone() is not None
+
+def _restore_refusal(conn, row, snap) -> DaolabError | None:
+    """Why this reservation can't restore this snapshot now (None: it can). Fixed texts only."""
+    if row["state"] != "active":
+        return DaolabError("invalid_state", 409,
+                           f"cannot restore into a reservation in state {row['state']}",
+                           {"state": row["state"]})
+    pid = snap["public_id"]
+    if snap["state"] != "saved":
+        return DaolabError("snapshot_not_saved", 409, "snapshot is not saved",
+                           {"public_id": pid, "state": snap["state"]})
+    if snap["delete_after"] is not None:
+        return DaolabError("snapshot_held", 409, "snapshot is held for deletion",
+                           {"public_id": pid})
+    if snap["setup_id"] != row["setup_id"]:
+        return DaolabError("snapshot_wrong_setup", 409,
+                           "snapshot was saved on another setup", {"public_id": pid})
+    setup = conn.execute("SELECT snapshot_enabled FROM setups WHERE id = ?",
+                         (row["setup_id"],)).fetchone()
+    if setup is None or setup["snapshot_enabled"] != 1:
+        return DaolabError("snapshots_disabled", 409, "snapshots are off on this setup",
+                           {"public_id": pid})
+    if _restore_busy(conn, row["setup_id"]):
+        return DaolabError("busy", 409, "the setup is busy with another job; retry later",
+                           {"id": row["id"]})
+    return None
+
+def _hdr_recipient(snap) -> str:
+    """hdr.json's s_recipient: the recipient S must have (design §5.8)."""
+    pid = snap["public_id"]
+    path = snapshots.paths(config.settings.snapshot_root, snap["user_id"], pid)["hdr"]
+    if not os.path.isfile(path):
+        raise DaolabError("not_found", 404, "snapshot file missing", {"public_id": pid})
+    try:
+        with open(path, encoding="utf-8") as fh:
+            hdr = json.load(fh)
+    except (OSError, ValueError):
+        hdr = None
+    rcpt = hdr.get("s_recipient") if isinstance(hdr, dict) else None
+    if not isinstance(rcpt, str) or agecli.RECIPIENT_RE.fullmatch(rcpt) is None:
+        raise DaolabError("snapshot_bad_header", 409, "snapshot header is invalid",
+                          {"public_id": pid})
+    return rcpt
+
+def _decode_s(value: str) -> bytes:
+    """S from s_b64: base64 of one age identity, at most one trailing newline. Any other input is
+    the same fixed 422; neither the value nor any part of it is ever in the answer or a log."""
+    try:
+        if len(value) > _S_B64_MAX:
+            raise ValueError
+        text = base64.b64decode(value, validate=True).decode("ascii")
+    except (binascii.Error, ValueError):           # UnicodeDecodeError is a ValueError
+        raise DaolabError("validation_error", 422, "s_b64: invalid") from None
+    if text.endswith("\n"):
+        text = text[:-1]
+    if agecli.IDENTITY_RE.fullmatch(text) is None:
+        raise DaolabError("validation_error", 422, "s_b64: invalid")
+    return text.encode("ascii")
+
+@app.post("/reservations/{res_id}/restore", status_code=202)
+def restore_reservation(res_id: int, body: RestoreRequest,
+                        user: sqlite3.Row = Depends(current_user),
+                        conn: sqlite3.Connection = Depends(db_conn)):
+    """Owner restores one of their saved snapshots into the live home (B-108b, design §6,
+    Q-RESTORE): the reservation is `active`, the snapshot is theirs, `saved`, unheld and of this
+    setup, the setup has snapshots on, no mutating job is pending or running on it (else
+    `409 busy`; retry), the swap is safe, and S opens the snapshot (its recipient is hdr.json's
+    s_recipient; else `422 snapshot_key_mismatch`, before any ticket exists). Then the ticket is
+    written and a `restore` job created in one transaction: `202 {job_id}`."""
+    row = _owned_reservation(conn, res_id, user)
+    if row["user_id"] != user["id"]:               # owner only: an admin holds no user's S
+        raise DaolabError("forbidden", 403, "not your reservation", {"id": res_id})
+    if tickets.PUBLIC_ID_RE.fullmatch(body.public_id) is None:
+        raise DaolabError("validation_error", 422, "public_id: invalid")
+    snap = conn.execute("SELECT * FROM snapshots WHERE public_id = ?",
+                        (body.public_id,)).fetchone()
+    if snap is None or snap["user_id"] != user["id"]:
+        raise DaolabError("not_found", 404, f"unknown snapshot: {body.public_id}",
+                          {"public_id": body.public_id})
+    refusal = _restore_refusal(conn, row, snap)
+    if refusal is not None:
+        raise refusal
+    try:
+        hostcheck.require_safe_swap()              # E-2/Q-SWAP: before S is in this process
+    except hostcheck.HostCheckError as exc:
+        raise DaolabError("swap_unsafe", 503, str(exc)) from None
+    want = _hdr_recipient(snap)
+    s = _decode_s(body.s_b64)
+    try:
+        try:
+            have = agecli.recipient_of(s)
+        except agecli.AgeError as exc:
+            raise DaolabError("age_unavailable", 503, exc.message) from None
+        if have != want:
+            raise DaolabError("snapshot_key_mismatch", 422,
+                              "this key does not open the snapshot",
+                              {"public_id": snap["public_id"]})
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            row = models.reservation_by_id(conn, res_id)        # the engine may have moved it
+            snap = conn.execute("SELECT * FROM snapshots WHERE id = ?", (snap["id"],)).fetchone()
+            if snap is None:
+                raise DaolabError("not_found", 404, f"unknown snapshot: {body.public_id}",
+                                  {"public_id": body.public_id})
+            refusal = _restore_refusal(conn, row, snap)
+            if refusal is not None:
+                raise refusal
+            try:
+                tickets.write(user["id"], snap["public_id"], s, mountinfo=TICKET_MOUNTINFO)
+            except hostcheck.HostCheckError as exc:
+                raise DaolabError("swap_unsafe", 503, str(exc)) from None
+            except tickets.TicketError as exc:
+                raise DaolabError("ticket_unavailable", 503, str(exc)) from None
+            job_id = models.create_job(conn, res_id, "restore", snapshot_id=snap["id"])
+            conn.execute("COMMIT")
+        except BaseException:
+            conn.execute("ROLLBACK")
+            raise
+    finally:
+        del s                                      # Python can't zero memory; drop the reference
+    return {"job_id": job_id}
 
 def _page(name: str) -> FileResponse:
     return FileResponse(os.path.join(config.settings.dashboard_dir, name), media_type="text/html",

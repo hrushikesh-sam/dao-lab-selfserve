@@ -9,6 +9,7 @@ import secrets
 import sqlite3
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.request
 from datetime import timedelta
@@ -351,6 +352,71 @@ def cmd_snapshot(args) -> int:
     return handler(args)
 
 
+RESTORE_POLL_SEC = 2
+RESTORE_WAIT_SEC = 30 * 60
+
+
+def _unwrap_key(sealed: bytes) -> bytes:
+    """S from key.age with the local identity (B-108b): age gets the identity on its stdin and
+    key.age as a 0600 file in a new 0700 temp dir; both are removed before this returns. S itself
+    is never written anywhere."""
+    identity_path = os.path.expanduser(config.settings.identity_file)
+    try:
+        with open(identity_path, "rb") as fh:
+            identity = fh.read()
+    except OSError as exc:
+        _die(f"cannot read identity file: {type(exc).__name__}")
+    tmpdir = tempfile.mkdtemp(prefix="daolab-restore-")      # mode 0700
+    path = os.path.join(tmpdir, "key.age")
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
+                     0o600)
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(sealed)
+        return agecli.decrypt_file(identity, path)
+    except agecli.AgeError as exc:
+        _die(exc.message)
+    except OSError as exc:
+        _die(f"cannot prepare key.age: {type(exc).__name__}")
+    finally:
+        for target, remove in ((path, os.unlink), (tmpdir, os.rmdir)):
+            try:
+                remove(target)
+            except OSError:
+                pass
+
+
+def cmd_restore(args) -> int:
+    """`daolab restore <reservation_id> <public_id>`: unwrap S from the snapshot's key.age with
+    the local identity, hand it to the API (POST /reservations/{id}/restore), then wait for the
+    restore job and print how it ended. S is never printed or written."""
+    sealed = cast("bytes", _api("GET", f"/snapshots/{args.public_id}/key.age", raw=True))
+    s = _unwrap_key(sealed)
+    body = {"public_id": args.public_id, "s_b64": base64.b64encode(s.strip()).decode("ascii")}
+    del s
+    try:
+        result = cast("dict", _api("POST", f"/reservations/{args.reservation_id}/restore", body))
+    finally:
+        del body
+    job_id = result["job_id"]
+    print(f"restore job {job_id}: queued")
+    waited = 0
+    while True:
+        job = cast("dict", _api("GET", f"/jobs/{job_id}"))
+        if job["state"] in models.JOB_TERMINAL_STATES:
+            break
+        if waited >= RESTORE_WAIT_SEC:
+            _die(f"restore job {job_id}: still {job['state']} after {waited // 60} min; "
+                 f"see `GET /jobs/{job_id}`")
+        time.sleep(RESTORE_POLL_SEC)
+        waited += RESTORE_POLL_SEC
+    if job["state"] == "succeeded":
+        print(f"restore job {job_id}: succeeded")
+        return 0
+    print(f"restore job {job_id}: failed" + (f" ({job['error']})" if job.get("error") else ""))
+    return 1
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="daolab", description="DAO use-case reservation system")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -405,12 +471,16 @@ def main() -> None:
     dl.add_argument("public_id")
     dl.add_argument("dir")
 
+    p = sub.add_parser("restore", help="restore a saved snapshot into your active reservation")
+    p.add_argument("reservation_id", type=int)
+    p.add_argument("public_id")
+
     args = parser.parse_args()
     handler = {"init": cmd_init, "sync": cmd_sync, "add-user": cmd_add_user,
                "revoke-token": cmd_revoke_token,
                "reserve": cmd_reserve, "status": cmd_status, "key": cmd_key,
                "approvals": cmd_approvals, "snapshots": cmd_snapshots,
-               "snapshot": cmd_snapshot}[args.command]
+               "snapshot": cmd_snapshot, "restore": cmd_restore}[args.command]
     sys.exit(handler(args))
 
 
