@@ -32,6 +32,31 @@ def _commit(conn: sqlite3.Connection) -> None:
     conn.execute("COMMIT")
 
 
+def rotation_status(conn: sqlite3.Connection, user_id: int) -> dict:
+    active = conn.execute(
+        "SELECT id FROM keys WHERE user_id = ? AND state = 'active' ORDER BY id DESC LIMIT 1",
+        (user_id,)).fetchone()
+    if active is None:
+        return {"active_key_id": None, "old_key_id": None, "new_key_id": None,
+                "remaining": 0, "snapshot_ids": []}
+    old = conn.execute(
+        """SELECT id FROM keys
+           WHERE user_id = ? AND state = 'retired' AND id < ?
+           ORDER BY id DESC LIMIT 1""",
+        (user_id, active["id"])).fetchone()
+    if old is None:
+        return {"active_key_id": active["id"], "old_key_id": None, "new_key_id": None,
+                "remaining": 0, "snapshot_ids": []}
+    rows = conn.execute(
+        """SELECT public_id FROM snapshots
+           WHERE user_id = ? AND key_id = ? AND state IN ('saved', 'capturing')
+           ORDER BY id""",
+        (user_id, old["id"])).fetchall()
+    ids = [r["public_id"] for r in rows]
+    return {"active_key_id": active["id"], "old_key_id": old["id"], "new_key_id": active["id"],
+            "remaining": len(ids), "snapshot_ids": ids}
+
+
 def _rollback(conn: sqlite3.Connection) -> None:
     conn.execute("ROLLBACK")
 
@@ -72,17 +97,33 @@ def activate(conn: sqlite3.Connection, key_id: int, admin_row) -> None:
             raise KeyServiceError("invalid_state", "an admin cannot activate their own key")
         if row["state"] != "pending":
             raise KeyServiceError("invalid_state", "key is not pending")
-        if conn.execute("SELECT 1 FROM keys WHERE user_id = ? AND state = 'active'",
-                        (row["user_id"],)).fetchone():
-            raise KeyServiceError("active_key_exists", "user already has an active key")
+        active = conn.execute("SELECT id FROM keys WHERE user_id = ? AND state = 'active'",
+                              (row["user_id"],)).fetchone()
         now = models.utcnow()
+        rotated_old = None
+        if active:
+            if reset_open_for_user(conn, row["user_id"]):
+                raise KeyServiceError("reset_pending", "key reset is pending for this user")
+            challenge = conn.execute(
+                """SELECT id FROM key_challenges
+                   WHERE user_id = ? AND purpose = 'rotate' AND target_ref = ?
+                     AND consumed_at IS NOT NULL AND expires_at > ?
+                   ORDER BY consumed_at DESC, id DESC LIMIT 1""",
+                (row["user_id"], row["fingerprint"], now)).fetchone()
+            if challenge is None:
+                raise KeyServiceError("active_key_exists", "user already has an active key")
+            conn.execute("UPDATE keys SET state = 'retired', updated_at = ? WHERE id = ? AND state = 'active'",
+                         (now, active["id"]))
+            rotated_old = active["id"]
         conn.execute(
             """UPDATE keys SET state = 'active', activated_by = ?, activated_at = ?, updated_at = ?
                WHERE id = ? AND state = 'pending'""",
             (admin_row["id"], now, now, key_id))
-        models.audit(conn, admin_row["username"], "key_activate", "key", key_id,
-                     {"key_id": key_id, "user_id": row["user_id"], "fingerprint": row["fingerprint"],
-                      "state": "active", "activated_by": admin_row["id"]})
+        detail = {"key_id": key_id, "user_id": row["user_id"], "fingerprint": row["fingerprint"],
+                  "state": "active", "activated_by": admin_row["id"]}
+        if rotated_old is not None:
+            detail["rotated_from_key_id"] = rotated_old
+        models.audit(conn, admin_row["username"], "key_activate", "key", key_id, detail)
         _commit(conn)
     except BaseException:
         _rollback(conn)
