@@ -1,0 +1,1441 @@
+date: 2026-12-06T06:14:53Z
+workdir: /home/akshay/b108b
+HEAD: 9007aa9e552bf22823ed4d7696c496bce8026649
+venv: /home/akshay/b108b/.venv
+python: Python 3.12.13
+ansible-core: ansible-playbook [core 2.21.6]
+command: python -m pytest tests/test_api_restore.py tests/test_cli_restore.py -q -p no:cacheprovider -rsf
+----
+FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF....FFFFFFFF.... [ 96%]
+...                                                                      [100%]
+=================================== FAILURES ===================================
+_______ test_owner_restore_writes_the_ticket_and_creates_the_restore_job _______
+
+rs = <tests.test_api_restore.Restore object at 0x7bff560b8e60>
+
+    def test_owner_restore_writes_the_ticket_and_creates_the_restore_job(rs):
+        r = rs.post()
+>       assert r.status_code == 202, r.text
+E       AssertionError: {"detail":"Not Found"}
+E       assert 404 == 202
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/test_api_restore.py:127: AssertionError
+_______________ test_an_s_with_its_trailing_newline_is_accepted ________________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff560cf8f0>
+
+    def test_an_s_with_its_trailing_newline_is_accepted(rs):
+        r = rs.post({"public_id": rs.pid, "s_b64": b64(CANARY + "\n")})
+>       assert r.status_code == 202, r.text
+E       AssertionError: {"detail":"Not Found"}
+E       assert 404 == 202
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/test_api_restore.py:141: AssertionError
+____________ test_the_reservation_and_snapshot_rows_are_not_changed ____________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff560cf4d0>
+
+    def test_the_reservation_and_snapshot_rows_are_not_changed(rs):
+        before_res = dict(models.reservation_by_id(rs.db, rs.rid))
+        before_snap = dict(rs.db.execute("SELECT * FROM snapshots WHERE id=?", (rs.sid,)).fetchone())
+>       assert rs.post().status_code == 202
+E       assert 404 == 202
+E        +  where 404 = <Response [404 Not Found]>.status_code
+E        +    where <Response [404 Not Found]> = post()
+E        +      where post = <tests.test_api_restore.Restore object at 0x7bff560cf4d0>.post
+
+tests/test_api_restore.py:148: AssertionError
+_____________________________ test_no_token_is_401 _____________________________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff55ff6ae0>
+
+    def test_no_token_is_401(rs):
+        r = rs.c.post(f"/reservations/{rs.rid}/restore", json={"public_id": rs.pid, "s_b64": b64(CANARY)})
+>       rs.refused(r, 401, "unauthorized")
+
+tests/test_api_restore.py:158: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tests.test_api_restore.Restore object at 0x7bff55ff6ae0>
+r = <Response [404 Not Found]>, status = 401, code = 'unauthorized'
+
+    def refused(self, r, status, code):
+>       assert r.status_code == status, r.text
+E       AssertionError: {"detail":"Not Found"}
+E       assert 404 == 401
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/test_api_restore.py:110: AssertionError
+_________________________ test_another_user_is_refused _________________________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff55ff5f70>
+
+    def test_another_user_is_refused(rs):
+>       rs.refused(rs.post(token=rs.env.tokens["bob"]), 403, "forbidden")
+
+tests/test_api_restore.py:162: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tests.test_api_restore.Restore object at 0x7bff55ff5f70>
+r = <Response [404 Not Found]>, status = 403, code = 'forbidden'
+
+    def refused(self, r, status, code):
+>       assert r.status_code == status, r.text
+E       AssertionError: {"detail":"Not Found"}
+E       assert 404 == 403
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/test_api_restore.py:110: AssertionError
+____________ test_an_admin_is_refused_on_another_users_reservation _____________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff55c591f0>
+
+    def test_an_admin_is_refused_on_another_users_reservation(rs):
+>       rs.refused(rs.post(token=rs.env.admin_token), 403, "forbidden")
+
+tests/test_api_restore.py:166: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tests.test_api_restore.Restore object at 0x7bff55c591f0>
+r = <Response [404 Not Found]>, status = 403, code = 'forbidden'
+
+    def refused(self, r, status, code):
+>       assert r.status_code == status, r.text
+E       AssertionError: {"detail":"Not Found"}
+E       assert 404 == 403
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/test_api_restore.py:110: AssertionError
+______________________ test_an_unknown_reservation_is_404 ______________________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff55ff6a50>
+
+    def test_an_unknown_reservation_is_404(rs):
+>       rs.refused(rs.post(rid=999999), 404, "not_found")
+
+tests/test_api_restore.py:170: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tests.test_api_restore.Restore object at 0x7bff55ff6a50>
+r = <Response [404 Not Found]>, status = 404, code = 'not_found'
+
+    def refused(self, r, status, code):
+        assert r.status_code == status, r.text
+>       assert r.json()["error"]["code"] == code, r.text
+               ^^^^^^^^^^^^^^^^^
+E       KeyError: 'error'
+
+tests/test_api_restore.py:111: KeyError
+_______ test_another_users_snapshot_is_not_found_on_your_own_reservation _______
+
+rs = <tests.test_api_restore.Restore object at 0x7bff55ff61b0>
+
+    def test_another_users_snapshot_is_not_found_on_your_own_reservation(rs):
+        bob = World(rs.db, rs.w.root, state="active", owner="bob")
+>       rs.refused(rs.post(token=rs.env.tokens["bob"], rid=bob.rid), 404, "not_found")
+
+tests/test_api_restore.py:175: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tests.test_api_restore.Restore object at 0x7bff55ff61b0>
+r = <Response [404 Not Found]>, status = 404, code = 'not_found'
+
+    def refused(self, r, status, code):
+        assert r.status_code == status, r.text
+>       assert r.json()["error"]["code"] == code, r.text
+               ^^^^^^^^^^^^^^^^^
+E       KeyError: 'error'
+
+tests/test_api_restore.py:111: KeyError
+_______________________ test_an_unknown_snapshot_is_404 ________________________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff5728f470>
+
+    def test_an_unknown_snapshot_is_404(rs):
+>       rs.refused(rs.post({"public_id": "f" * 32, "s_b64": b64(CANARY)}), 404, "not_found")
+
+tests/test_api_restore.py:179: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tests.test_api_restore.Restore object at 0x7bff5728f470>
+r = <Response [404 Not Found]>, status = 404, code = 'not_found'
+
+    def refused(self, r, status, code):
+        assert r.status_code == status, r.text
+>       assert r.json()["error"]["code"] == code, r.text
+               ^^^^^^^^^^^^^^^^^
+E       KeyError: 'error'
+
+tests/test_api_restore.py:111: KeyError
+_________________ test_the_reservation_must_be_active[queued] __________________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff560b8a70>, state = 'queued'
+
+    @pytest.mark.parametrize("state", ["queued", "provisioning", "ready", "cleaning", "released"])
+    def test_the_reservation_must_be_active(rs, state):
+        rs.db.execute("UPDATE reservations SET state = ? WHERE id = ?", (state, rs.rid))
+>       rs.refused(rs.post(), 409, "invalid_state")
+
+tests/test_api_restore.py:187: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tests.test_api_restore.Restore object at 0x7bff560b8a70>
+r = <Response [404 Not Found]>, status = 409, code = 'invalid_state'
+
+    def refused(self, r, status, code):
+>       assert r.status_code == status, r.text
+E       AssertionError: {"detail":"Not Found"}
+E       assert 404 == 409
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/test_api_restore.py:110: AssertionError
+______________ test_the_reservation_must_be_active[provisioning] _______________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff55ff7710>
+state = 'provisioning'
+
+    @pytest.mark.parametrize("state", ["queued", "provisioning", "ready", "cleaning", "released"])
+    def test_the_reservation_must_be_active(rs, state):
+        rs.db.execute("UPDATE reservations SET state = ? WHERE id = ?", (state, rs.rid))
+>       rs.refused(rs.post(), 409, "invalid_state")
+
+tests/test_api_restore.py:187: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tests.test_api_restore.Restore object at 0x7bff55ff7710>
+r = <Response [404 Not Found]>, status = 409, code = 'invalid_state'
+
+    def refused(self, r, status, code):
+>       assert r.status_code == status, r.text
+E       AssertionError: {"detail":"Not Found"}
+E       assert 404 == 409
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/test_api_restore.py:110: AssertionError
+__________________ test_the_reservation_must_be_active[ready] __________________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff560b8620>, state = 'ready'
+
+    @pytest.mark.parametrize("state", ["queued", "provisioning", "ready", "cleaning", "released"])
+    def test_the_reservation_must_be_active(rs, state):
+        rs.db.execute("UPDATE reservations SET state = ? WHERE id = ?", (state, rs.rid))
+>       rs.refused(rs.post(), 409, "invalid_state")
+
+tests/test_api_restore.py:187: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tests.test_api_restore.Restore object at 0x7bff560b8620>
+r = <Response [404 Not Found]>, status = 409, code = 'invalid_state'
+
+    def refused(self, r, status, code):
+>       assert r.status_code == status, r.text
+E       AssertionError: {"detail":"Not Found"}
+E       assert 404 == 409
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/test_api_restore.py:110: AssertionError
+________________ test_the_reservation_must_be_active[cleaning] _________________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff570eb2f0>
+state = 'cleaning'
+
+    @pytest.mark.parametrize("state", ["queued", "provisioning", "ready", "cleaning", "released"])
+    def test_the_reservation_must_be_active(rs, state):
+        rs.db.execute("UPDATE reservations SET state = ? WHERE id = ?", (state, rs.rid))
+>       rs.refused(rs.post(), 409, "invalid_state")
+
+tests/test_api_restore.py:187: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tests.test_api_restore.Restore object at 0x7bff570eb2f0>
+r = <Response [404 Not Found]>, status = 409, code = 'invalid_state'
+
+    def refused(self, r, status, code):
+>       assert r.status_code == status, r.text
+E       AssertionError: {"detail":"Not Found"}
+E       assert 404 == 409
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/test_api_restore.py:110: AssertionError
+________________ test_the_reservation_must_be_active[released] _________________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff560b8e00>
+state = 'released'
+
+    @pytest.mark.parametrize("state", ["queued", "provisioning", "ready", "cleaning", "released"])
+    def test_the_reservation_must_be_active(rs, state):
+        rs.db.execute("UPDATE reservations SET state = ? WHERE id = ?", (state, rs.rid))
+>       rs.refused(rs.post(), 409, "invalid_state")
+
+tests/test_api_restore.py:187: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tests.test_api_restore.Restore object at 0x7bff560b8e00>
+r = <Response [404 Not Found]>, status = 409, code = 'invalid_state'
+
+    def refused(self, r, status, code):
+>       assert r.status_code == status, r.text
+E       AssertionError: {"detail":"Not Found"}
+E       assert 404 == 409
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/test_api_restore.py:110: AssertionError
+__________________ test_the_snapshot_must_be_saved[capturing] __________________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff560cf3e0>
+state = 'capturing'
+
+    @pytest.mark.parametrize("state", ["capturing", "failed"])
+    def test_the_snapshot_must_be_saved(rs, state):
+        rs.db.execute("UPDATE snapshots SET state = ? WHERE id = ?", (state, rs.sid))
+>       rs.refused(rs.post(), 409, "snapshot_not_saved")
+
+tests/test_api_restore.py:193: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tests.test_api_restore.Restore object at 0x7bff560cf3e0>
+r = <Response [404 Not Found]>, status = 409, code = 'snapshot_not_saved'
+
+    def refused(self, r, status, code):
+>       assert r.status_code == status, r.text
+E       AssertionError: {"detail":"Not Found"}
+E       assert 404 == 409
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/test_api_restore.py:110: AssertionError
+___________________ test_the_snapshot_must_be_saved[failed] ____________________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff570eb5c0>, state = 'failed'
+
+    @pytest.mark.parametrize("state", ["capturing", "failed"])
+    def test_the_snapshot_must_be_saved(rs, state):
+        rs.db.execute("UPDATE snapshots SET state = ? WHERE id = ?", (state, rs.sid))
+>       rs.refused(rs.post(), 409, "snapshot_not_saved")
+
+tests/test_api_restore.py:193: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tests.test_api_restore.Restore object at 0x7bff570eb5c0>
+r = <Response [404 Not Found]>, status = 409, code = 'snapshot_not_saved'
+
+    def refused(self, r, status, code):
+>       assert r.status_code == status, r.text
+E       AssertionError: {"detail":"Not Found"}
+E       assert 404 == 409
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/test_api_restore.py:110: AssertionError
+_______________________ test_a_held_snapshot_is_refused ________________________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff55ff4f20>
+
+    def test_a_held_snapshot_is_refused(rs):
+        _sid, pid = rs.saved("2026-11-21T08:00:00Z", held=True)
+>       rs.refused(rs.post({"public_id": pid, "s_b64": b64(CANARY)}), 409, "snapshot_held")
+
+tests/test_api_restore.py:198: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tests.test_api_restore.Restore object at 0x7bff55ff4f20>
+r = <Response [404 Not Found]>, status = 409, code = 'snapshot_held'
+
+    def refused(self, r, status, code):
+>       assert r.status_code == status, r.text
+E       AssertionError: {"detail":"Not Found"}
+E       assert 404 == 409
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/test_api_restore.py:110: AssertionError
+_________________ test_a_snapshot_of_another_setup_is_refused __________________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff55ff6840>
+
+    def test_a_snapshot_of_another_setup_is_refused(rs):
+        other = mk_setup(rs.db, "tb-other", ["wire"], dpu_hw_class="c")
+        _sid, pid = rs.saved("2026-11-22T08:00:00Z", setup_id=other)
+>       rs.refused(rs.post({"public_id": pid, "s_b64": b64(CANARY)}), 409, "snapshot_wrong_setup")
+
+tests/test_api_restore.py:204: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tests.test_api_restore.Restore object at 0x7bff55ff6840>
+r = <Response [404 Not Found]>, status = 409, code = 'snapshot_wrong_setup'
+
+    def refused(self, r, status, code):
+>       assert r.status_code == status, r.text
+E       AssertionError: {"detail":"Not Found"}
+E       assert 404 == 409
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/test_api_restore.py:110: AssertionError
+__________________ test_a_setup_with_snapshots_off_is_refused __________________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff55c3fa40>
+
+    def test_a_setup_with_snapshots_off_is_refused(rs):
+        rs.db.execute("UPDATE setups SET snapshot_enabled = 0 WHERE id = ?", (rs.w.sid,))
+>       rs.refused(rs.post(), 409, "snapshots_disabled")
+
+tests/test_api_restore.py:209: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tests.test_api_restore.Restore object at 0x7bff55c3fa40>
+r = <Response [404 Not Found]>, status = 409, code = 'snapshots_disabled'
+
+    def refused(self, r, status, code):
+>       assert r.status_code == status, r.text
+E       AssertionError: {"detail":"Not Found"}
+E       assert 404 == 409
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/test_api_restore.py:110: AssertionError
+___________ test_a_mutating_job_on_the_setup_is_busy[running-deploy] ___________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff55c594f0>, kind = 'deploy'
+state = 'running'
+
+    @pytest.mark.parametrize("kind", ["deploy", "cleanup", "reconcile", "restore"])
+    @pytest.mark.parametrize("state", ["running", "pending"])
+    def test_a_mutating_job_on_the_setup_is_busy(rs, kind, state):
+        jid = _job(rs, rs.rid, kind, state)
+        r = rs.post()
+>       assert r.status_code == 409 and r.json()["error"]["code"] == "busy", r.text
+E       AssertionError: {"detail":"Not Found"}
+E       assert (404 == 409)
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/test_api_restore.py:224: AssertionError
+__________ test_a_mutating_job_on_the_setup_is_busy[running-cleanup] ___________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff55c5ba70>, kind = 'cleanup'
+state = 'running'
+
+    @pytest.mark.parametrize("kind", ["deploy", "cleanup", "reconcile", "restore"])
+    @pytest.mark.parametrize("state", ["running", "pending"])
+    def test_a_mutating_job_on_the_setup_is_busy(rs, kind, state):
+        jid = _job(rs, rs.rid, kind, state)
+        r = rs.post()
+>       assert r.status_code == 409 and r.json()["error"]["code"] == "busy", r.text
+E       AssertionError: {"detail":"Not Found"}
+E       assert (404 == 409)
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/test_api_restore.py:224: AssertionError
+_________ test_a_mutating_job_on_the_setup_is_busy[running-reconcile] __________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff55c59580>
+kind = 'reconcile', state = 'running'
+
+    @pytest.mark.parametrize("kind", ["deploy", "cleanup", "reconcile", "restore"])
+    @pytest.mark.parametrize("state", ["running", "pending"])
+    def test_a_mutating_job_on_the_setup_is_busy(rs, kind, state):
+        jid = _job(rs, rs.rid, kind, state)
+        r = rs.post()
+>       assert r.status_code == 409 and r.json()["error"]["code"] == "busy", r.text
+E       AssertionError: {"detail":"Not Found"}
+E       assert (404 == 409)
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/test_api_restore.py:224: AssertionError
+__________ test_a_mutating_job_on_the_setup_is_busy[running-restore] ___________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff570e9370>, kind = 'restore'
+state = 'running'
+
+    @pytest.mark.parametrize("kind", ["deploy", "cleanup", "reconcile", "restore"])
+    @pytest.mark.parametrize("state", ["running", "pending"])
+    def test_a_mutating_job_on_the_setup_is_busy(rs, kind, state):
+        jid = _job(rs, rs.rid, kind, state)
+        r = rs.post()
+>       assert r.status_code == 409 and r.json()["error"]["code"] == "busy", r.text
+E       AssertionError: {"detail":"Not Found"}
+E       assert (404 == 409)
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/test_api_restore.py:224: AssertionError
+___________ test_a_mutating_job_on_the_setup_is_busy[pending-deploy] ___________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff55c5b590>, kind = 'deploy'
+state = 'pending'
+
+    @pytest.mark.parametrize("kind", ["deploy", "cleanup", "reconcile", "restore"])
+    @pytest.mark.parametrize("state", ["running", "pending"])
+    def test_a_mutating_job_on_the_setup_is_busy(rs, kind, state):
+        jid = _job(rs, rs.rid, kind, state)
+        r = rs.post()
+>       assert r.status_code == 409 and r.json()["error"]["code"] == "busy", r.text
+E       AssertionError: {"detail":"Not Found"}
+E       assert (404 == 409)
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/test_api_restore.py:224: AssertionError
+__________ test_a_mutating_job_on_the_setup_is_busy[pending-cleanup] ___________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff570eba40>, kind = 'cleanup'
+state = 'pending'
+
+    @pytest.mark.parametrize("kind", ["deploy", "cleanup", "reconcile", "restore"])
+    @pytest.mark.parametrize("state", ["running", "pending"])
+    def test_a_mutating_job_on_the_setup_is_busy(rs, kind, state):
+        jid = _job(rs, rs.rid, kind, state)
+        r = rs.post()
+>       assert r.status_code == 409 and r.json()["error"]["code"] == "busy", r.text
+E       AssertionError: {"detail":"Not Found"}
+E       assert (404 == 409)
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/test_api_restore.py:224: AssertionError
+_________ test_a_mutating_job_on_the_setup_is_busy[pending-reconcile] __________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff55c5bf20>
+kind = 'reconcile', state = 'pending'
+
+    @pytest.mark.parametrize("kind", ["deploy", "cleanup", "reconcile", "restore"])
+    @pytest.mark.parametrize("state", ["running", "pending"])
+    def test_a_mutating_job_on_the_setup_is_busy(rs, kind, state):
+        jid = _job(rs, rs.rid, kind, state)
+        r = rs.post()
+>       assert r.status_code == 409 and r.json()["error"]["code"] == "busy", r.text
+E       AssertionError: {"detail":"Not Found"}
+E       assert (404 == 409)
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/test_api_restore.py:224: AssertionError
+__________ test_a_mutating_job_on_the_setup_is_busy[pending-restore] ___________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff55c3c200>, kind = 'restore'
+state = 'pending'
+
+    @pytest.mark.parametrize("kind", ["deploy", "cleanup", "reconcile", "restore"])
+    @pytest.mark.parametrize("state", ["running", "pending"])
+    def test_a_mutating_job_on_the_setup_is_busy(rs, kind, state):
+        jid = _job(rs, rs.rid, kind, state)
+        r = rs.post()
+>       assert r.status_code == 409 and r.json()["error"]["code"] == "busy", r.text
+E       AssertionError: {"detail":"Not Found"}
+E       assert (404 == 409)
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/test_api_restore.py:224: AssertionError
+_______ test_a_mutating_job_of_another_reservation_on_the_setup_is_busy ________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff55c3e6c0>
+
+    def test_a_mutating_job_of_another_reservation_on_the_setup_is_busy(rs):
+        other = World(rs.db, rs.w.root, state="cleaning", owner="bob")
+        _job(rs, other.rid, "cleanup", "running")
+>       rs.refused(rs.post(), 409, "busy")
+
+tests/test_api_restore.py:232: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tests.test_api_restore.Restore object at 0x7bff55c3e6c0>
+r = <Response [404 Not Found]>, status = 409, code = 'busy'
+
+    def refused(self, r, status, code):
+>       assert r.status_code == status, r.text
+E       AssertionError: {"detail":"Not Found"}
+E       assert 404 == 409
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/test_api_restore.py:110: AssertionError
+__________ test_a_health_probe_or_a_finished_job_is_not_busy[running] __________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff570e93a0>
+state = 'running'
+
+    @pytest.mark.parametrize("state", ["running", "pending", "succeeded", "failed"])
+    def test_a_health_probe_or_a_finished_job_is_not_busy(rs, state):
+        _job(rs, rs.rid, "health_probe", state)
+        _job(rs, rs.rid, "deploy", "succeeded")
+        _job(rs, rs.rid, "restore", "failed")
+>       assert rs.post().status_code == 202
+E       assert 404 == 202
+E        +  where 404 = <Response [404 Not Found]>.status_code
+E        +    where <Response [404 Not Found]> = post()
+E        +      where post = <tests.test_api_restore.Restore object at 0x7bff570e93a0>.post
+
+tests/test_api_restore.py:240: AssertionError
+__________ test_a_health_probe_or_a_finished_job_is_not_busy[pending] __________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff55c5b050>
+state = 'pending'
+
+    @pytest.mark.parametrize("state", ["running", "pending", "succeeded", "failed"])
+    def test_a_health_probe_or_a_finished_job_is_not_busy(rs, state):
+        _job(rs, rs.rid, "health_probe", state)
+        _job(rs, rs.rid, "deploy", "succeeded")
+        _job(rs, rs.rid, "restore", "failed")
+>       assert rs.post().status_code == 202
+E       assert 404 == 202
+E        +  where 404 = <Response [404 Not Found]>.status_code
+E        +    where <Response [404 Not Found]> = post()
+E        +      where post = <tests.test_api_restore.Restore object at 0x7bff55c5b050>.post
+
+tests/test_api_restore.py:240: AssertionError
+_________ test_a_health_probe_or_a_finished_job_is_not_busy[succeeded] _________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff55c3cc80>
+state = 'succeeded'
+
+    @pytest.mark.parametrize("state", ["running", "pending", "succeeded", "failed"])
+    def test_a_health_probe_or_a_finished_job_is_not_busy(rs, state):
+        _job(rs, rs.rid, "health_probe", state)
+        _job(rs, rs.rid, "deploy", "succeeded")
+        _job(rs, rs.rid, "restore", "failed")
+>       assert rs.post().status_code == 202
+E       assert 404 == 202
+E        +  where 404 = <Response [404 Not Found]>.status_code
+E        +    where <Response [404 Not Found]> = post()
+E        +      where post = <tests.test_api_restore.Restore object at 0x7bff55c3cc80>.post
+
+tests/test_api_restore.py:240: AssertionError
+__________ test_a_health_probe_or_a_finished_job_is_not_busy[failed] ___________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff570ea390>, state = 'failed'
+
+    @pytest.mark.parametrize("state", ["running", "pending", "succeeded", "failed"])
+    def test_a_health_probe_or_a_finished_job_is_not_busy(rs, state):
+        _job(rs, rs.rid, "health_probe", state)
+        _job(rs, rs.rid, "deploy", "succeeded")
+        _job(rs, rs.rid, "restore", "failed")
+>       assert rs.post().status_code == 202
+E       assert 404 == 202
+E        +  where 404 = <Response [404 Not Found]>.status_code
+E        +    where <Response [404 Not Found]> = post()
+E        +      where post = <tests.test_api_restore.Restore object at 0x7bff570ea390>.post
+
+tests/test_api_restore.py:240: AssertionError
+_ test_a_second_restore_while_the_first_is_pending_is_busy_and_writes_no_second_ticket _
+
+rs = <tests.test_api_restore.Restore object at 0x7bff55c59dc0>
+
+    def test_a_second_restore_while_the_first_is_pending_is_busy_and_writes_no_second_ticket(rs):
+>       assert rs.post().status_code == 202
+E       assert 404 == 202
+E        +  where 404 = <Response [404 Not Found]>.status_code
+E        +    where <Response [404 Not Found]> = post()
+E        +      where post = <tests.test_api_restore.Restore object at 0x7bff55c59dc0>.post
+
+tests/test_api_restore.py:244: AssertionError
+_____________ test_an_unsafe_swap_is_refused_before_s_is_looked_at _____________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff55c5b590>
+
+    def test_an_unsafe_swap_is_refused_before_s_is_looked_at(rs):
+        rs.swap_ok = False
+>       rs.refused(rs.post(), 503, "swap_unsafe")
+
+tests/test_api_restore.py:252: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tests.test_api_restore.Restore object at 0x7bff55c5b590>
+r = <Response [404 Not Found]>, status = 503, code = 'swap_unsafe'
+
+    def refused(self, r, status, code):
+>       assert r.status_code == status, r.text
+E       AssertionError: {"detail":"Not Found"}
+E       assert 404 == 503
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/test_api_restore.py:110: AssertionError
+_________________ test_a_wrong_key_is_422_and_no_ticket_exists _________________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff570ebdd0>
+
+    def test_a_wrong_key_is_422_and_no_ticket_exists(rs):
+>       rs.refused(rs.post({"public_id": rs.pid, "s_b64": b64(OTHER_S)}), 422, "snapshot_key_mismatch")
+
+tests/test_api_restore.py:259: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tests.test_api_restore.Restore object at 0x7bff570ebdd0>
+r = <Response [404 Not Found]>, status = 422, code = 'snapshot_key_mismatch'
+
+    def refused(self, r, status, code):
+>       assert r.status_code == status, r.text
+E       AssertionError: {"detail":"Not Found"}
+E       assert 404 == 422
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/test_api_restore.py:110: AssertionError
+_______________ test_a_bad_hdr_json_is_refused_before_any_ticket _______________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff55ca2090>
+
+    def test_a_bad_hdr_json_is_refused_before_any_ticket(rs):
+        from service import snapshots
+        with open(snapshots.paths(rs.w.root, rs.w.uid, rs.pid)["hdr"], "w") as fh:
+            fh.write("not json")
+>       rs.refused(rs.post(), 409, "snapshot_bad_header")
+
+tests/test_api_restore.py:267: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tests.test_api_restore.Restore object at 0x7bff55ca2090>
+r = <Response [404 Not Found]>, status = 409, code = 'snapshot_bad_header'
+
+    def refused(self, r, status, code):
+>       assert r.status_code == status, r.text
+E       AssertionError: {"detail":"Not Found"}
+E       assert 404 == 409
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/test_api_restore.py:110: AssertionError
+_____________ test_a_missing_hdr_json_is_refused_before_any_ticket _____________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff55c3d880>
+
+    def test_a_missing_hdr_json_is_refused_before_any_ticket(rs):
+        from service import snapshots
+        os.unlink(snapshots.paths(rs.w.root, rs.w.uid, rs.pid)["hdr"])
+>       rs.refused(rs.post(), 404, "not_found")
+
+tests/test_api_restore.py:273: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tests.test_api_restore.Restore object at 0x7bff55c3d880>
+r = <Response [404 Not Found]>, status = 404, code = 'not_found'
+
+    def refused(self, r, status, code):
+        assert r.status_code == status, r.text
+>       assert r.json()["error"]["code"] == code, r.text
+               ^^^^^^^^^^^^^^^^^
+E       KeyError: 'error'
+
+tests/test_api_restore.py:111: KeyError
+______________ test_an_age_failure_is_refused_with_its_fixed_code ______________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff55ca00e0>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7bff55ca2b10>
+
+    def test_an_age_failure_is_refused_with_its_fixed_code(rs, monkeypatch):
+        def broken(identity):
+            raise agecli.AgeError(agecli.RECIPIENT_FAILED, 1)
+        monkeypatch.setattr(agecli, "recipient_of", broken)
+        r = rs.post()
+>       rs.refused(r, 503, "age_unavailable")
+
+tests/test_api_restore.py:281: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tests.test_api_restore.Restore object at 0x7bff55ca00e0>
+r = <Response [404 Not Found]>, status = 503, code = 'age_unavailable'
+
+    def refused(self, r, status, code):
+>       assert r.status_code == status, r.text
+E       AssertionError: {"detail":"Not Found"}
+E       assert 404 == 503
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/test_api_restore.py:110: AssertionError
+_____________________ test_a_ticket_failure_leaves_no_job ______________________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff55c7db80>
+
+    def test_a_ticket_failure_leaves_no_job(rs):
+        os.chmod(rs.tdir, 0o755)                          # not 0700: tickets.write refuses
+        r = rs.post()
+        os.chmod(rs.tdir, 0o700)
+>       rs.refused(r, 503, "ticket_unavailable")
+
+tests/test_api_restore.py:289: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tests.test_api_restore.Restore object at 0x7bff55c7db80>
+r = <Response [404 Not Found]>, status = 503, code = 'ticket_unavailable'
+
+    def refused(self, r, status, code):
+>       assert r.status_code == status, r.text
+E       AssertionError: {"detail":"Not Found"}
+E       assert 404 == 503
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/test_api_restore.py:110: AssertionError
+_____________________ test_a_malformed_body_is_422[body0] ______________________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff55c7c9b0>, body = {}
+
+    @pytest.mark.parametrize("body", [
+        {},                                                        # aba.py's preflight
+        {"public_id": "f" * 32},
+        {"s_b64": "eA=="},
+        {"public_id": "f" * 32, "s_b64": "eA==", "save_snapshot": True},
+    ])
+    def test_a_malformed_body_is_422(rs, body):
+        r = rs.post(body)
+>       rs.refused(r, 422, "validation_error")
+
+tests/test_api_restore.py:301: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tests.test_api_restore.Restore object at 0x7bff55c7c9b0>
+r = <Response [404 Not Found]>, status = 422, code = 'validation_error'
+
+    def refused(self, r, status, code):
+>       assert r.status_code == status, r.text
+E       AssertionError: {"detail":"Not Found"}
+E       assert 404 == 422
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/test_api_restore.py:110: AssertionError
+_____________________ test_a_malformed_body_is_422[body1] ______________________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff570e94c0>
+body = {'public_id': 'ffffffffffffffffffffffffffffffff'}
+
+    @pytest.mark.parametrize("body", [
+        {},                                                        # aba.py's preflight
+        {"public_id": "f" * 32},
+        {"s_b64": "eA=="},
+        {"public_id": "f" * 32, "s_b64": "eA==", "save_snapshot": True},
+    ])
+    def test_a_malformed_body_is_422(rs, body):
+        r = rs.post(body)
+>       rs.refused(r, 422, "validation_error")
+
+tests/test_api_restore.py:301: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tests.test_api_restore.Restore object at 0x7bff570e94c0>
+r = <Response [404 Not Found]>, status = 422, code = 'validation_error'
+
+    def refused(self, r, status, code):
+>       assert r.status_code == status, r.text
+E       AssertionError: {"detail":"Not Found"}
+E       assert 404 == 422
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/test_api_restore.py:110: AssertionError
+_____________________ test_a_malformed_body_is_422[body2] ______________________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff55c7f770>
+body = {'s_b64': 'eA=='}
+
+    @pytest.mark.parametrize("body", [
+        {},                                                        # aba.py's preflight
+        {"public_id": "f" * 32},
+        {"s_b64": "eA=="},
+        {"public_id": "f" * 32, "s_b64": "eA==", "save_snapshot": True},
+    ])
+    def test_a_malformed_body_is_422(rs, body):
+        r = rs.post(body)
+>       rs.refused(r, 422, "validation_error")
+
+tests/test_api_restore.py:301: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tests.test_api_restore.Restore object at 0x7bff55c7f770>
+r = <Response [404 Not Found]>, status = 422, code = 'validation_error'
+
+    def refused(self, r, status, code):
+>       assert r.status_code == status, r.text
+E       AssertionError: {"detail":"Not Found"}
+E       assert 404 == 422
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/test_api_restore.py:110: AssertionError
+_____________________ test_a_malformed_body_is_422[body3] ______________________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff55ca0d40>
+body = {'public_id': 'ffffffffffffffffffffffffffffffff', 's_b64': 'eA==', 'save_snapshot': True}
+
+    @pytest.mark.parametrize("body", [
+        {},                                                        # aba.py's preflight
+        {"public_id": "f" * 32},
+        {"s_b64": "eA=="},
+        {"public_id": "f" * 32, "s_b64": "eA==", "save_snapshot": True},
+    ])
+    def test_a_malformed_body_is_422(rs, body):
+        r = rs.post(body)
+>       rs.refused(r, 422, "validation_error")
+
+tests/test_api_restore.py:301: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tests.test_api_restore.Restore object at 0x7bff55ca0d40>
+r = <Response [404 Not Found]>, status = 422, code = 'validation_error'
+
+    def refused(self, r, status, code):
+>       assert r.status_code == status, r.text
+E       AssertionError: {"detail":"Not Found"}
+E       assert 404 == 422
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/test_api_restore.py:110: AssertionError
+_________ test_an_empty_body_on_an_unknown_reservation_is_422_for_aba __________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff55c7cfb0>
+
+    def test_an_empty_body_on_an_unknown_reservation_is_422_for_aba(rs):
+        r = rs.c.post("/reservations/0/restore", headers=auth(rs.env.user_token), json={})
+>       assert r.status_code == 422
+E       assert 404 == 422
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/test_api_restore.py:306: AssertionError
+_________ test_a_malformed_s_b64_is_422_and_never_echoed_or_logged[0] __________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff55c58950>
+make = <function <lambda> at 0x7bff55df23e0>
+caplog = <_pytest.logging.LogCaptureFixture object at 0x7bff55c84f80>
+
+    @pytest.mark.parametrize("make", MALFORMED, ids=range(len(MALFORMED)))
+    def test_a_malformed_s_b64_is_422_and_never_echoed_or_logged(rs, make, caplog):
+        caplog.set_level(logging.DEBUG)
+        r = rs.post({"public_id": rs.pid, "s_b64": make()})
+>       rs.refused(r, 422, "validation_error")
+
+tests/test_api_restore.py:330: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tests.test_api_restore.Restore object at 0x7bff55c58950>
+r = <Response [404 Not Found]>, status = 422, code = 'validation_error'
+
+    def refused(self, r, status, code):
+>       assert r.status_code == status, r.text
+E       AssertionError: {"detail":"Not Found"}
+E       assert 404 == 422
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/test_api_restore.py:110: AssertionError
+------------------------------ Captured log call -------------------------------
+DEBUG    asyncio:selector_events.py:64 Using selector: EpollSelector
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/reservations/1/restore "HTTP/1.1 404 Not Found"
+_________ test_a_malformed_s_b64_is_422_and_never_echoed_or_logged[1] __________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff55c84590>
+make = <function <lambda> at 0x7bff55df2480>
+caplog = <_pytest.logging.LogCaptureFixture object at 0x7bff55c7c3b0>
+
+    @pytest.mark.parametrize("make", MALFORMED, ids=range(len(MALFORMED)))
+    def test_a_malformed_s_b64_is_422_and_never_echoed_or_logged(rs, make, caplog):
+        caplog.set_level(logging.DEBUG)
+        r = rs.post({"public_id": rs.pid, "s_b64": make()})
+>       rs.refused(r, 422, "validation_error")
+
+tests/test_api_restore.py:330: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tests.test_api_restore.Restore object at 0x7bff55c84590>
+r = <Response [404 Not Found]>, status = 422, code = 'validation_error'
+
+    def refused(self, r, status, code):
+>       assert r.status_code == status, r.text
+E       AssertionError: {"detail":"Not Found"}
+E       assert 404 == 422
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/test_api_restore.py:110: AssertionError
+------------------------------ Captured log call -------------------------------
+DEBUG    asyncio:selector_events.py:64 Using selector: EpollSelector
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/reservations/1/restore "HTTP/1.1 404 Not Found"
+_________ test_a_malformed_s_b64_is_422_and_never_echoed_or_logged[2] __________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff55c870e0>
+make = <function <lambda> at 0x7bff55df2520>
+caplog = <_pytest.logging.LogCaptureFixture object at 0x7bff570e9cd0>
+
+    @pytest.mark.parametrize("make", MALFORMED, ids=range(len(MALFORMED)))
+    def test_a_malformed_s_b64_is_422_and_never_echoed_or_logged(rs, make, caplog):
+        caplog.set_level(logging.DEBUG)
+        r = rs.post({"public_id": rs.pid, "s_b64": make()})
+>       rs.refused(r, 422, "validation_error")
+
+tests/test_api_restore.py:330: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tests.test_api_restore.Restore object at 0x7bff55c870e0>
+r = <Response [404 Not Found]>, status = 422, code = 'validation_error'
+
+    def refused(self, r, status, code):
+>       assert r.status_code == status, r.text
+E       AssertionError: {"detail":"Not Found"}
+E       assert 404 == 422
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/test_api_restore.py:110: AssertionError
+------------------------------ Captured log call -------------------------------
+DEBUG    asyncio:selector_events.py:64 Using selector: EpollSelector
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/reservations/1/restore "HTTP/1.1 404 Not Found"
+_________ test_a_malformed_s_b64_is_422_and_never_echoed_or_logged[3] __________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff55c3e3f0>
+make = <function <lambda> at 0x7bff55df25c0>
+caplog = <_pytest.logging.LogCaptureFixture object at 0x7bff55c87dd0>
+
+    @pytest.mark.parametrize("make", MALFORMED, ids=range(len(MALFORMED)))
+    def test_a_malformed_s_b64_is_422_and_never_echoed_or_logged(rs, make, caplog):
+        caplog.set_level(logging.DEBUG)
+        r = rs.post({"public_id": rs.pid, "s_b64": make()})
+>       rs.refused(r, 422, "validation_error")
+
+tests/test_api_restore.py:330: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tests.test_api_restore.Restore object at 0x7bff55c3e3f0>
+r = <Response [404 Not Found]>, status = 422, code = 'validation_error'
+
+    def refused(self, r, status, code):
+>       assert r.status_code == status, r.text
+E       AssertionError: {"detail":"Not Found"}
+E       assert 404 == 422
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/test_api_restore.py:110: AssertionError
+------------------------------ Captured log call -------------------------------
+DEBUG    asyncio:selector_events.py:64 Using selector: EpollSelector
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/reservations/1/restore "HTTP/1.1 404 Not Found"
+_________ test_a_malformed_s_b64_is_422_and_never_echoed_or_logged[4] __________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff55ca2b40>
+make = <function <lambda> at 0x7bff55df2660>
+caplog = <_pytest.logging.LogCaptureFixture object at 0x7bff55c34aa0>
+
+    @pytest.mark.parametrize("make", MALFORMED, ids=range(len(MALFORMED)))
+    def test_a_malformed_s_b64_is_422_and_never_echoed_or_logged(rs, make, caplog):
+        caplog.set_level(logging.DEBUG)
+        r = rs.post({"public_id": rs.pid, "s_b64": make()})
+>       rs.refused(r, 422, "validation_error")
+
+tests/test_api_restore.py:330: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tests.test_api_restore.Restore object at 0x7bff55ca2b40>
+r = <Response [404 Not Found]>, status = 422, code = 'validation_error'
+
+    def refused(self, r, status, code):
+>       assert r.status_code == status, r.text
+E       AssertionError: {"detail":"Not Found"}
+E       assert 404 == 422
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/test_api_restore.py:110: AssertionError
+------------------------------ Captured log call -------------------------------
+DEBUG    asyncio:selector_events.py:64 Using selector: EpollSelector
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/reservations/1/restore "HTTP/1.1 404 Not Found"
+_________ test_a_malformed_s_b64_is_422_and_never_echoed_or_logged[5] __________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff55c3c4d0>
+make = <function <lambda> at 0x7bff55df2700>
+caplog = <_pytest.logging.LogCaptureFixture object at 0x7bff55c37d10>
+
+    @pytest.mark.parametrize("make", MALFORMED, ids=range(len(MALFORMED)))
+    def test_a_malformed_s_b64_is_422_and_never_echoed_or_logged(rs, make, caplog):
+        caplog.set_level(logging.DEBUG)
+        r = rs.post({"public_id": rs.pid, "s_b64": make()})
+>       rs.refused(r, 422, "validation_error")
+
+tests/test_api_restore.py:330: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tests.test_api_restore.Restore object at 0x7bff55c3c4d0>
+r = <Response [404 Not Found]>, status = 422, code = 'validation_error'
+
+    def refused(self, r, status, code):
+>       assert r.status_code == status, r.text
+E       AssertionError: {"detail":"Not Found"}
+E       assert 404 == 422
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/test_api_restore.py:110: AssertionError
+------------------------------ Captured log call -------------------------------
+DEBUG    asyncio:selector_events.py:64 Using selector: EpollSelector
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/reservations/1/restore "HTTP/1.1 404 Not Found"
+_________ test_a_malformed_s_b64_is_422_and_never_echoed_or_logged[6] __________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff570ebfe0>
+make = <function <lambda> at 0x7bff55df27a0>
+caplog = <_pytest.logging.LogCaptureFixture object at 0x7bff55c3c980>
+
+    @pytest.mark.parametrize("make", MALFORMED, ids=range(len(MALFORMED)))
+    def test_a_malformed_s_b64_is_422_and_never_echoed_or_logged(rs, make, caplog):
+        caplog.set_level(logging.DEBUG)
+        r = rs.post({"public_id": rs.pid, "s_b64": make()})
+>       rs.refused(r, 422, "validation_error")
+
+tests/test_api_restore.py:330: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tests.test_api_restore.Restore object at 0x7bff570ebfe0>
+r = <Response [404 Not Found]>, status = 422, code = 'validation_error'
+
+    def refused(self, r, status, code):
+>       assert r.status_code == status, r.text
+E       AssertionError: {"detail":"Not Found"}
+E       assert 404 == 422
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/test_api_restore.py:110: AssertionError
+------------------------------ Captured log call -------------------------------
+DEBUG    asyncio:selector_events.py:64 Using selector: EpollSelector
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/reservations/1/restore "HTTP/1.1 404 Not Found"
+_________ test_a_malformed_s_b64_is_422_and_never_echoed_or_logged[7] __________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff55c3c560>
+make = <function <lambda> at 0x7bff55df2840>
+caplog = <_pytest.logging.LogCaptureFixture object at 0x7bff55c7d220>
+
+    @pytest.mark.parametrize("make", MALFORMED, ids=range(len(MALFORMED)))
+    def test_a_malformed_s_b64_is_422_and_never_echoed_or_logged(rs, make, caplog):
+        caplog.set_level(logging.DEBUG)
+        r = rs.post({"public_id": rs.pid, "s_b64": make()})
+>       rs.refused(r, 422, "validation_error")
+
+tests/test_api_restore.py:330: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tests.test_api_restore.Restore object at 0x7bff55c3c560>
+r = <Response [404 Not Found]>, status = 422, code = 'validation_error'
+
+    def refused(self, r, status, code):
+>       assert r.status_code == status, r.text
+E       AssertionError: {"detail":"Not Found"}
+E       assert 404 == 422
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/test_api_restore.py:110: AssertionError
+------------------------------ Captured log call -------------------------------
+DEBUG    asyncio:selector_events.py:64 Using selector: EpollSelector
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/reservations/1/restore "HTTP/1.1 404 Not Found"
+_________ test_a_malformed_s_b64_is_422_and_never_echoed_or_logged[8] __________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff55c351f0>
+make = <function <lambda> at 0x7bff55df28e0>
+caplog = <_pytest.logging.LogCaptureFixture object at 0x7bff55ca1580>
+
+    @pytest.mark.parametrize("make", MALFORMED, ids=range(len(MALFORMED)))
+    def test_a_malformed_s_b64_is_422_and_never_echoed_or_logged(rs, make, caplog):
+        caplog.set_level(logging.DEBUG)
+        r = rs.post({"public_id": rs.pid, "s_b64": make()})
+>       rs.refused(r, 422, "validation_error")
+
+tests/test_api_restore.py:330: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tests.test_api_restore.Restore object at 0x7bff55c351f0>
+r = <Response [404 Not Found]>, status = 422, code = 'validation_error'
+
+    def refused(self, r, status, code):
+>       assert r.status_code == status, r.text
+E       AssertionError: {"detail":"Not Found"}
+E       assert 404 == 422
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/test_api_restore.py:110: AssertionError
+------------------------------ Captured log call -------------------------------
+DEBUG    asyncio:selector_events.py:64 Using selector: EpollSelector
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/reservations/1/restore "HTTP/1.1 404 Not Found"
+_________ test_a_malformed_s_b64_is_422_and_never_echoed_or_logged[9] __________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff55ca22d0>
+make = <function <lambda> at 0x7bff55df2980>
+caplog = <_pytest.logging.LogCaptureFixture object at 0x7bff55c85430>
+
+    @pytest.mark.parametrize("make", MALFORMED, ids=range(len(MALFORMED)))
+    def test_a_malformed_s_b64_is_422_and_never_echoed_or_logged(rs, make, caplog):
+        caplog.set_level(logging.DEBUG)
+        r = rs.post({"public_id": rs.pid, "s_b64": make()})
+>       rs.refused(r, 422, "validation_error")
+
+tests/test_api_restore.py:330: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tests.test_api_restore.Restore object at 0x7bff55ca22d0>
+r = <Response [404 Not Found]>, status = 422, code = 'validation_error'
+
+    def refused(self, r, status, code):
+>       assert r.status_code == status, r.text
+E       AssertionError: {"detail":"Not Found"}
+E       assert 404 == 422
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/test_api_restore.py:110: AssertionError
+------------------------------ Captured log call -------------------------------
+DEBUG    asyncio:selector_events.py:64 Using selector: EpollSelector
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/reservations/1/restore "HTTP/1.1 404 Not Found"
+_________ test_a_malformed_s_b64_is_422_and_never_echoed_or_logged[10] _________
+
+rs = <tests.test_api_restore.Restore object at 0x7bff55c36de0>
+make = <function <lambda> at 0x7bff55df2a20>
+caplog = <_pytest.logging.LogCaptureFixture object at 0x7bff55cc1550>
+
+    @pytest.mark.parametrize("make", MALFORMED, ids=range(len(MALFORMED)))
+    def test_a_malformed_s_b64_is_422_and_never_echoed_or_logged(rs, make, caplog):
+        caplog.set_level(logging.DEBUG)
+        r = rs.post({"public_id": rs.pid, "s_b64": make()})
+>       rs.refused(r, 422, "validation_error")
+
+tests/test_api_restore.py:330: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tests.test_api_restore.Restore object at 0x7bff55c36de0>
+r = <Response [404 Not Found]>, status = 422, code = 'validation_error'
+
+    def refused(self, r, status, code):
+>       assert r.status_code == status, r.text
+E       AssertionError: {"detail":"Not Found"}
+E       assert 404 == 422
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/test_api_restore.py:110: AssertionError
+------------------------------ Captured log call -------------------------------
+DEBUG    asyncio:selector_events.py:64 Using selector: EpollSelector
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/reservations/1/restore "HTTP/1.1 404 Not Found"
+______ test_canary_s_is_never_in_the_db_logs_responses_or_other_files[ok] ______
+
+rs = <tests.test_api_restore.Restore object at 0x7bff55ca1e80>, case = 'ok'
+caplog = <_pytest.logging.LogCaptureFixture object at 0x7bff55cc1370>
+
+    @pytest.mark.parametrize("case", ["ok", "mismatch", "busy", "swap", "not_active"])
+    def test_canary_s_is_never_in_the_db_logs_responses_or_other_files(rs, case, caplog):
+        caplog.set_level(logging.DEBUG)
+        s = OTHER_S if case == "mismatch" else CANARY
+        if case == "busy":
+            _job(rs, rs.rid, "deploy", "running")
+        if case == "swap":
+            rs.swap_ok = False
+        if case == "not_active":
+            rs.db.execute("UPDATE reservations SET state = 'ready' WHERE id = ?", (rs.rid,))
+        r = rs.post({"public_id": rs.pid, "s_b64": b64(s)})
+        for text in (r.text, _all_text(rs), caplog.text,
+                     "\n".join(repr(rec.args) for rec in caplog.records)):
+            assert not rs.leaks(text)
+            assert OTHER_S not in text and OTHER_S[16:30] not in text
+        assert _files_but_tickets(rs) == []
+        if case == "ok":
+>           assert r.status_code == 202
+E           assert 404 == 202
+E            +  where 404 = <Response [404 Not Found]>.status_code
+
+tests/test_api_restore.py:376: AssertionError
+------------------------------ Captured log call -------------------------------
+DEBUG    asyncio:selector_events.py:64 Using selector: EpollSelector
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/reservations/1/restore "HTTP/1.1 404 Not Found"
+_________ test_restore_decrypts_key_age_posts_s_and_waits_for_the_job __________
+
+rc = <tests.test_cli_restore.Cli object at 0x7bff55c3fbf0>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7bff55c3e9f0>
+capsys = <_pytest.capture.CaptureFixture object at 0x7bff55c3d700>
+
+    def test_restore_decrypts_key_age_posts_s_and_waits_for_the_job(rc, monkeypatch, capsys):
+>       assert rc.main(monkeypatch, "7", PID) == 0
+E       AssertionError: assert 2 == 0
+E        +  where 2 = main(<_pytest.monkeypatch.MonkeyPatch object at 0x7bff55c3e9f0>, '7', 'abababababababababababababababab')
+E        +    where main = <tests.test_cli_restore.Cli object at 0x7bff55c3fbf0>.main
+
+tests/test_cli_restore.py:127: AssertionError
+----------------------------- Captured stderr call -----------------------------
+usage: daolab [-h]
+              {init,sync,add-user,revoke-token,reserve,status,key,approvals,snapshots,snapshot}
+              ...
+daolab: error: argument command: invalid choice: 'restore' (choose from init, sync, add-user, revoke-token, reserve, status, key, approvals, snapshots, snapshot)
+_____ test_key_age_goes_to_age_as_a_0600_file_in_a_0700_dir_and_is_removed _____
+
+rc = <tests.test_cli_restore.Cli object at 0x7bff55c3efc0>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7bff55c3fcb0>
+
+    def test_key_age_goes_to_age_as_a_0600_file_in_a_0700_dir_and_is_removed(rc, monkeypatch):
+>       assert rc.main(monkeypatch, "7", PID) == 0
+E       AssertionError: assert 2 == 0
+E        +  where 2 = main(<_pytest.monkeypatch.MonkeyPatch object at 0x7bff55c3fcb0>, '7', 'abababababababababababababababab')
+E        +    where main = <tests.test_cli_restore.Cli object at 0x7bff55c3efc0>.main
+
+tests/test_cli_restore.py:141: AssertionError
+----------------------------- Captured stderr call -----------------------------
+usage: daolab [-h]
+              {init,sync,add-user,revoke-token,reserve,status,key,approvals,snapshots,snapshot}
+              ...
+daolab: error: argument command: invalid choice: 'restore' (choose from init, sync, add-user, revoke-token, reserve, status, key, approvals, snapshots, snapshot)
+________________ test_a_failed_job_exits_1_and_prints_its_error ________________
+
+rc = <tests.test_cli_restore.Cli object at 0x7bff55c84980>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7bff55c87f50>
+capsys = <_pytest.capture.CaptureFixture object at 0x7bff55c867e0>
+
+    def test_a_failed_job_exits_1_and_prints_its_error(rc, monkeypatch, capsys):
+        rc.job_states, rc.job_error = ["running", "failed"], "snapshot_key_mismatch"
+>       assert rc.main(monkeypatch, "7", PID) == 1
+E       AssertionError: assert 2 == 1
+E        +  where 2 = main(<_pytest.monkeypatch.MonkeyPatch object at 0x7bff55c87f50>, '7', 'abababababababababababababababab')
+E        +    where main = <tests.test_cli_restore.Cli object at 0x7bff55c84980>.main
+
+tests/test_cli_restore.py:153: AssertionError
+----------------------------- Captured stderr call -----------------------------
+usage: daolab [-h]
+              {init,sync,add-user,revoke-token,reserve,status,key,approvals,snapshots,snapshot}
+              ...
+daolab: error: argument command: invalid choice: 'restore' (choose from init, sync, add-user, revoke-token, reserve, status, key, approvals, snapshots, snapshot)
+________ test_a_decrypt_failure_posts_nothing_and_removes_the_temp_file ________
+
+rc = <tests.test_cli_restore.Cli object at 0x7bff55ca0ec0>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7bff55ca1cd0>
+capsys = <_pytest.capture.CaptureFixture object at 0x7bff55c3f980>
+
+    def test_a_decrypt_failure_posts_nothing_and_removes_the_temp_file(rc, monkeypatch, capsys):
+        rc.decrypt_rc = 1
+>       assert rc.main(monkeypatch, "7", PID) == 1
+E       AssertionError: assert 2 == 1
+E        +  where 2 = main(<_pytest.monkeypatch.MonkeyPatch object at 0x7bff55ca1cd0>, '7', 'abababababababababababababababab')
+E        +    where main = <tests.test_cli_restore.Cli object at 0x7bff55ca0ec0>.main
+
+tests/test_cli_restore.py:160: AssertionError
+----------------------------- Captured stderr call -----------------------------
+usage: daolab [-h]
+              {init,sync,add-user,revoke-token,reserve,status,key,approvals,snapshots,snapshot}
+              ...
+daolab: error: argument command: invalid choice: 'restore' (choose from init, sync, add-user, revoke-token, reserve, status, key, approvals, snapshots, snapshot)
+__________________ test_a_missing_identity_file_posts_nothing __________________
+
+rc = <tests.test_cli_restore.Cli object at 0x7bff55cc27e0>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7bff55cc3fb0>
+capsys = <_pytest.capture.CaptureFixture object at 0x7bff55cc0350>
+
+    def test_a_missing_identity_file_posts_nothing(rc, monkeypatch, capsys):
+        os.unlink(rc.settings.identity_file)
+>       assert rc.main(monkeypatch, "7", PID) == 1
+E       AssertionError: assert 2 == 1
+E        +  where 2 = main(<_pytest.monkeypatch.MonkeyPatch object at 0x7bff55cc3fb0>, '7', 'abababababababababababababababab')
+E        +    where main = <tests.test_cli_restore.Cli object at 0x7bff55cc27e0>.main
+
+tests/test_cli_restore.py:168: AssertionError
+----------------------------- Captured stderr call -----------------------------
+usage: daolab [-h]
+              {init,sync,add-user,revoke-token,reserve,status,key,approvals,snapshots,snapshot}
+              ...
+daolab: error: argument command: invalid choice: 'restore' (choose from init, sync, add-user, revoke-token, reserve, status, key, approvals, snapshots, snapshot)
+________________ test_a_refused_key_age_download_posts_nothing _________________
+
+rc = <tests.test_cli_restore.Cli object at 0x7bff55c35640>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7bff55c362a0>
+
+    def test_a_refused_key_age_download_posts_nothing(rc, monkeypatch):
+        rc.api_fail = ("GET", "key.age")
+>       assert rc.main(monkeypatch, "7", PID) == 1
+E       AssertionError: assert 2 == 1
+E        +  where 2 = main(<_pytest.monkeypatch.MonkeyPatch object at 0x7bff55c362a0>, '7', 'abababababababababababababababab')
+E        +    where main = <tests.test_cli_restore.Cli object at 0x7bff55c35640>.main
+
+tests/test_cli_restore.py:175: AssertionError
+----------------------------- Captured stderr call -----------------------------
+usage: daolab [-h]
+              {init,sync,add-user,revoke-token,reserve,status,key,approvals,snapshots,snapshot}
+              ...
+daolab: error: argument command: invalid choice: 'restore' (choose from init, sync, add-user, revoke-token, reserve, status, key, approvals, snapshots, snapshot)
+__________________ test_a_refused_restore_post_does_not_poll ___________________
+
+rc = <tests.test_cli_restore.Cli object at 0x7bff55cc2c00>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7bff55cc0230>
+capsys = <_pytest.capture.CaptureFixture object at 0x7bff55cc1d60>
+
+    def test_a_refused_restore_post_does_not_poll(rc, monkeypatch, capsys):
+        rc.api_fail = ("POST", "restore")
+>       assert rc.main(monkeypatch, "7", PID) == 1
+E       AssertionError: assert 2 == 1
+E        +  where 2 = main(<_pytest.monkeypatch.MonkeyPatch object at 0x7bff55cc0230>, '7', 'abababababababababababababababab')
+E        +    where main = <tests.test_cli_restore.Cli object at 0x7bff55cc2c00>.main
+
+tests/test_cli_restore.py:181: AssertionError
+----------------------------- Captured stderr call -----------------------------
+usage: daolab [-h]
+              {init,sync,add-user,revoke-token,reserve,status,key,approvals,snapshots,snapshot}
+              ...
+daolab: error: argument command: invalid choice: 'restore' (choose from init, sync, add-user, revoke-token, reserve, status, key, approvals, snapshots, snapshot)
+___________________ test_a_job_that_never_finishes_gives_up ____________________
+
+rc = <tests.test_cli_restore.Cli object at 0x7bff55c86240>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7bff55c87bf0>
+capsys = <_pytest.capture.CaptureFixture object at 0x7bff55c869c0>
+
+    def test_a_job_that_never_finishes_gives_up(rc, monkeypatch, capsys):
+        rc.job_states = ["running"]
+        monkeypatch.setattr(cli, "RESTORE_WAIT_SEC", 10, raising=False)
+        monkeypatch.setattr(cli, "RESTORE_POLL_SEC", 2, raising=False)
+>       assert rc.main(monkeypatch, "7", PID) == 1
+E       AssertionError: assert 2 == 1
+E        +  where 2 = main(<_pytest.monkeypatch.MonkeyPatch object at 0x7bff55c87bf0>, '7', 'abababababababababababababababab')
+E        +    where main = <tests.test_cli_restore.Cli object at 0x7bff55c86240>.main
+
+tests/test_cli_restore.py:190: AssertionError
+----------------------------- Captured stderr call -----------------------------
+usage: daolab [-h]
+              {init,sync,add-user,revoke-token,reserve,status,key,approvals,snapshots,snapshot}
+              ...
+daolab: error: argument command: invalid choice: 'restore' (choose from init, sync, add-user, revoke-token, reserve, status, key, approvals, snapshots, snapshot)
+=============================== warnings summary ===============================
+tests/test_api_restore.py::test_owner_restore_writes_the_ticket_and_creates_the_restore_job
+  /home/akshay/b108b/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_api_restore.py::test_owner_restore_writes_the_ticket_and_creates_the_restore_job
+FAILED tests/test_api_restore.py::test_an_s_with_its_trailing_newline_is_accepted
+FAILED tests/test_api_restore.py::test_the_reservation_and_snapshot_rows_are_not_changed
+FAILED tests/test_api_restore.py::test_no_token_is_401 - AssertionError: {"de...
+FAILED tests/test_api_restore.py::test_another_user_is_refused - AssertionErr...
+FAILED tests/test_api_restore.py::test_an_admin_is_refused_on_another_users_reservation
+FAILED tests/test_api_restore.py::test_an_unknown_reservation_is_404 - KeyErr...
+FAILED tests/test_api_restore.py::test_another_users_snapshot_is_not_found_on_your_own_reservation
+FAILED tests/test_api_restore.py::test_an_unknown_snapshot_is_404 - KeyError:...
+FAILED tests/test_api_restore.py::test_the_reservation_must_be_active[queued]
+FAILED tests/test_api_restore.py::test_the_reservation_must_be_active[provisioning]
+FAILED tests/test_api_restore.py::test_the_reservation_must_be_active[ready]
+FAILED tests/test_api_restore.py::test_the_reservation_must_be_active[cleaning]
+FAILED tests/test_api_restore.py::test_the_reservation_must_be_active[released]
+FAILED tests/test_api_restore.py::test_the_snapshot_must_be_saved[capturing]
+FAILED tests/test_api_restore.py::test_the_snapshot_must_be_saved[failed] - A...
+FAILED tests/test_api_restore.py::test_a_held_snapshot_is_refused - Assertion...
+FAILED tests/test_api_restore.py::test_a_snapshot_of_another_setup_is_refused
+FAILED tests/test_api_restore.py::test_a_setup_with_snapshots_off_is_refused
+FAILED tests/test_api_restore.py::test_a_mutating_job_on_the_setup_is_busy[running-deploy]
+FAILED tests/test_api_restore.py::test_a_mutating_job_on_the_setup_is_busy[running-cleanup]
+FAILED tests/test_api_restore.py::test_a_mutating_job_on_the_setup_is_busy[running-reconcile]
+FAILED tests/test_api_restore.py::test_a_mutating_job_on_the_setup_is_busy[running-restore]
+FAILED tests/test_api_restore.py::test_a_mutating_job_on_the_setup_is_busy[pending-deploy]
+FAILED tests/test_api_restore.py::test_a_mutating_job_on_the_setup_is_busy[pending-cleanup]
+FAILED tests/test_api_restore.py::test_a_mutating_job_on_the_setup_is_busy[pending-reconcile]
+FAILED tests/test_api_restore.py::test_a_mutating_job_on_the_setup_is_busy[pending-restore]
+FAILED tests/test_api_restore.py::test_a_mutating_job_of_another_reservation_on_the_setup_is_busy
+FAILED tests/test_api_restore.py::test_a_health_probe_or_a_finished_job_is_not_busy[running]
+FAILED tests/test_api_restore.py::test_a_health_probe_or_a_finished_job_is_not_busy[pending]
+FAILED tests/test_api_restore.py::test_a_health_probe_or_a_finished_job_is_not_busy[succeeded]
+FAILED tests/test_api_restore.py::test_a_health_probe_or_a_finished_job_is_not_busy[failed]
+FAILED tests/test_api_restore.py::test_a_second_restore_while_the_first_is_pending_is_busy_and_writes_no_second_ticket
+FAILED tests/test_api_restore.py::test_an_unsafe_swap_is_refused_before_s_is_looked_at
+FAILED tests/test_api_restore.py::test_a_wrong_key_is_422_and_no_ticket_exists
+FAILED tests/test_api_restore.py::test_a_bad_hdr_json_is_refused_before_any_ticket
+FAILED tests/test_api_restore.py::test_a_missing_hdr_json_is_refused_before_any_ticket
+FAILED tests/test_api_restore.py::test_an_age_failure_is_refused_with_its_fixed_code
+FAILED tests/test_api_restore.py::test_a_ticket_failure_leaves_no_job - Asser...
+FAILED tests/test_api_restore.py::test_a_malformed_body_is_422[body0] - Asser...
+FAILED tests/test_api_restore.py::test_a_malformed_body_is_422[body1] - Asser...
+FAILED tests/test_api_restore.py::test_a_malformed_body_is_422[body2] - Asser...
+FAILED tests/test_api_restore.py::test_a_malformed_body_is_422[body3] - Asser...
+FAILED tests/test_api_restore.py::test_an_empty_body_on_an_unknown_reservation_is_422_for_aba
+FAILED tests/test_api_restore.py::test_a_malformed_s_b64_is_422_and_never_echoed_or_logged[0]
+FAILED tests/test_api_restore.py::test_a_malformed_s_b64_is_422_and_never_echoed_or_logged[1]
+FAILED tests/test_api_restore.py::test_a_malformed_s_b64_is_422_and_never_echoed_or_logged[2]
+FAILED tests/test_api_restore.py::test_a_malformed_s_b64_is_422_and_never_echoed_or_logged[3]
+FAILED tests/test_api_restore.py::test_a_malformed_s_b64_is_422_and_never_echoed_or_logged[4]
+FAILED tests/test_api_restore.py::test_a_malformed_s_b64_is_422_and_never_echoed_or_logged[5]
+FAILED tests/test_api_restore.py::test_a_malformed_s_b64_is_422_and_never_echoed_or_logged[6]
+FAILED tests/test_api_restore.py::test_a_malformed_s_b64_is_422_and_never_echoed_or_logged[7]
+FAILED tests/test_api_restore.py::test_a_malformed_s_b64_is_422_and_never_echoed_or_logged[8]
+FAILED tests/test_api_restore.py::test_a_malformed_s_b64_is_422_and_never_echoed_or_logged[9]
+FAILED tests/test_api_restore.py::test_a_malformed_s_b64_is_422_and_never_echoed_or_logged[10]
+FAILED tests/test_api_restore.py::test_canary_s_is_never_in_the_db_logs_responses_or_other_files[ok]
+FAILED tests/test_cli_restore.py::test_restore_decrypts_key_age_posts_s_and_waits_for_the_job
+FAILED tests/test_cli_restore.py::test_key_age_goes_to_age_as_a_0600_file_in_a_0700_dir_and_is_removed
+FAILED tests/test_cli_restore.py::test_a_failed_job_exits_1_and_prints_its_error
+FAILED tests/test_cli_restore.py::test_a_decrypt_failure_posts_nothing_and_removes_the_temp_file
+FAILED tests/test_cli_restore.py::test_a_missing_identity_file_posts_nothing
+FAILED tests/test_cli_restore.py::test_a_refused_key_age_download_posts_nothing
+FAILED tests/test_cli_restore.py::test_a_refused_restore_post_does_not_poll
+FAILED tests/test_cli_restore.py::test_a_job_that_never_finishes_gives_up - A...
+64 failed, 11 passed, 1 warning in 41.24s
+----
+exit: 1
+finished: 2026-12-06T06:15:35Z

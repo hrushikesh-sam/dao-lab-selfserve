@@ -1,0 +1,900 @@
+diff --git a/scripts/acceptance/mock_suite.sh b/scripts/acceptance/mock_suite.sh
+index f3a02df..c61a1f8 100755
+--- a/scripts/acceptance/mock_suite.sh
++++ b/scripts/acceptance/mock_suite.sh
+@@ -42,6 +42,8 @@ files_of() {
+       tests/dpu/test_profile.py
+       tests/test_dputransport.py
+       tests/test_engine_restore.py
++      tests/test_api_restore.py
++      tests/test_cli_restore.py
+       tests/test_playbooks_restore.py
+       tests/test_playbooks_profile.py
+       tests/test_engine_replay.py
+diff --git a/service/api.py b/service/api.py
+index e038f11..5099714 100644
+--- a/service/api.py
++++ b/service/api.py
+@@ -23,8 +23,8 @@ from fastapi.exceptions import RequestValidationError
+ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, StreamingResponse
+ from pydantic import BaseModel, ConfigDict
+ 
+-from . import (access, approvals, challenges, config, hostcheck, ipam, keys, migrations,
+-               models, otel, scheduler, snapshot_holds, snapshots)
++from . import (access, agecli, approvals, challenges, config, hostcheck, ipam, keys, migrations,
++               models, otel, scheduler, snapshot_holds, snapshots, tickets)
+ from . import health as health_eval     # `health` is the liveness route below
+ 
+ logging.basicConfig(level=getattr(logging, config.settings.log_level.upper(), logging.INFO))
+@@ -187,6 +187,11 @@ class ChallengeAnswer(BaseModel):
+     challenge_id: int
+     nonce_b64: str
+ 
++class RestoreRequest(BaseModel):
++    model_config = ConfigDict(extra="forbid")
++    public_id: str
++    s_b64: str          # S; decoded and checked in the handler, never echoed (B-108b)
++
+ # ---- access: SSH key or generated password ----------------------------------
+ 
+ _PASSWORD_CHARS = string.ascii_letters + string.digits
+@@ -1493,6 +1498,146 @@ def admin_setup_snapshots(name: str, body: SetupSnapshots,
+     row = models.setup_by_name(conn, name)
+     return {"name": row["name"], "snapshot_enabled": bool(row["snapshot_enabled"])}
+ 
++# ---- restore (B-108b) -------------------------------------------------------
++# The owner hands S (unwrapped from key.age on their own machine) to the API for one restore.
++# Everything that can refuse is checked BEFORE the ticket exists; S is never logged, echoed,
++# stored in the DB or passed on except into the 0600 tmpfs ticket (B-107). The engine's restore
++# job (B-110) takes the ticket and re-checks all of this when it runs.
++
++TICKET_MOUNTINFO = tickets.DEFAULT_MOUNTINFO     # the mount table tickets.write checks (tests)
++_S_B64_MAX = 256                                 # S is 74 ASCII chars: 100 in base64 (+ "\n")
++
++def _restore_busy(conn, setup_id: int) -> bool:
++    """A pending or running deploy / cleanup / reconcile / restore job on the setup. Pending
++    counts too: a second restore request while the first job waits would write a second ticket
++    for the same snapshot, and the engine's take refuses both (ticket:ambiguous)."""
++    marks = ", ".join("?" for _ in models.MUTATING_JOB_KINDS)
++    return conn.execute(
++        f"""SELECT 1 FROM jobs j JOIN reservations r ON r.id = j.reservation_id
++            WHERE r.setup_id = ? AND j.state IN ('pending', 'running') AND j.kind IN ({marks})
++            LIMIT 1""", (setup_id, *models.MUTATING_JOB_KINDS)).fetchone() is not None
++
++def _restore_refusal(conn, row, snap) -> DaolabError | None:
++    """Why this reservation can't restore this snapshot now (None: it can). Fixed texts only."""
++    if row["state"] != "active":
++        return DaolabError("invalid_state", 409,
++                           f"cannot restore into a reservation in state {row['state']}",
++                           {"state": row["state"]})
++    pid = snap["public_id"]
++    if snap["state"] != "saved":
++        return DaolabError("snapshot_not_saved", 409, "snapshot is not saved",
++                           {"public_id": pid, "state": snap["state"]})
++    if snap["delete_after"] is not None:
++        return DaolabError("snapshot_held", 409, "snapshot is held for deletion",
++                           {"public_id": pid})
++    if snap["setup_id"] != row["setup_id"]:
++        return DaolabError("snapshot_wrong_setup", 409,
++                           "snapshot was saved on another setup", {"public_id": pid})
++    setup = conn.execute("SELECT snapshot_enabled FROM setups WHERE id = ?",
++                         (row["setup_id"],)).fetchone()
++    if setup is None or setup["snapshot_enabled"] != 1:
++        return DaolabError("snapshots_disabled", 409, "snapshots are off on this setup",
++                           {"public_id": pid})
++    if _restore_busy(conn, row["setup_id"]):
++        return DaolabError("busy", 409, "the setup is busy with another job; retry later",
++                           {"id": row["id"]})
++    return None
++
++def _hdr_recipient(snap) -> str:
++    """hdr.json's s_recipient: the recipient S must have (design §5.8)."""
++    pid = snap["public_id"]
++    path = snapshots.paths(config.settings.snapshot_root, snap["user_id"], pid)["hdr"]
++    if not os.path.isfile(path):
++        raise DaolabError("not_found", 404, "snapshot file missing", {"public_id": pid})
++    try:
++        with open(path, encoding="utf-8") as fh:
++            hdr = json.load(fh)
++    except (OSError, ValueError):
++        hdr = None
++    rcpt = hdr.get("s_recipient") if isinstance(hdr, dict) else None
++    if not isinstance(rcpt, str) or agecli.RECIPIENT_RE.fullmatch(rcpt) is None:
++        raise DaolabError("snapshot_bad_header", 409, "snapshot header is invalid",
++                          {"public_id": pid})
++    return rcpt
++
++def _decode_s(value: str) -> bytes:
++    """S from s_b64: base64 of one age identity, at most one trailing newline. Any other input is
++    the same fixed 422; neither the value nor any part of it is ever in the answer or a log."""
++    try:
++        if len(value) > _S_B64_MAX:
++            raise ValueError
++        text = base64.b64decode(value, validate=True).decode("ascii")
++    except (binascii.Error, ValueError):           # UnicodeDecodeError is a ValueError
++        raise DaolabError("validation_error", 422, "s_b64: invalid") from None
++    if text.endswith("\n"):
++        text = text[:-1]
++    if agecli.IDENTITY_RE.fullmatch(text) is None:
++        raise DaolabError("validation_error", 422, "s_b64: invalid")
++    return text.encode("ascii")
++
++@app.post("/reservations/{res_id}/restore", status_code=202)
++def restore_reservation(res_id: int, body: RestoreRequest,
++                        user: sqlite3.Row = Depends(current_user),
++                        conn: sqlite3.Connection = Depends(db_conn)):
++    """Owner restores one of their saved snapshots into the live home (B-108b, design §6,
++    Q-RESTORE): the reservation is `active`, the snapshot is theirs, `saved`, unheld and of this
++    setup, the setup has snapshots on, no mutating job is pending or running on it (else
++    `409 busy`; retry), the swap is safe, and S opens the snapshot (its recipient is hdr.json's
++    s_recipient; else `422 snapshot_key_mismatch`, before any ticket exists). Then the ticket is
++    written and a `restore` job created in one transaction: `202 {job_id}`."""
++    row = _owned_reservation(conn, res_id, user)
++    if row["user_id"] != user["id"]:               # owner only: an admin holds no user's S
++        raise DaolabError("forbidden", 403, "not your reservation", {"id": res_id})
++    if tickets.PUBLIC_ID_RE.fullmatch(body.public_id) is None:
++        raise DaolabError("validation_error", 422, "public_id: invalid")
++    snap = conn.execute("SELECT * FROM snapshots WHERE public_id = ?",
++                        (body.public_id,)).fetchone()
++    if snap is None or snap["user_id"] != user["id"]:
++        raise DaolabError("not_found", 404, f"unknown snapshot: {body.public_id}",
++                          {"public_id": body.public_id})
++    refusal = _restore_refusal(conn, row, snap)
++    if refusal is not None:
++        raise refusal
++    try:
++        hostcheck.require_safe_swap()              # E-2/Q-SWAP: before S is in this process
++    except hostcheck.HostCheckError as exc:
++        raise DaolabError("swap_unsafe", 503, str(exc)) from None
++    want = _hdr_recipient(snap)
++    s = _decode_s(body.s_b64)
++    try:
++        try:
++            have = agecli.recipient_of(s)
++        except agecli.AgeError as exc:
++            raise DaolabError("age_unavailable", 503, exc.message) from None
++        if have != want:
++            raise DaolabError("snapshot_key_mismatch", 422,
++                              "this key does not open the snapshot",
++                              {"public_id": snap["public_id"]})
++        conn.execute("BEGIN IMMEDIATE")
++        try:
++            row = models.reservation_by_id(conn, res_id)        # the engine may have moved it
++            snap = conn.execute("SELECT * FROM snapshots WHERE id = ?", (snap["id"],)).fetchone()
++            if snap is None:
++                raise DaolabError("not_found", 404, f"unknown snapshot: {body.public_id}",
++                                  {"public_id": body.public_id})
++            refusal = _restore_refusal(conn, row, snap)
++            if refusal is not None:
++                raise refusal
++            try:
++                tickets.write(user["id"], snap["public_id"], s, mountinfo=TICKET_MOUNTINFO)
++            except hostcheck.HostCheckError as exc:
++                raise DaolabError("swap_unsafe", 503, str(exc)) from None
++            except tickets.TicketError as exc:
++                raise DaolabError("ticket_unavailable", 503, str(exc)) from None
++            job_id = models.create_job(conn, res_id, "restore", snapshot_id=snap["id"])
++            conn.execute("COMMIT")
++        except BaseException:
++            conn.execute("ROLLBACK")
++            raise
++    finally:
++        del s                                      # Python can't zero memory; drop the reference
++    return {"job_id": job_id}
++
+ def _page(name: str) -> FileResponse:
+     return FileResponse(os.path.join(config.settings.dashboard_dir, name), media_type="text/html",
+                         headers={"Content-Security-Policy-Report-Only": PAGE_CSP})
+diff --git a/service/cli.py b/service/cli.py
+index 8214d10..0ca6e40 100644
+--- a/service/cli.py
++++ b/service/cli.py
+@@ -9,6 +9,7 @@ import secrets
+ import sqlite3
+ import sys
+ import tempfile
++import time
+ import urllib.error
+ import urllib.request
+ from datetime import timedelta
+@@ -351,6 +352,71 @@ def cmd_snapshot(args) -> int:
+     return handler(args)
+ 
+ 
++RESTORE_POLL_SEC = 2
++RESTORE_WAIT_SEC = 30 * 60
++
++
++def _unwrap_key(sealed: bytes) -> bytes:
++    """S from key.age with the local identity (B-108b): age gets the identity on its stdin and
++    key.age as a 0600 file in a new 0700 temp dir; both are removed before this returns. S itself
++    is never written anywhere."""
++    identity_path = os.path.expanduser(config.settings.identity_file)
++    try:
++        with open(identity_path, "rb") as fh:
++            identity = fh.read()
++    except OSError as exc:
++        _die(f"cannot read identity file: {type(exc).__name__}")
++    tmpdir = tempfile.mkdtemp(prefix="daolab-restore-")      # mode 0700
++    path = os.path.join(tmpdir, "key.age")
++    try:
++        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
++                     0o600)
++        with os.fdopen(fd, "wb") as fh:
++            fh.write(sealed)
++        return agecli.decrypt_file(identity, path)
++    except agecli.AgeError as exc:
++        _die(exc.message)
++    except OSError as exc:
++        _die(f"cannot prepare key.age: {type(exc).__name__}")
++    finally:
++        for target, remove in ((path, os.unlink), (tmpdir, os.rmdir)):
++            try:
++                remove(target)
++            except OSError:
++                pass
++
++
++def cmd_restore(args) -> int:
++    """`daolab restore <reservation_id> <public_id>`: unwrap S from the snapshot's key.age with
++    the local identity, hand it to the API (POST /reservations/{id}/restore), then wait for the
++    restore job and print how it ended. S is never printed or written."""
++    sealed = cast("bytes", _api("GET", f"/snapshots/{args.public_id}/key.age", raw=True))
++    s = _unwrap_key(sealed)
++    body = {"public_id": args.public_id, "s_b64": base64.b64encode(s.strip()).decode("ascii")}
++    del s
++    try:
++        result = cast("dict", _api("POST", f"/reservations/{args.reservation_id}/restore", body))
++    finally:
++        del body
++    job_id = result["job_id"]
++    print(f"restore job {job_id}: queued")
++    waited = 0
++    while True:
++        job = cast("dict", _api("GET", f"/jobs/{job_id}"))
++        if job["state"] in models.JOB_TERMINAL_STATES:
++            break
++        if waited >= RESTORE_WAIT_SEC:
++            _die(f"restore job {job_id}: still {job['state']} after {waited // 60} min; "
++                 f"see `GET /jobs/{job_id}`")
++        time.sleep(RESTORE_POLL_SEC)
++        waited += RESTORE_POLL_SEC
++    if job["state"] == "succeeded":
++        print(f"restore job {job_id}: succeeded")
++        return 0
++    print(f"restore job {job_id}: failed" + (f" ({job['error']})" if job.get("error") else ""))
++    return 1
++
++
+ def main() -> None:
+     parser = argparse.ArgumentParser(prog="daolab", description="DAO use-case reservation system")
+     sub = parser.add_subparsers(dest="command", required=True)
+@@ -405,12 +471,16 @@ def main() -> None:
+     dl.add_argument("public_id")
+     dl.add_argument("dir")
+ 
++    p = sub.add_parser("restore", help="restore a saved snapshot into your active reservation")
++    p.add_argument("reservation_id", type=int)
++    p.add_argument("public_id")
++
+     args = parser.parse_args()
+     handler = {"init": cmd_init, "sync": cmd_sync, "add-user": cmd_add_user,
+                "revoke-token": cmd_revoke_token,
+                "reserve": cmd_reserve, "status": cmd_status, "key": cmd_key,
+                "approvals": cmd_approvals, "snapshots": cmd_snapshots,
+-               "snapshot": cmd_snapshot}[args.command]
++               "snapshot": cmd_snapshot, "restore": cmd_restore}[args.command]
+     sys.exit(handler(args))
+ 
+ 
+diff --git a/tests/test_api_restore.py b/tests/test_api_restore.py
+new file mode 100644
+index 0000000..9844cc8
+--- /dev/null
++++ b/tests/test_api_restore.py
+@@ -0,0 +1,382 @@
++"""B-108b: POST /reservations/{id}/restore — the owner hands S to the API for one restore.
++
++p8-task-breakdown.md §8 B-108b and §5.5; DDL v4.1 §4.1-§4.3. The endpoint checks everything it
++can BEFORE any ticket exists (owner, active slot, the owner's saved and unheld snapshot on the
++same setup, snapshots on, no mutating job on the setup, the swap, S's shape, S against hdr.json's
++s_recipient), then writes the ticket (B-107) and creates the restore job (B-110), 202 {job_id}.
++
++The fake S is built at run time and is the canary: it must never be in the DB, a log record, an
++HTTP response (422 validation errors included) or any file but the one ticket.
++"""
++import base64
++import dataclasses
++import json
++import logging
++import os
++
++import pytest
++
++from service import agecli, api, config, hostcheck, models
++from tests.conftest import mk_setup
++from tests.test_snapshots import World, recipient, saved_row
++
++S_RECIPIENT = recipient(41)
++OTHER_RECIPIENT = recipient(42)
++
++
++def fake_identity(tag: str) -> str:
++    """An identity of the right shape (never a real key), built from parts at run time."""
++    body = (tag + "7" * 58)[:58]
++    return "AGE-SECRET-KEY-1" + body
++
++
++CANARY = fake_identity("CANARYB108B")           # the owner's S: maps to S_RECIPIENT
++OTHER_S = fake_identity("OTHERKEYB108B")        # a valid-looking S of another key
++FRAGMENT = CANARY[16:30]                         # any part of S is a leak too
++
++
++def b64(text: str) -> str:
++    return base64.b64encode(text.encode("ascii")).decode("ascii")
++
++
++def auth(token):
++    return {"Authorization": f"Bearer {token}"}
++
++
++class Restore:
++    """alice's active reservation on a snapshot-enabled setup, her saved snapshot of that setup
++    with a hdr.json naming S_RECIPIENT, a tmpfs-looking 0700 ticket dir, the swap check and
++    age-keygen faked (calls recorded by count only)."""
++
++    def __init__(self, api_env, tmp_path, monkeypatch):
++        self.env, self.c, self.db = api_env, api_env.client, api_env.conn
++        self.tmp = tmp_path
++        if not hasattr(os, "geteuid"):
++            monkeypatch.setattr(os, "geteuid", lambda: 0, raising=False)
++        tdir = tmp_path / "tickets"
++        tdir.mkdir(mode=0o700)
++        os.chmod(tdir, 0o700)
++        self.tdir = tdir
++        s = dataclasses.replace(config.settings, snapshot_root=str(tmp_path / "snaps"),
++                                ticket_dir=str(tdir))
++        monkeypatch.setattr(config, "settings", s)
++        mi = tmp_path / "mountinfo"
++        mi.write_text(f"30 1 0:40 / {tmp_path} rw,nosuid - tmpfs tmpfs rw\n")
++        monkeypatch.setattr(api, "TICKET_MOUNTINFO", str(mi), raising=False)
++        self.swap_calls, self.recipient_calls = [], []
++        self.swap_ok = True
++
++        def require_safe_swap(*a, **k):
++            self.swap_calls.append(1)
++            if not self.swap_ok:
++                raise hostcheck.HostCheckError(hostcheck.UNSAFE)
++
++        def recipient_of(identity):
++            self.recipient_calls.append(len(identity))
++            text = identity.decode("ascii").strip()
++            return S_RECIPIENT if text == CANARY else OTHER_RECIPIENT
++
++        monkeypatch.setattr(hostcheck, "require_safe_swap", require_safe_swap)
++        monkeypatch.setattr(agecli, "recipient_of", recipient_of)
++        self.w = World(self.db, s.snapshot_root, state="active", owner="alice")
++        self.rid = self.w.rid
++        self.sid, self.pid = self.saved("2026-11-20T08:00:00Z")
++
++    def saved(self, created_at, s_recipient=S_RECIPIENT, **kw):
++        sid, pid = saved_row(self.w, created_at, **kw)
++        hdr = {"format": "daolab-snapshot/1", "compression": "gzip", "public_id": pid,
++               "user_id": kw.get("user_id") or self.w.uid, "setup": "tb", "hw_class": "c",
++               "usecase": "uc", "created_at": created_at, "raw_bytes": 1,
++               "age_sha256": "0" * 64, "s_recipient": s_recipient, "profile": None}
++        row = self.db.execute("SELECT * FROM snapshots WHERE id = ?", (sid,)).fetchone()
++        from service import snapshots
++        with open(snapshots.paths(self.w.root, row["user_id"], pid)["hdr"], "w") as fh:
++            json.dump(hdr, fh)
++        return sid, pid
++
++    def post(self, body=None, token=None, rid=None):
++        if body is None:
++            body = {"public_id": self.pid, "s_b64": b64(CANARY)}
++        return self.c.post(f"/reservations/{rid or self.rid}/restore",
++                           headers=auth(token or self.env.user_token), json=body)
++
++    def tickets(self):
++        return sorted(os.listdir(self.tdir))
++
++    def restore_jobs(self):
++        return self.db.execute("SELECT * FROM jobs WHERE kind = 'restore' ORDER BY id").fetchall()
++
++    def refused(self, r, status, code):
++        assert r.status_code == status, r.text
++        assert r.json()["error"]["code"] == code, r.text
++        assert self.tickets() == [] and self.restore_jobs() == []
++
++    def leaks(self, text: str) -> bool:
++        return any(x in text for x in (CANARY, FRAGMENT, b64(CANARY), b64(CANARY)[8:28]))
++
++
++@pytest.fixture
++def rs(api_env, tmp_path, monkeypatch):
++    return Restore(api_env, tmp_path, monkeypatch)
++
++
++# ---- success ----------------------------------------------------------------------------------
++
++def test_owner_restore_writes_the_ticket_and_creates_the_restore_job(rs):
++    r = rs.post()
++    assert r.status_code == 202, r.text
++    assert list(r.json()) == ["job_id"]
++    job = models.job_by_id(rs.db, r.json()["job_id"])
++    assert (job["kind"], job["state"], job["reservation_id"], job["snapshot_id"]) == \
++        ("restore", "pending", rs.rid, rs.sid)
++    names = rs.tickets()
++    assert len(names) == 1 and names[0].endswith(f"-{rs.w.uid}-{rs.pid}")
++    assert (rs.tdir / names[0]).read_bytes() == CANARY.encode("ascii")
++    assert rs.swap_calls                              # the swap was checked
++    assert len(rs.recipient_calls) == 1               # S was checked against hdr.json once
++
++
++def test_an_s_with_its_trailing_newline_is_accepted(rs):
++    r = rs.post({"public_id": rs.pid, "s_b64": b64(CANARY + "\n")})
++    assert r.status_code == 202, r.text
++    assert (rs.tdir / rs.tickets()[0]).read_bytes() == CANARY.encode("ascii")
++
++
++def test_the_reservation_and_snapshot_rows_are_not_changed(rs):
++    before_res = dict(models.reservation_by_id(rs.db, rs.rid))
++    before_snap = dict(rs.db.execute("SELECT * FROM snapshots WHERE id=?", (rs.sid,)).fetchone())
++    assert rs.post().status_code == 202
++    assert dict(models.reservation_by_id(rs.db, rs.rid)) == before_res
++    assert dict(rs.db.execute("SELECT * FROM snapshots WHERE id=?", (rs.sid,)).fetchone()) \
++        == before_snap
++
++
++# ---- auth matrix ------------------------------------------------------------------------------
++
++def test_no_token_is_401(rs):
++    r = rs.c.post(f"/reservations/{rs.rid}/restore", json={"public_id": rs.pid, "s_b64": b64(CANARY)})
++    rs.refused(r, 401, "unauthorized")
++
++
++def test_another_user_is_refused(rs):
++    rs.refused(rs.post(token=rs.env.tokens["bob"]), 403, "forbidden")
++
++
++def test_an_admin_is_refused_on_another_users_reservation(rs):
++    rs.refused(rs.post(token=rs.env.admin_token), 403, "forbidden")
++
++
++def test_an_unknown_reservation_is_404(rs):
++    rs.refused(rs.post(rid=999999), 404, "not_found")
++
++
++def test_another_users_snapshot_is_not_found_on_your_own_reservation(rs):
++    bob = World(rs.db, rs.w.root, state="active", owner="bob")
++    rs.refused(rs.post(token=rs.env.tokens["bob"], rid=bob.rid), 404, "not_found")
++
++
++def test_an_unknown_snapshot_is_404(rs):
++    rs.refused(rs.post({"public_id": "f" * 32, "s_b64": b64(CANARY)}), 404, "not_found")
++
++
++# ---- state checks -----------------------------------------------------------------------------
++
++@pytest.mark.parametrize("state", ["queued", "provisioning", "ready", "cleaning", "released"])
++def test_the_reservation_must_be_active(rs, state):
++    rs.db.execute("UPDATE reservations SET state = ? WHERE id = ?", (state, rs.rid))
++    rs.refused(rs.post(), 409, "invalid_state")
++
++
++@pytest.mark.parametrize("state", ["capturing", "failed"])
++def test_the_snapshot_must_be_saved(rs, state):
++    rs.db.execute("UPDATE snapshots SET state = ? WHERE id = ?", (state, rs.sid))
++    rs.refused(rs.post(), 409, "snapshot_not_saved")
++
++
++def test_a_held_snapshot_is_refused(rs):
++    _sid, pid = rs.saved("2026-11-21T08:00:00Z", held=True)
++    rs.refused(rs.post({"public_id": pid, "s_b64": b64(CANARY)}), 409, "snapshot_held")
++
++
++def test_a_snapshot_of_another_setup_is_refused(rs):
++    other = mk_setup(rs.db, "tb-other", ["wire"], dpu_hw_class="c")
++    _sid, pid = rs.saved("2026-11-22T08:00:00Z", setup_id=other)
++    rs.refused(rs.post({"public_id": pid, "s_b64": b64(CANARY)}), 409, "snapshot_wrong_setup")
++
++
++def test_a_setup_with_snapshots_off_is_refused(rs):
++    rs.db.execute("UPDATE setups SET snapshot_enabled = 0 WHERE id = ?", (rs.w.sid,))
++    rs.refused(rs.post(), 409, "snapshots_disabled")
++    assert rs.recipient_calls == []
++
++
++def _job(rs, res_id, kind, state):
++    jid = models.create_job(rs.db, res_id, kind)
++    rs.db.execute("UPDATE jobs SET state = ? WHERE id = ?", (state, jid))
++    return jid
++
++
++@pytest.mark.parametrize("kind", ["deploy", "cleanup", "reconcile", "restore"])
++@pytest.mark.parametrize("state", ["running", "pending"])
++def test_a_mutating_job_on_the_setup_is_busy(rs, kind, state):
++    jid = _job(rs, rs.rid, kind, state)
++    r = rs.post()
++    assert r.status_code == 409 and r.json()["error"]["code"] == "busy", r.text
++    assert rs.tickets() == []
++    assert [j["id"] for j in rs.restore_jobs()] == ([jid] if kind == "restore" else [])
++
++
++def test_a_mutating_job_of_another_reservation_on_the_setup_is_busy(rs):
++    other = World(rs.db, rs.w.root, state="cleaning", owner="bob")
++    _job(rs, other.rid, "cleanup", "running")
++    rs.refused(rs.post(), 409, "busy")
++
++
++@pytest.mark.parametrize("state", ["running", "pending", "succeeded", "failed"])
++def test_a_health_probe_or_a_finished_job_is_not_busy(rs, state):
++    _job(rs, rs.rid, "health_probe", state)
++    _job(rs, rs.rid, "deploy", "succeeded")
++    _job(rs, rs.rid, "restore", "failed")
++    assert rs.post().status_code == 202
++
++
++def test_a_second_restore_while_the_first_is_pending_is_busy_and_writes_no_second_ticket(rs):
++    assert rs.post().status_code == 202
++    r = rs.post()
++    assert r.status_code == 409 and r.json()["error"]["code"] == "busy"
++    assert len(rs.tickets()) == 1 and len(rs.restore_jobs()) == 1
++
++
++def test_an_unsafe_swap_is_refused_before_s_is_looked_at(rs):
++    rs.swap_ok = False
++    rs.refused(rs.post(), 503, "swap_unsafe")
++    assert rs.recipient_calls == []
++
++
++# ---- S checks ---------------------------------------------------------------------------------
++
++def test_a_wrong_key_is_422_and_no_ticket_exists(rs):
++    rs.refused(rs.post({"public_id": rs.pid, "s_b64": b64(OTHER_S)}), 422, "snapshot_key_mismatch")
++    assert len(rs.recipient_calls) == 1
++
++
++def test_a_bad_hdr_json_is_refused_before_any_ticket(rs):
++    from service import snapshots
++    with open(snapshots.paths(rs.w.root, rs.w.uid, rs.pid)["hdr"], "w") as fh:
++        fh.write("not json")
++    rs.refused(rs.post(), 409, "snapshot_bad_header")
++
++
++def test_a_missing_hdr_json_is_refused_before_any_ticket(rs):
++    from service import snapshots
++    os.unlink(snapshots.paths(rs.w.root, rs.w.uid, rs.pid)["hdr"])
++    rs.refused(rs.post(), 404, "not_found")
++
++
++def test_an_age_failure_is_refused_with_its_fixed_code(rs, monkeypatch):
++    def broken(identity):
++        raise agecli.AgeError(agecli.RECIPIENT_FAILED, 1)
++    monkeypatch.setattr(agecli, "recipient_of", broken)
++    r = rs.post()
++    rs.refused(r, 503, "age_unavailable")
++    assert agecli.RECIPIENT_FAILED in r.json()["error"]["message"]
++
++
++def test_a_ticket_failure_leaves_no_job(rs):
++    os.chmod(rs.tdir, 0o755)                          # not 0700: tickets.write refuses
++    r = rs.post()
++    os.chmod(rs.tdir, 0o700)
++    rs.refused(r, 503, "ticket_unavailable")
++    assert "ticket:invalid" in r.json()["error"]["message"]
++
++
++@pytest.mark.parametrize("body", [
++    {},                                                        # aba.py's preflight
++    {"public_id": "f" * 32},
++    {"s_b64": "eA=="},
++    {"public_id": "f" * 32, "s_b64": "eA==", "save_snapshot": True},
++])
++def test_a_malformed_body_is_422(rs, body):
++    r = rs.post(body)
++    rs.refused(r, 422, "validation_error")
++
++
++def test_an_empty_body_on_an_unknown_reservation_is_422_for_aba(rs):
++    r = rs.c.post("/reservations/0/restore", headers=auth(rs.env.user_token), json={})
++    assert r.status_code == 422
++
++
++# ---- canary: S never leaves the request except into the ticket --------------------------------
++
++MALFORMED = [
++    lambda: CANARY,                                   # S itself, not base64 ("-" is not b64)
++    lambda: b64(CANARY) + "!!",                       # base64 with junk
++    lambda: b64(CANARY)[:-4],                         # cut short
++    lambda: b64(CANARY.lower()),                      # decodes, but not an identity
++    lambda: b64(CANARY + CANARY),                     # two of them
++    lambda: b64(CANARY + "\n\n"),                     # more than one newline
++    lambda: b64("x" + CANARY),
++    lambda: base64.b64encode(b"\xff" + CANARY.encode()).decode(),   # not ASCII
++    lambda: [CANARY],                                 # not a string
++    lambda: {"s": CANARY},
++    lambda: b64(CANARY) * 50,                         # long
++]
++
++
++@pytest.mark.parametrize("make", MALFORMED, ids=range(len(MALFORMED)))
++def test_a_malformed_s_b64_is_422_and_never_echoed_or_logged(rs, make, caplog):
++    caplog.set_level(logging.DEBUG)
++    r = rs.post({"public_id": rs.pid, "s_b64": make()})
++    rs.refused(r, 422, "validation_error")
++    assert not rs.leaks(r.text)
++    assert not rs.leaks(caplog.text)
++    assert not any(rs.leaks(repr(rec.args)) for rec in caplog.records)
++    assert rs.recipient_calls == []
++
++
++def _all_text(rs):
++    return "\n".join(rs.db.iterdump())             # the DB dump
++
++
++def _files_but_tickets(rs):
++    found = []
++    for dirpath, _dirs, names in os.walk(rs.tmp):
++        if os.path.abspath(dirpath) == os.path.abspath(rs.tdir):
++            continue
++        for n in names:
++            p = os.path.join(dirpath, n)
++            try:
++                with open(p, "rb") as fh:
++                    data = fh.read()
++            except OSError:
++                continue
++            if CANARY.encode() in data or FRAGMENT.encode() in data \
++                    or b64(CANARY).encode() in data:
++                found.append(os.path.relpath(p, rs.tmp))
++    return found
++
++
++@pytest.mark.parametrize("case", ["ok", "mismatch", "busy", "swap", "not_active"])
++def test_canary_s_is_never_in_the_db_logs_responses_or_other_files(rs, case, caplog):
++    caplog.set_level(logging.DEBUG)
++    s = OTHER_S if case == "mismatch" else CANARY
++    if case == "busy":
++        _job(rs, rs.rid, "deploy", "running")
++    if case == "swap":
++        rs.swap_ok = False
++    if case == "not_active":
++        rs.db.execute("UPDATE reservations SET state = 'ready' WHERE id = ?", (rs.rid,))
++    r = rs.post({"public_id": rs.pid, "s_b64": b64(s)})
++    for text in (r.text, _all_text(rs), caplog.text,
++                 "\n".join(repr(rec.args) for rec in caplog.records)):
++        assert not rs.leaks(text)
++        assert OTHER_S not in text and OTHER_S[16:30] not in text
++    assert _files_but_tickets(rs) == []
++    if case == "ok":
++        assert r.status_code == 202
++        job = rs.c.get(f"/jobs/{r.json()['job_id']}", headers=auth(rs.env.user_token))
++        assert job.status_code == 200 and not rs.leaks(job.text)
++        assert not rs.leaks(rs.c.get(f"/reservations/{rs.rid}/jobs",
++                                     headers=auth(rs.env.user_token)).text)
++    else:
++        assert rs.tickets() == []
+diff --git a/tests/test_cli_restore.py b/tests/test_cli_restore.py
+new file mode 100644
+index 0000000..ce944fc
+--- /dev/null
++++ b/tests/test_cli_restore.py
+@@ -0,0 +1,217 @@
++"""B-108b: `daolab restore <reservation_id> <public_id>` on the user's machine.
++
++GET key.age (B-108a) -> decrypt it with the local identity through agecli.decrypt_file (the
++identity on age's stdin, key.age in a 0600 file in a 0700 temp dir, both removed after) -> S ->
++POST /reservations/{id}/restore {public_id, s_b64} -> poll GET /jobs/{id} until it is done ->
++print the status. S is never printed, logged, put in argv/env, or left in a file.
++
++age is faked at subprocess.run (argv and env recorded, never stdin); the API at cli._api.
++"""
++import base64
++import dataclasses
++import logging
++import os
++import stat
++import subprocess
++import sys
++
++import pytest
++
++from service import agecli, cli, config
++
++PID = "ab" * 16
++SEALED = b"age-encryption.org/v1 sealed key.age"
++
++
++def fake_identity(tag: str) -> str:
++    return "AGE-SECRET-KEY-1" + (tag + "7" * 58)[:58]
++
++
++CANARY = fake_identity("CANARYCLI108B")       # S, what key.age decrypts to
++IDENTITY = fake_identity("USERIDENTITY")      # the user's local identity (not S)
++
++
++def done(out=b"", rc=0):
++    return subprocess.CompletedProcess([], rc, out, b"")
++
++
++class Cli:
++    def __init__(self, tmp_path, monkeypatch):
++        self.tmp = tmp_path
++        ident = tmp_path / "keys" / "identity.txt"
++        ident.parent.mkdir(mode=0o700)
++        ident.write_text(IDENTITY + "\n")
++        os.chmod(ident, 0o600)
++        self.settings = dataclasses.replace(config.settings, identity_file=str(ident),
++                                            api_url="http://api.invalid", token="tok-alice")
++        monkeypatch.setattr(config, "settings", self.settings)
++        self.tempdir = tmp_path / "tmp"
++        self.tempdir.mkdir()
++        monkeypatch.setattr("tempfile.tempdir", str(self.tempdir))
++        self.calls, self.api_calls, self.sleeps, self.seen = [], [], [], []
++        self.decrypt_rc = 0
++        self.job_states = ["pending", "running", "succeeded"]
++        self.job_error = None
++        self.api_fail = None
++
++        def run(argv, **kw):
++            args = list(argv)
++            self.calls.append({"argv": args, "env": kw.get("env")})
++            if "--version" in args:
++                return done(b"v1.1.1\n")
++            if args[:4] == [self.settings.age_bin, "-d", "-i", "-"]:
++                path = args[4]
++                st, dst = os.lstat(path), os.lstat(os.path.dirname(path))
++                with open(path, "rb") as fh:
++                    content = fh.read()
++                self.seen.append({"path": path, "mode": stat.S_IMODE(st.st_mode),
++                                  "dir_mode": stat.S_IMODE(dst.st_mode), "content": content,
++                                  "identity_on_stdin": kw.get("input", b"").strip()
++                                  == IDENTITY.encode()})
++                if self.decrypt_rc:
++                    return done(b"", self.decrypt_rc)
++                return done((CANARY + "\n").encode())
++            raise AssertionError(f"unexpected age call: {args[:1]}")
++
++        def api(method, path, body=None, raw=False):
++            self.api_calls.append((method, path, body))
++            if self.api_fail == (method, path.split("/")[-1]):
++                cli._die("forbidden: not your reservation")
++            if method == "GET" and path == f"/snapshots/{PID}/key.age":
++                assert raw is True
++                return SEALED
++            if method == "POST" and path == "/reservations/7/restore":
++                return {"job_id": 42}
++            if method == "GET" and path == "/jobs/42":
++                state = self.job_states.pop(0) if len(self.job_states) > 1 else self.job_states[0]
++                return {"id": 42, "kind": "restore", "state": state,
++                        "error": self.job_error if state == "failed" else None}
++            raise AssertionError(f"unexpected api call: {method} {path}")
++
++        monkeypatch.setattr(agecli.subprocess, "run", run)
++        monkeypatch.setattr(cli, "_api", api)
++        monkeypatch.setattr("time.sleep", lambda sec: self.sleeps.append(sec))
++
++    def main(self, monkeypatch, *argv):
++        monkeypatch.setattr(sys, "argv", ["daolab", "restore", *argv])
++        with pytest.raises(SystemExit) as exc:
++            cli.main()
++        return exc.value.code
++
++    def posted(self):
++        return [c for c in self.api_calls if c[0] == "POST"]
++
++    def leaks(self, text: str) -> bool:
++        b = base64.b64encode(CANARY.encode()).decode()
++        return any(x in text for x in (CANARY, CANARY[16:30], b, b[8:28]))
++
++
++@pytest.fixture
++def rc(tmp_path, monkeypatch):
++    return Cli(tmp_path, monkeypatch)
++
++
++def files_with_canary(top):
++    found = []
++    for dirpath, _dirs, names in os.walk(top):
++        for n in names:
++            p = os.path.join(dirpath, n)
++            with open(p, "rb") as fh:
++                data = fh.read()
++            if CANARY.encode() in data or CANARY[16:30].encode() in data:
++                found.append(p)
++    return found
++
++
++def test_restore_decrypts_key_age_posts_s_and_waits_for_the_job(rc, monkeypatch, capsys):
++    assert rc.main(monkeypatch, "7", PID) == 0
++    out = capsys.readouterr()
++    assert "restore job 42: succeeded" in out.out
++    posts = rc.posted()
++    assert len(posts) == 1
++    _m, path, body = posts[0]
++    assert path == "/reservations/7/restore" and list(body) == ["public_id", "s_b64"]
++    assert body["public_id"] == PID
++    assert base64.b64decode(body["s_b64"]) == CANARY.encode()     # S, without its newline
++    assert [c[1] for c in rc.api_calls].count("/jobs/42") == 3     # polled until done
++    assert rc.sleeps and all(s > 0 for s in rc.sleeps)
++
++
++def test_key_age_goes_to_age_as_a_0600_file_in_a_0700_dir_and_is_removed(rc, monkeypatch):
++    assert rc.main(monkeypatch, "7", PID) == 0
++    [seen] = rc.seen
++    assert seen["content"] == SEALED
++    assert seen["mode"] == 0o600 and seen["dir_mode"] == 0o700
++    assert seen["identity_on_stdin"] is True
++    assert seen["path"].startswith(str(rc.tempdir))
++    assert not os.path.exists(seen["path"])
++    assert os.listdir(rc.tempdir) == []                             # nothing left behind
++
++
++def test_a_failed_job_exits_1_and_prints_its_error(rc, monkeypatch, capsys):
++    rc.job_states, rc.job_error = ["running", "failed"], "snapshot_key_mismatch"
++    assert rc.main(monkeypatch, "7", PID) == 1
++    out = capsys.readouterr().out
++    assert "restore job 42: failed" in out and "snapshot_key_mismatch" in out
++
++
++def test_a_decrypt_failure_posts_nothing_and_removes_the_temp_file(rc, monkeypatch, capsys):
++    rc.decrypt_rc = 1
++    assert rc.main(monkeypatch, "7", PID) == 1
++    assert agecli.DECRYPT_FAILED in capsys.readouterr().err
++    assert rc.posted() == []
++    assert os.listdir(rc.tempdir) == []
++
++
++def test_a_missing_identity_file_posts_nothing(rc, monkeypatch, capsys):
++    os.unlink(rc.settings.identity_file)
++    assert rc.main(monkeypatch, "7", PID) == 1
++    assert "identity" in capsys.readouterr().err
++    assert rc.posted() == [] and rc.seen == []
++
++
++def test_a_refused_key_age_download_posts_nothing(rc, monkeypatch):
++    rc.api_fail = ("GET", "key.age")
++    assert rc.main(monkeypatch, "7", PID) == 1
++    assert rc.posted() == [] and rc.seen == []
++
++
++def test_a_refused_restore_post_does_not_poll(rc, monkeypatch, capsys):
++    rc.api_fail = ("POST", "restore")
++    assert rc.main(monkeypatch, "7", PID) == 1
++    assert not any(c[1].startswith("/jobs/") for c in rc.api_calls)
++    assert os.listdir(rc.tempdir) == []
++
++
++def test_a_job_that_never_finishes_gives_up(rc, monkeypatch, capsys):
++    rc.job_states = ["running"]
++    monkeypatch.setattr(cli, "RESTORE_WAIT_SEC", 10, raising=False)
++    monkeypatch.setattr(cli, "RESTORE_POLL_SEC", 2, raising=False)
++    assert rc.main(monkeypatch, "7", PID) == 1
++    assert "still running" in capsys.readouterr().err
++
++
++@pytest.mark.parametrize("bad", [["x", PID], ["7"], ["7", PID, "extra"]])
++def test_bad_arguments_are_refused_by_argparse(rc, monkeypatch, bad):
++    assert rc.main(monkeypatch, *bad) == 2
++    assert rc.api_calls == [] and rc.calls == []
++
++
++@pytest.mark.parametrize("case", ["ok", "failed_job", "decrypt_fail", "post_refused"])
++def test_canary_s_is_never_printed_logged_in_argv_env_or_left_in_a_file(rc, monkeypatch, capsys,
++                                                                        caplog, case):
++    caplog.set_level(logging.DEBUG)
++    if case == "failed_job":
++        rc.job_states, rc.job_error = ["failed"], "restore:age_error"
++    if case == "decrypt_fail":
++        rc.decrypt_rc = 1
++    if case == "post_refused":
++        rc.api_fail = ("POST", "restore")
++    rc.main(monkeypatch, "7", PID)
++    out = capsys.readouterr()
++    assert not rc.leaks(out.out) and not rc.leaks(out.err)
++    assert not rc.leaks(caplog.text)
++    assert not rc.leaks(repr([(c["argv"], c["env"]) for c in rc.calls]))
++    assert not rc.leaks(repr([c for c in rc.api_calls if c[0] != "POST"]))
++    assert files_with_canary(rc.tmp) == []
++    assert os.listdir(rc.tempdir) == []

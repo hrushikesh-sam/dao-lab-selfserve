@@ -1,0 +1,15 @@
+date: 2026-12-06T07:37:36Z
+BASE: 9007aa9e552bf22823ed4d7696c496bce8026649
+staged (git add, explicit names): service/api.py service/cli.py scripts/acceptance/mock_suite.sh tests/test_api_restore.py tests/test_cli_restore.py
+git diff --cached --check: clean
+git write-tree (worktree b108b): c0d705a638053125147f94ad1555cea09d452d09
+patch: git diff --cached --binary BASE --output=B108b-restore.patch
+sha256: 347354121af793701524086a02876264bc3139ab8a84c9242a2d8170750bb264
+stat: 5 files changed, 819 insertions(+), 3 deletions(-)
+fresh worktree at BASE (/tmp, detached):
+  git apply --check --index: ok
+  git apply --index: ok
+  git write-tree: c0d705a638053125147f94ad1555cea09d452d09
+  result: TREE MATCH
+  git diff --cached --check: clean
+  worktree removed (git worktree remove --force)

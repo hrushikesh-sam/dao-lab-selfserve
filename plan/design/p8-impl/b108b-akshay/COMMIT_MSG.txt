@@ -1,0 +1,83 @@
+Add the restore endpoint and daolab restore (B-108b)
+
+What
+- POST /reservations/{id}/restore {public_id, s_b64} (extra="forbid"), 202 {job_id}.
+  Owner only (an admin gets 403 on another user's reservation); the reservation is active;
+  the snapshot is the owner's, saved, unheld and of the same setup; the setup has
+  snapshot_enabled = 1; no pending or running deploy/cleanup/reconcile/restore job on the
+  setup (409 busy, the user retries); hostcheck.require_safe_swap(); s_b64 decoded and checked
+  against IDENTITY_RE; agecli.recipient_of(S) must equal hdr.json's s_recipient, else
+  422 snapshot_key_mismatch before any ticket exists. Then, in one BEGIN IMMEDIATE that
+  re-checks state and busy: tickets.write(owner, public_id, S) and
+  models.create_job(..., "restore", snapshot_id=...). S is dropped (del) on every path.
+- daolab restore <reservation_id> <public_id>: GET key.age (B-108a), decrypt it with the local
+  identity via agecli.decrypt_file (identity on age's stdin, key.age as a 0600 file in a new
+  0700 temp dir, both removed in finally), POST S, poll GET /jobs/{id} every 2 s (max 30 min),
+  print "restore job <id>: succeeded" (exit 0) or "failed (<error>)" (exit 1).
+
+Why
+- The user's half of restore (design v1.1 §6, Q-RESTORE; DDL v4.1 §4.1-§4.3): the engine
+  restore job (B-110) and the tickets (B-107) were merged; nothing created a restore job yet.
+  scripts/acceptance/aba.py (B-114-tools) calls this endpoint by the §8 contract; kept as is.
+
+Files
+- service/api.py: RestoreRequest, TICKET_MOUNTINFO, _restore_busy, _restore_refusal,
+  _hdr_recipient, _decode_s, restore_reservation.
+- service/cli.py: _unwrap_key, cmd_restore, the restore subcommand.
+- tests/test_api_restore.py (new), tests/test_cli_restore.py (new).
+- scripts/acceptance/mock_suite.sh: both new files in the restore group.
+
+Verified (ansible pinned per run: <venv>/bin first on PATH, DAOLAB_TEST_ANSIBLE_PLAYBOOK)
+- Baseline at BASE, .venv (ansible-core 2.21.6): 3054 passed, 5 skipped.
+- Red: 64 failed for the right reason (API: no route, FastAPI 404; CLI: no restore command,
+  argparse exit 2); 11 absence checks passed already.
+- Green: new files + test_acceptance_tools.py (+ test_cli_keys.py): 219 passed.
+- Final A, .venv full suite: 3129 passed, 5 skipped (= baseline + the 75 new tests; same skips).
+- Final B, .venv-220 (ansible-core 2.20.11), the 36 test files that mention ansible + the 2
+  new files: 1937 passed, 1 skipped (sshd not installed).
+- C not needed: no change to tests/dpu or any DPU script.
+- The first final A/B runs were cut off by a power loss; their logs are kept and marked;
+  A and B were re-run in full.
+- Patch applied to a fresh worktree at BASE with git apply --index: tree matches.
+- Canary: a fake S built at run time is absent from the DB dump, caplog (records and args),
+  every HTTP response (422 validation errors for 11 malformed s_b64 shapes included, and
+  GET /jobs), every file but the one ticket, the CLI's stdout/stderr, recorded age argv/env,
+  and the CLI's temp dir afterwards.
+- Parity: setups with snapshot_enabled = 0 are refused (409 snapshots_disabled) before S is
+  looked at; no other route or behaviour changed (full suite).
+
+Interface
+- POST /reservations/{id}/restore {public_id: 32 hex, s_b64: base64 of S, at most one
+  trailing newline} -> 202 {"job_id": int}.
+- Errors (fixed texts, never S): 401 unauthorized; 403 forbidden (not the owner, admin
+  included); 404 not_found (reservation; snapshot unknown or not yours; hdr.json missing);
+  409 invalid_state | snapshot_not_saved | snapshot_held | snapshot_wrong_setup |
+  snapshots_disabled | busy | snapshot_bad_header; 422 validation_error ("s_b64: invalid",
+  "public_id: invalid", pydantic loc+msg) | snapshot_key_mismatch; 503 swap_unsafe |
+  age_unavailable (fixed agecli code) | ticket_unavailable (fixed ticket:* code).
+- The ticket is written under the reservation owner's user id, which is what the engine's
+  tickets.take(res["user_id"], ...) reads.
+
+For Rama
+- busy counts PENDING mutating jobs too, not only running ones: a second request while the
+  first restore job waits would write a second ticket for the same snapshot, and the engine's
+  take would refuse both (ticket:ambiguous). A one-line change if you want "running only".
+  models.running_mutating_job is unchanged (models.py was not in this task's files).
+- No API audit row: AUDIT_ACTIONS is closed and models.py was not in the files; the engine
+  audits snapshot_restore with the result, and the job row records the request.
+- service/cli.py at BASE mixes CRLF and LF lines (B-108a's block is CRLF). Unchanged lines
+  keep their bytes; the new lines and the one changed handler-dict line are LF, so
+  git diff --check stays clean.
+
+Follow-ups
+- B-108a: GET /snapshots/{id}/key.age serves held rows (DDL v4.1 §4.3 says download sees only
+  unheld saved rows). Restore itself refuses held rows.
+- Validation handler (kept, as the task says): an extra key NAME is echoed as the loc. A
+  client that put S as a key name would see it; the CLI and aba.py never do.
+- If the job insert fails after tickets.write, the ticket stays until the sweeper (<= 5 min);
+  a retry in that window fails once with ticket:ambiguous. tickets.py has no remove-one call.
+
+Patch
+- Evidence: branch akshay-p8-gate, plan/design/p8-impl/b108b-akshay/
+- B108b-restore.patch sha256 347354121af793701524086a02876264bc3139ab8a84c9242a2d8170750bb264
+- Tree c0d705a638053125147f94ad1555cea09d452d09 on base 9007aa9e552bf22823ed4d7696c496bce8026649
