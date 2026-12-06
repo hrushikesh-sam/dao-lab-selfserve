@@ -180,11 +180,19 @@ elsewhere that the engine can write.
 
 - **Synthetic** baselines (`deploy/tripwire/synthetic-<hw_class>.json`) are built from the tests' fake
   board and exist for tests only. They contain no real board's contents.
-- **Production** baselines (`/etc/daolab/tripwire/` on the controller, Q-BASELINE) are **OPEN: Rama
-  provides them.** B-112a does not invent their contents (Rama, 23 Nov). Taking one needs a decision on
-  when (after the first booking, so `lab`, its sudoers drop-in and the installed tools exist), on which
-  noise rules apply, and on the transport. Collect and check must run the same way, because the
-  transport's own processes and sessions appear in `proc` and `mount`.
+- **Production** baselines are `<hw_class>.json` in a directory **outside the repository**:
+  `/etc/daolab/tripwire/` on the controller, set with `DAOLAB_TRIPWIRE_DIR=/etc/daolab/tripwire`,
+  owned by the engine's user (directory 0700, files 0600; a re-baseline writes there). They are
+  never committed: they hold the board's fingerprints, and the repository is public
+  (`tests/test_engine_tripwire.py` fails if any non-synthetic baseline appears in `deploy/tripwire/`).
+  `sdp-pf1-vf8.json` version 1 was taken on xeon3-oct-112 at `rama` 361178f: after one booking and
+  cleanup of each use case (`tls-proxy-nginx` last, so `lab`, its sudoers drop-in and the installed
+  tools exist), with snapshots off and **no ignore globs** (the B-112b-1 cleanups remove the noise
+  sources above). It was collected with the engine's own staging play (`tripwire_stage.yml`) and ssh
+  transport, because collect and check must run the same way: the transport's own processes and
+  sessions appear in `proc` and `mount`. Two later check runs (about 45 hours apart) and a full
+  booking + cleanup all gave `tripwire:ok`. Retake it as version 2 if dao-test's `authorized_keys`
+  or the board's host keys change (the `ssh` class covers both).
 
 ### How a synthetic baseline is built
 
