@@ -73,7 +73,8 @@ files_of() {
       tests/test_acceptance_capacity.py" ;;
     dashboard) echo "
       tests/test_dashboard_lint.py
-      tests/test_dashboard_xss.py" ;;
+      tests/test_dashboard_xss.py
+      tests/test_dashboard_views.py" ;;
     # floors and pins, P-0, row 25 (P-0c/P-0d), C-1, ml-tvm, the docs and these tools
     platform) echo "
       tests/test_platform_floor.py
