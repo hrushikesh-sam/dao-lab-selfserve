@@ -535,6 +535,7 @@ AUDIT_ACTIONS = (
     "snapshot_hold", "snapshot_hold_cancel", "setup_snapshots",  # B-108a
     "snapshot_restore",                                # B-110
     "tripwire_accept", "tripwire_rebaseline",          # B-112b-2 (class, count, version only)
+    "home_discard_execute",                            # X-WIRE-2 (approval, setup id, status)
 )
 
 

@@ -148,6 +148,18 @@ that moment, like the ticket take: by then the tick's `now` may be many minutes 
 written during the jobs would look like one from the future and be removed. Each step logs its
 own failure (a fixed message and the error class) and never stops the tick. At start, unsafe swap
 is refused, but only when a setup has snapshot_enabled = 1 (Q-SWAP).
+
+X-WIRE-2 adds two steps after the resets (which now delete through B-108a's
+snapshot_holds.delete_snapshot). The due snapshots (snapshot_holds.due_deletions) are deleted in
+one transaction, each row in its own savepoint, so a row that fails is logged and rolled back and
+the others go on. Failed rows are skipped: B-109c reuses them on a retry (D-7-4). Then the due home_discard approvals
+(two admins, 24 h hold, DDL §3.6): while the setup is busy (a reservation queued to cleaning or
+quarantined, a pending or running job, or the setup not `available`) the approval waits.
+Otherwise home_wipe.yml (daolab_wipe_allowed true) and verify_clean with the home check run for
+that setup only, with a setup context (reservation_id 0, no VMs, leases or access password).
+Only when both succeed is the approval marked executed (the execution CAS) and audited; a
+failure is logged and the next tick tries again. An approval cancelled while its wipe ran is
+not executed, and the audit says so.
 """
 import argparse
 import json
@@ -165,7 +177,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 from . import agecli, config, health, hostcheck, ipam, keys, migrations, models, otel
-from . import runner as runner_mod, scheduler, snapshots, tickets, tripwire
+from . import runner as runner_mod, scheduler, snapshot_holds, snapshots, tickets, tripwire
 from .runner import RunResult
 
 log = logging.getLogger("daolab.engine")
@@ -1187,16 +1199,165 @@ def _sweep_tickets() -> None:
 
 def _execute_due_resets(db, now: datetime) -> None:
     """Every tick: approved lost-key resets whose hold is over. keys.execute_due_resets opens its
-    own transaction and rolls it back on a failure, so the next tick tries again. B-108a's
-    snapshot_holds.delete_snapshot will replace the callback (same two arguments)."""
+    own transaction and rolls it back on a failure, so the next tick tries again. Each snapshot
+    goes through B-108a's snapshot_holds.delete_snapshot (X-WIRE-2: it reads snapshot_root itself
+    and otherwise does exactly what snapshots.delete_snapshot did)."""
     try:
-        root = _snapshot_root()
-        n = keys.execute_due_resets(
-            db, _ts(now), lambda conn, row: snapshots.delete_snapshot(conn, row, root))
+        n = keys.execute_due_resets(db, _ts(now), snapshot_holds.delete_snapshot)
         if n:
             log.info("event=key_resets executed=%d", n)
     except Exception as e:                           # noqa: BLE001 — never stop the tick
         log.error("key reset step failed: %s", type(e).__name__)
+
+
+# ---- controller steps: due snapshot deletions and home discards (X-WIRE-2) ----------------
+
+def _delete_due_snapshots(db, now: datetime) -> None:
+    """Every tick: the snapshots snapshot_holds.due_deletions returns go: files, then the row,
+    then the audit (snapshot_holds.delete_snapshot). Except a `failed` row: due_deletions returns
+    those at once, but B-109c keeps one so the reservation's retry reuses it (D-7-4); when failed
+    rows go is Rama's call (X-WIRE-2 Q7, option C). The rows are read under the write lock, so an
+    owner's cancel can't slip in between; each row has its own savepoint, so one that fails is
+    rolled back and logged and the others go on."""
+    deleted = failed = 0
+    try:
+        with _txn(db):
+            for row in snapshot_holds.due_deletions(db, _ts(now)):
+                if row["state"] == "failed":          # D-7-4: kept for the retry (option C)
+                    continue
+                db.execute("SAVEPOINT xwire2_delete")
+                try:
+                    snapshot_holds.delete_snapshot(db, row)
+                except Exception as e:               # noqa: BLE001 — one row never stops the rest
+                    db.execute("ROLLBACK TO xwire2_delete")
+                    db.execute("RELEASE xwire2_delete")
+                    failed += 1
+                    log.error("snapshot delete failed: %s", type(e).__name__)
+                    continue
+                db.execute("RELEASE xwire2_delete")
+                deleted += 1
+    except Exception as e:                           # noqa: BLE001 — never stop the tick
+        log.error("snapshot deletion step failed: %s", type(e).__name__)
+        return
+    if deleted or failed:
+        log.info("event=snapshot_deletions deleted=%d failed=%d", deleted, failed)
+
+
+_DISCARD_DUE = """SELECT * FROM admin_approvals
+    WHERE action = 'home_discard' AND state = 'approved' AND executed_at IS NULL
+      AND execute_after IS NOT NULL AND execute_after <= ?"""
+# the reservation states that keep a home discard waiting: live, or residue an admin must see
+_DISCARD_WAIT_STATES = ("queued", "provisioning", "ready", "active", "cleaning", "quarantined")
+
+
+class _DiscardFailed(Exception):
+    """A home discard that can't go ahead this tick; `code` is a fixed word, safe to log."""
+
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+
+
+def _due_home_discards(db, now_s: str) -> list:
+    return db.execute(_DISCARD_DUE + " ORDER BY id", (now_s,)).fetchall()
+
+
+def _still_due(db, approval_id: int, now_s: str) -> bool:
+    return db.execute(_DISCARD_DUE + " AND id = ?", (now_s, approval_id)).fetchone() is not None
+
+
+def _discard_setup(db, target_ref: str):
+    prefix = "setup:"
+    return models.setup_by_name(db, target_ref[len(prefix):]) if target_ref.startswith(prefix) \
+        else None
+
+
+def _setup_busy(db, setup) -> bool:
+    """Wait while anything else may use or inspect the setup: not `available` (quarantined or
+    maintenance), a reservation queued to cleaning or quarantined, or any pending or running job
+    on one of its reservations (e.g. the reconcile of a failed one)."""
+    if setup["availability"] != "available":
+        return True
+    marks = ", ".join("?" for _ in _DISCARD_WAIT_STATES)
+    return db.execute(
+        f"""SELECT 1 FROM reservations r WHERE r.setup_id = ? AND (r.state IN ({marks})
+                OR EXISTS (SELECT 1 FROM jobs j WHERE j.reservation_id = r.id
+                           AND j.state IN ('pending', 'running')))
+            LIMIT 1""", (setup["id"], *_DISCARD_WAIT_STATES)).fetchone() is not None
+
+
+def _setup_context(db, setup) -> dict:
+    """What the runner gets for a home discard: the setup alone. reservation_id 0 is the form
+    tasks/resolve.yml documents for a run that belongs to no reservation; no VMs, leases or
+    access password. `snapshot_enabled` makes verify_clean run its home check."""
+    return {"id": 0, "reservation_id": 0, "setup": setup["name"], "usecase": None, "user": None,
+            "diy": False, "templates": {}, "roles": {}, "verify": {}, "vms": [], "leases": [],
+            "members": [{"name": m["name"], "kind": m["kind"], "host": m["host"]}
+                        for m in models.setup_members(db, setup["id"])],
+            "snapshot_enabled": True}
+
+
+def _discard_sink(name: str, state: str = "ok", detail: str | None = None) -> None:
+    log.info("event=home_discard step=%s state=%s", name, state)      # never the detail text
+
+
+def _discard_home(db, rn, approval, now: datetime) -> None:
+    """One due home_discard: wait, or wipe + verify + execute. Raises _DiscardFailed."""
+    aid, now_s = approval["id"], _ts(now)
+    setup = _discard_setup(db, approval["target_ref"])
+    if setup is None:
+        raise _DiscardFailed("unknown_setup")
+    if _setup_busy(db, setup):
+        log.debug("event=home_discard approval=%d status=waiting", aid)
+        return
+    ctx = _setup_context(db, setup)
+    if not any(m["kind"] == "dpu" for m in ctx["members"]):
+        raise _DiscardFailed("no_dpu")               # the playbooks would do nothing and "pass"
+    if not _still_due(db, aid, now_s):               # a slow discard before it: read it again
+        return
+    try:
+        wiped = rn.wipe(ctx, _discard_sink, allowed=True)
+    except Exception as e:                           # noqa: BLE001 — the class only, no text
+        raise _DiscardFailed(type(e).__name__) from None
+    if not wiped.ok:
+        raise _DiscardFailed("wipe_failed")
+    try:
+        verified = rn.verify_clean(ctx, _discard_sink)
+    except Exception as e:                           # noqa: BLE001
+        raise _DiscardFailed(type(e).__name__) from None
+    if not verified.ok:
+        raise _DiscardFailed("not_clean")
+    with _txn(db):
+        cas = db.execute(
+            """UPDATE admin_approvals SET executed_at = ?, updated_at = ?
+               WHERE id = ? AND action = 'home_discard' AND state = 'approved'
+                 AND executed_at IS NULL AND execute_after IS NOT NULL AND execute_after <= ?""",
+            (now_s, now_s, aid, now_s))
+        status = "executed" if cas.rowcount == 1 else "approval_changed"
+        models.audit(db, "engine", "home_discard_execute", "approval", aid,
+                     {"approval_id": aid, "setup_id": setup["id"], "status": status})
+    if status == "executed":
+        log.info("event=home_discard approval=%d status=executed", aid)
+    else:
+        log.warning("home discard: approval=%d changed while the home was wiped", aid)
+
+
+def _discard_homes(db, rn, now: datetime) -> None:
+    """Every tick: the due home_discard approvals, one by one; one that fails is logged with a
+    fixed code, stays unexecuted (the next tick tries again) and never stops the others."""
+    try:
+        due = _due_home_discards(db, _ts(now))
+    except Exception as e:                           # noqa: BLE001 — never stop the tick
+        log.error("home discard step failed: %s", type(e).__name__)
+        return
+    for approval in due:
+        try:
+            _discard_home(db, rn, approval, now)
+        except _DiscardFailed as e:
+            log.error("home discard failed: approval=%d code=%s", approval["id"], e.code)
+        except Exception as e:                       # noqa: BLE001
+            log.error("home discard failed: approval=%d code=%s", approval["id"],
+                      type(e).__name__)
 
 
 # ---- the tick + entry point ----------------------------------------------------------
@@ -1219,6 +1380,8 @@ def tick(db: sqlite3.Connection, now: datetime, rn=None,
     _run_pending(db, rn, out)
     _sweep_tickets()                                 # X-WIRE-1: these two after the jobs
     _execute_due_resets(db, now)
+    _delete_due_snapshots(db, now)                   # X-WIRE-2: then these two
+    _discard_homes(db, rn, now)
     _sweep_orphans(db, rn, out)
     query = health_query if health_query is not None else _health_query()
     if query is not None:
