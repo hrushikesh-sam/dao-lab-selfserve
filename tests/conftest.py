@@ -94,6 +94,19 @@ def pytest_runtest_call(item):
         pytest.fail(f"{AGE_MISSING}, and DAOLAB_REQUIRE_AGE=1", pytrace=False)
 
 
+@pytest.fixture(autouse=True)
+def _ticket_dir_under_tmp_path(tmp_path, monkeypatch):
+    """X-WIRE-2: every test's ticket dir is under its own tmp_path (not created), so no tick, sweep
+    or engine subprocess can touch the real /run/daolab/tickets. A test that sets its own
+    ticket_dir (dataclasses.replace) still wins; the env var covers Settings.from_env() and the
+    engine and API subprocesses the e2e tests start."""
+    import dataclasses
+    from service import config
+    path = str(tmp_path / "tickets-unused")
+    monkeypatch.setenv("DAOLAB_TICKET_DIR", path)
+    monkeypatch.setattr(config, "settings", dataclasses.replace(config.settings, ticket_dir=path))
+
+
 @pytest.fixture
 def db():
     conn = sqlite3.connect(":memory:", isolation_level=None)
