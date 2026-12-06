@@ -1,0 +1,11 @@
+date: 2026-12-06T07:35:28Z
+workdir: /tmp/xwire2-apply (fresh detached worktree at BASE)
+HEAD: 9007aa9e552bf22823ed4d7696c496bce8026649
+patch sha256: 2a56ccc08e99110c64d6a910331642a438057f353cc21050a92339e7ed0cdaac
+command: git apply --check --index; git apply --index; git write-tree; git diff --cached --check
+apply --check: ok
+apply --index: ok
+tree: 2fdcc5d961ec0a616d84114db043a6ea0cbd9a97
+expected: 2fdcc5d961ec0a616d84114db043a6ea0cbd9a97
+TREE MATCH
+diff --cached --check: clean

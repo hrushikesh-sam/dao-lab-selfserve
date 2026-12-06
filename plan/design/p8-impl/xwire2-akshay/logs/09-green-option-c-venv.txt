@@ -1,0 +1,38 @@
+date: 2026-12-06T07:03:16Z
+workdir: /home/akshay/xwire2 (task worktree; Option C, after the engine change)
+HEAD: 9007aa9e552bf22823ed4d7696c496bce8026649
+venv: /home/akshay/xwire2/.venv
+python: Python 3.12.13
+ansible-core: ansible-playbook [core 2.21.6]
+command: python -m pytest tests/test_engine_wiring2.py tests/test_engine_wiring.py tests/test_engine_snapshot.py tests/test_acceptance_tools.py -q -p no:cacheprovider -rf
+----
+.F...................................................................... [ 33%]
+........................................................................ [ 66%]
+........................................................................ [100%]
+=================================== FAILURES ===================================
+___________________ test_a_failed_row_is_kept_for_its_retry ____________________
+
+db = <sqlite3.Connection object at 0x71c238ddbb50>
+settings = Settings(db_path='/tmp/pytest-of-akshay/pytest-1/test_a_failed_row_is_kept_for_0/e.db', api_host='0.0.0.0', api_port=8...shot_quota_per_user=3, ssh_known_hosts='~/.ssh/known_hosts', restore_timeout_sec=900, tripwire_dir='./deploy/tripwire')
+
+    def test_a_failed_row_is_kept_for_its_retry(db, settings):
+        """Option C (Q7): due_deletions returns failed rows at once (B-108a), but B-109c reuses a
+        failed row when the reservation's save is retried (D-7-4), so the engine leaves it."""
+        s = Snaps(db, settings)
+        for later in (0, 1, 48):
+            tick(db, now=NOW + timedelta(hours=later))
+>       assert s.failed[0] in snap_ids(db)
+E       assert 2 in []
+E        +  where [] = snap_ids(<sqlite3.Connection object at 0x71c238ddbb50>)
+
+tests/test_engine_wiring2.py:145: AssertionError
+=============================== warnings summary ===============================
+tests/test_acceptance_tools.py::test_both_kinds_of_404_from_the_real_app
+  /home/akshay/xwire2/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_engine_wiring2.py::test_a_failed_row_is_kept_for_its_retry
+1 failed, 215 passed, 1 warning in 24.12s
+exit: 1

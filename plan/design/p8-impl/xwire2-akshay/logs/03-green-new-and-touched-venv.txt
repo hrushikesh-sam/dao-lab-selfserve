@@ -1,0 +1,81 @@
+date: 2026-12-06T06:10:10Z
+workdir: /home/akshay/xwire2 (task worktree; new + touched test files)
+HEAD: 9007aa9e552bf22823ed4d7696c496bce8026649
+venv: /home/akshay/xwire2/.venv
+python: Python 3.12.13
+ansible-core: /home/akshay/xwire2/.venv/lib/python3.12/site-packages/ansible/_internal/_ssh/_ssh_agent.py:18: CryptographyDeprecationWarning: DSA is deprecated and support will be removed in a future release. Use a more modern signature algorithm.
+command: python -m pytest tests/test_engine_wiring2.py tests/test_engine_wiring.py tests/test_acceptance_tools.py -q -p no:cacheprovider -rf
+----
+....................................FF...F.............................. [ 39%]
+........................................................................ [ 78%]
+.......................................                                  [100%]
+=================================== FAILURES ===================================
+__________________ test_a_reset_that_is_not_due_does_nothing ___________________
+
+db = <sqlite3.Connection object at 0x7a47f9ebdf30>
+settings = Settings(db_path='/tmp/pytest-of-akshay/pytest-2/test_a_reset_that_is_not_due_d0/e.db', api_host='0.0.0.0', api_port=8...shot_quota_per_user=3, ssh_known_hosts='~/.ssh/known_hosts', restore_timeout_sec=900, tripwire_dir='./deploy/tripwire')
+
+    def test_a_reset_that_is_not_due_does_nothing(db, settings):
+        r = Reset(db, settings, NOT_DUE)
+        files = r.files()
+        tick(db)
+>       assert r.untouched() and r.files() == files
+E       assert (False)
+E        +  where False = untouched()
+E        +    where untouched = <tests.test_engine_wiring.Reset object at 0x7a47f9e6eae0>.untouched
+
+tests/test_engine_wiring.py:208: AssertionError
+________________ test_a_pending_or_cancelled_reset_does_nothing ________________
+
+db = <sqlite3.Connection object at 0x7a47f9ebfb50>
+settings = Settings(db_path='/tmp/pytest-of-akshay/pytest-2/test_a_pending_or_cancelled_re0/e.db', api_host='0.0.0.0', api_port=8...shot_quota_per_user=3, ssh_known_hosts='~/.ssh/known_hosts', restore_timeout_sec=900, tripwire_dir='./deploy/tripwire')
+
+    def test_a_pending_or_cancelled_reset_does_nothing(db, settings):
+        r = Reset(db, settings, DUE)
+        db.execute("UPDATE admin_approvals SET state = 'cancelled' WHERE id = ?", (r.aid,))
+        tick(db)
+>       assert r.untouched()
+E       assert False
+E        +  where False = untouched()
+E        +    where untouched = <tests.test_engine_wiring.Reset object at 0x7a47f9d7a5a0>.untouched
+
+tests/test_engine_wiring.py:217: AssertionError
+______ test_a_reset_that_cannot_delete_a_file_is_rolled_back_and_retried _______
+
+db = <sqlite3.Connection object at 0x7a47f9498040>
+settings = Settings(db_path='/tmp/pytest-of-akshay/pytest-2/test_a_reset_that_cannot_delet0/e.db', api_host='0.0.0.0', api_port=8...shot_quota_per_user=3, ssh_known_hosts='~/.ssh/known_hosts', restore_timeout_sec=900, tripwire_dir='./deploy/tripwire')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7a47f9dc6fc0>
+caplog = <_pytest.logging.LogCaptureFixture object at 0x7a47f9dc8da0>
+
+    def test_a_reset_that_cannot_delete_a_file_is_rolled_back_and_retried(db, settings, monkeypatch,
+                                                                        caplog):
+        caplog.set_level(logging.DEBUG)
+        r = Reset(db, settings, DUE)
+        orphans = []
+        monkeypatch.setattr(engine, "_sweep_orphans", lambda *a: orphans.append(1))
+        stuck = snapshots.paths(r.root, r.w.uid, r.pids[1])["age"]
+        os.unlink(stuck)
+        os.mkdir(stuck)                                       # unlink of a directory fails
+        tick(db)
+>       assert r.untouched() and not db.in_transaction
+E       assert (False)
+E        +  where False = untouched()
+E        +    where untouched = <tests.test_engine_wiring.Reset object at 0x7a47f9dc8560>.untouched
+
+tests/test_engine_wiring.py:286: AssertionError
+------------------------------ Captured log call -------------------------------
+INFO     daolab.tickets:tickets.py:216 ticket sweep: removed 0
+ERROR    daolab.engine:engine.py:1210 key reset step failed: IsADirectoryError
+INFO     daolab.engine:engine.py:1239 event=snapshot_deletions deleted=1 failed=0
+=============================== warnings summary ===============================
+tests/test_acceptance_tools.py::test_both_kinds_of_404_from_the_real_app
+  /home/akshay/xwire2/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_engine_wiring.py::test_a_reset_that_is_not_due_does_nothing
+FAILED tests/test_engine_wiring.py::test_a_pending_or_cancelled_reset_does_nothing
+FAILED tests/test_engine_wiring.py::test_a_reset_that_cannot_delete_a_file_is_rolled_back_and_retried
+3 failed, 180 passed, 1 warning in 13.46s
+exit: 1

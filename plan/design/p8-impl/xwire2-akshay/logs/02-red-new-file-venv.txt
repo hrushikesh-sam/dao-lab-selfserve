@@ -1,0 +1,674 @@
+date: 2026-12-06T06:09:10Z
+workdir: /home/akshay/xwire2 (task worktree; new test file only, before the code)
+HEAD: 9007aa9e552bf22823ed4d7696c496bce8026649
+venv: /home/akshay/xwire2/.venv
+python: Python 3.12.13
+ansible-core: /home/akshay/xwire2/.venv/lib/python3.12/site-packages/ansible/_internal/_ssh/_ssh_agent.py:18: CryptographyDeprecationWarning: DSA is deprecated and support will be removed in a future release. Use a more modern signature algorithm.
+command: python -m pytest tests/test_engine_wiring2.py -q -p no:cacheprovider -rf
+----
+FFFF.FFFFFFFFFF....FFFFFFFFFFF.                                          [100%]
+=================================== FAILURES ===================================
+_____ test_due_and_failed_snapshots_are_deleted_files_then_row_and_audited _____
+
+db = <sqlite3.Connection object at 0x7b6656765a80>
+settings = Settings(db_path='/tmp/pytest-of-akshay/pytest-1/test_due_and_failed_snapshots_0/e.db', api_host='0.0.0.0', api_port=8...shot_quota_per_user=3, ssh_known_hosts='~/.ssh/known_hosts', restore_timeout_sec=900, tripwire_dir='./deploy/tripwire')
+orphans = [1]
+caplog = <_pytest.logging.LogCaptureFixture object at 0x7b6656829220>
+
+    def test_due_and_failed_snapshots_are_deleted_files_then_row_and_audited(db, settings, orphans,
+                                                                          caplog):
+        caplog.set_level(logging.DEBUG)
+        s = Snaps(db, settings)
+        tick(db)
+>       assert snap_ids(db) == [s.later[0], s.kept[0], s.held[0]]
+E       assert [1, 2, 3, 4, 5] == [3, 4, 5]
+E         
+E         At index 0 diff: 1 != 3
+E         Left contains 2 more items, first extra item: 4
+E         Use -v to get more diff
+
+tests/test_engine_wiring2.py:124: AssertionError
+------------------------------ Captured log call -------------------------------
+INFO     daolab.tickets:tickets.py:216 ticket sweep: removed 0
+_______________________ test_the_files_go_before_the_row _______________________
+
+db = <sqlite3.Connection object at 0x7b66567649a0>
+settings = Settings(db_path='/tmp/pytest-of-akshay/pytest-1/test_the_files_go_before_the_r0/e.db', api_host='0.0.0.0', api_port=8...shot_quota_per_user=3, ssh_known_hosts='~/.ssh/known_hosts', restore_timeout_sec=900, tripwire_dir='./deploy/tripwire')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7b66568167b0>
+
+    def test_the_files_go_before_the_row(db, settings, monkeypatch):
+        s = Snaps(db, settings)
+        seen = []
+        real = snapshots.delete_snapshot_files
+    
+        def files_first(root, user_id, public_id):
+            seen.append((public_id, db.execute("SELECT COUNT(*) FROM snapshots WHERE public_id = ?",
+                                               (public_id,)).fetchone()[0]))
+            assert root == os.path.abspath(settings.snapshot_root)
+            return real(root, user_id, public_id)
+    
+        monkeypatch.setattr(snapshots, "delete_snapshot_files", files_first)
+        tick(db)
+>       assert seen == [(s.due[1], 1), (s.failed[1], 1)]
+E       AssertionError: assert [] == [('d464cdfb42...97e90d2d', 1)]
+E         
+E         Right contains 2 more items, first extra item: ('d464cdfb42fd4db7c123d1326a723b72', 1)
+E         Use -v to get more diff
+
+tests/test_engine_wiring2.py:152: AssertionError
+__ test_an_approval_held_row_is_not_deleted_even_when_its_delete_after_is_due __
+
+db = <sqlite3.Connection object at 0x7b66567665c0>
+settings = Settings(db_path='/tmp/pytest-of-akshay/pytest-1/test_an_approval_held_row_is_n0/e.db', api_host='0.0.0.0', api_port=8...shot_quota_per_user=3, ssh_known_hosts='~/.ssh/known_hosts', restore_timeout_sec=900, tripwire_dir='./deploy/tripwire')
+
+    def test_an_approval_held_row_is_not_deleted_even_when_its_delete_after_is_due(db, settings):
+        s = Snaps(db, settings)
+        tick(db, now=NOW + timedelta(hours=1))                    # the own hold of `later` is due too
+>       assert snap_ids(db) == [s.kept[0], s.held[0]]
+E       assert [1, 2, 3, 4, 5] == [4, 5]
+E         
+E         At index 0 diff: 1 != 4
+E         Left contains 3 more items, first extra item: 3
+E         Use -v to get more diff
+
+tests/test_engine_wiring2.py:158: AssertionError
+__________ test_one_failing_row_does_not_stop_the_others_or_the_tick ___________
+
+db = <sqlite3.Connection object at 0x7b6656766980>
+settings = Settings(db_path='/tmp/pytest-of-akshay/pytest-1/test_one_failing_row_does_not_0/e.db', api_host='0.0.0.0', api_port=8...shot_quota_per_user=3, ssh_known_hosts='~/.ssh/known_hosts', restore_timeout_sec=900, tripwire_dir='./deploy/tripwire')
+orphans = [1]
+caplog = <_pytest.logging.LogCaptureFixture object at 0x7b66567fa7e0>
+
+    def test_one_failing_row_does_not_stop_the_others_or_the_tick(db, settings, orphans, caplog):
+        caplog.set_level(logging.DEBUG)
+        s = Snaps(db, settings)
+        stuck = snapshots.paths(s.root, s.w.uid, s.due[1])["age"]
+        os.unlink(stuck)
+        os.mkdir(stuck)                                           # unlink of a directory fails
+        tick(db)
+>       assert snap_ids(db) == [s.due[0], s.later[0], s.kept[0], s.held[0]]
+E       assert [1, 2, 3, 4, 5] == [1, 3, 4, 5]
+E         
+E         At index 1 diff: 2 != 3
+E         Left contains one more item: 5
+E         Use -v to get more diff
+
+tests/test_engine_wiring2.py:169: AssertionError
+------------------------------ Captured log call -------------------------------
+INFO     daolab.tickets:tickets.py:216 ticket sweep: removed 0
+_________ test_a_failing_deletion_step_is_logged_and_the_tick_goes_on __________
+
+db = <sqlite3.Connection object at 0x7b6656766b60>
+settings = Settings(db_path='/tmp/pytest-of-akshay/pytest-1/test_a_failing_deletion_step_i0/e.db', api_host='0.0.0.0', api_port=8...shot_quota_per_user=3, ssh_known_hosts='~/.ssh/known_hosts', restore_timeout_sec=900, tripwire_dir='./deploy/tripwire')
+orphans = [1]
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7b66567fbf20>
+caplog = <_pytest.logging.LogCaptureFixture object at 0x7b665687cd10>
+
+    def test_a_failing_deletion_step_is_logged_and_the_tick_goes_on(db, settings, orphans,
+                                                                  monkeypatch, caplog):
+        caplog.set_level(logging.DEBUG)
+        r = Reset(db, settings, DUE)
+    
+        def boom(conn, now):
+            raise sqlite3.OperationalError(f"no such file {settings.snapshot_root}")
+    
+        monkeypatch.setattr(snapshot_holds, "due_deletions", boom)
+        tick(db)
+>       assert "snapshot deletion step failed: OperationalError" in caplog.text
+E       AssertionError: assert 'snapshot deletion step failed: OperationalError' in 'INFO     daolab.tickets:tickets.py:216 ticket sweep: removed 0\nINFO     daolab.engine:engine.py:1197 event=key_resets executed=1\n'
+E        +  where 'INFO     daolab.tickets:tickets.py:216 ticket sweep: removed 0\nINFO     daolab.engine:engine.py:1197 event=key_resets executed=1\n' = <_pytest.logging.LogCaptureFixture object at 0x7b665687cd10>.text
+
+tests/test_engine_wiring2.py:199: AssertionError
+------------------------------ Captured log call -------------------------------
+INFO     daolab.tickets:tickets.py:216 ticket sweep: removed 0
+INFO     daolab.engine:engine.py:1197 event=key_resets executed=1
+_______ test_resets_and_due_deletions_use_snapshot_holds_delete_snapshot _______
+
+db = <sqlite3.Connection object at 0x7b66567676a0>
+settings = Settings(db_path='/tmp/pytest-of-akshay/pytest-1/test_resets_and_due_deletions_0/e.db', api_host='0.0.0.0', api_port=8...shot_quota_per_user=3, ssh_known_hosts='~/.ssh/known_hosts', restore_timeout_sec=900, tripwire_dir='./deploy/tripwire')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7b665687c1d0>
+
+    def test_resets_and_due_deletions_use_snapshot_holds_delete_snapshot(db, settings, monkeypatch):
+        r = Reset(db, settings, DUE)
+        bob_due = r.bob_sid
+        db.execute("UPDATE snapshots SET delete_after = ?, delete_requested_by = ? WHERE id = ?",
+                   (DUE, r.bob, bob_due))
+        calls = []
+        real = snapshot_holds.delete_snapshot
+    
+        def spy(conn, row, *extra):
+            assert extra == ()                                    # the two-argument shape
+            calls.append(row["id"])
+            return real(conn, row)
+    
+        def old(*a, **k):
+            raise AssertionError("snapshots.delete_snapshot must not be called by the tick")
+    
+        monkeypatch.setattr(snapshot_holds, "delete_snapshot", spy)
+        monkeypatch.setattr(snapshots, "delete_snapshot", old)
+        reset_rows = sorted(r.rows())
+        tick(db)
+>       assert calls == reset_rows + [bob_due]                    # the reset first, then the sweep
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       assert [] == [1, 2, 3, 4, 5]
+E         
+E         Right contains 5 more items, first extra item: 1
+E         Use -v to get more diff
+
+tests/test_engine_wiring2.py:226: AssertionError
+------------------------------ Captured log call -------------------------------
+ERROR    daolab.engine:engine.py:1199 key reset step failed: AssertionError
+______ test_a_due_discard_on_a_free_setup_wipes_verifies_and_is_executed _______
+
+db = <sqlite3.Connection object at 0x7b6656767d30>
+settings = Settings(db_path='/tmp/pytest-of-akshay/pytest-1/test_a_due_discard_on_a_free_s0/e.db', api_host='0.0.0.0', api_port=8...shot_quota_per_user=3, ssh_known_hosts='~/.ssh/known_hosts', restore_timeout_sec=900, tripwire_dir='./deploy/tripwire')
+orphans = [1]
+caplog = <_pytest.logging.LogCaptureFixture object at 0x7b665687d8b0>
+
+    def test_a_due_discard_on_a_free_setup_wipes_verifies_and_is_executed(db, settings, orphans,
+                                                                        caplog):
+        caplog.set_level(logging.DEBUG)
+        d = Discard(db)
+        aid = d.approve()
+        rn = Spy()
+        tick(db, rn)
+>       assert rn.calls == [("wipe", "tb-01", True), ("verify", "tb-01", True)]
+E       AssertionError: assert [] == [('wipe', 'tb...tb-01', True)]
+E         
+E         Right contains 2 more items, first extra item: ('wipe', 'tb-01', True)
+E         Use -v to get more diff
+
+tests/test_engine_wiring2.py:310: AssertionError
+------------------------------ Captured log call -------------------------------
+INFO     daolab.tickets:tickets.py:216 ticket sweep: removed 0
+__________________ test_the_discard_context_is_the_setup_only __________________
+
+db = <sqlite3.Connection object at 0x7b665658c130>
+settings = Settings(db_path='/tmp/pytest-of-akshay/pytest-1/test_the_discard_context_is_th0/e.db', api_host='0.0.0.0', api_port=8...shot_quota_per_user=3, ssh_known_hosts='~/.ssh/known_hosts', restore_timeout_sec=900, tripwire_dir='./deploy/tripwire')
+
+    def test_the_discard_context_is_the_setup_only(db, settings):
+        d = Discard(db)
+        d.approve()
+        rid = mk_res(db, d.s1, d.uc, T(5), T(6), state="released")   # an old booking: not used
+        rn = Spy()
+        tick(db, rn)
+>       ctx = rn.contexts[0]
+              ^^^^^^^^^^^^^^
+E       IndexError: list index out of range
+
+tests/test_engine_wiring2.py:327: IndexError
+_____ test_a_discard_waits_while_the_setup_has_a_live_reservation[queued] ______
+
+db = <sqlite3.Connection object at 0x7b665658c400>
+settings = Settings(db_path='/tmp/pytest-of-akshay/pytest-1/test_a_discard_waits_while_the0/e.db', api_host='0.0.0.0', api_port=8...shot_quota_per_user=3, ssh_known_hosts='~/.ssh/known_hosts', restore_timeout_sec=900, tripwire_dir='./deploy/tripwire')
+frozen_states = None, state = 'queued'
+caplog = <_pytest.logging.LogCaptureFixture object at 0x7b665696b530>
+
+    @pytest.mark.parametrize("state", WAIT_STATES)
+    def test_a_discard_waits_while_the_setup_has_a_live_reservation(db, settings, frozen_states,
+                                                                    state, caplog):
+        caplog.set_level(logging.DEBUG)
+        d = Discard(db)
+        aid = d.approve()
+        rid = mk_res(db, d.s1, d.uc, T(8), T(10), state=state)
+        rn = Spy()
+        tick(db, rn)
+        tick(db, rn)
+        assert rn.calls == [] and d.approval(aid)["executed_at"] is None
+        assert audits(db, "home_discard_execute") == []
+        db.execute("UPDATE reservations SET state = 'released' WHERE id = ?", (rid,))
+        tick(db, rn)
+>       assert [c[0] for c in rn.calls] == ["wipe", "verify"]
+E       AssertionError: assert [] == ['wipe', 'verify']
+E         
+E         Right contains 2 more items, first extra item: 'wipe'
+E         Use -v to get more diff
+
+tests/test_engine_wiring2.py:350: AssertionError
+------------------------------ Captured log call -------------------------------
+INFO     daolab.tickets:tickets.py:216 ticket sweep: removed 0
+INFO     daolab.tickets:tickets.py:216 ticket sweep: removed 0
+INFO     daolab.tickets:tickets.py:216 ticket sweep: removed 0
+__ test_a_discard_waits_while_the_setup_has_a_live_reservation[provisioning] ___
+
+db = <sqlite3.Connection object at 0x7b665658c8b0>
+settings = Settings(db_path='/tmp/pytest-of-akshay/pytest-1/test_a_discard_waits_while_the1/e.db', api_host='0.0.0.0', api_port=8...shot_quota_per_user=3, ssh_known_hosts='~/.ssh/known_hosts', restore_timeout_sec=900, tripwire_dir='./deploy/tripwire')
+frozen_states = None, state = 'provisioning'
+caplog = <_pytest.logging.LogCaptureFixture object at 0x7b66569687d0>
+
+    @pytest.mark.parametrize("state", WAIT_STATES)
+    def test_a_discard_waits_while_the_setup_has_a_live_reservation(db, settings, frozen_states,
+                                                                    state, caplog):
+        caplog.set_level(logging.DEBUG)
+        d = Discard(db)
+        aid = d.approve()
+        rid = mk_res(db, d.s1, d.uc, T(8), T(10), state=state)
+        rn = Spy()
+        tick(db, rn)
+        tick(db, rn)
+        assert rn.calls == [] and d.approval(aid)["executed_at"] is None
+        assert audits(db, "home_discard_execute") == []
+        db.execute("UPDATE reservations SET state = 'released' WHERE id = ?", (rid,))
+        tick(db, rn)
+>       assert [c[0] for c in rn.calls] == ["wipe", "verify"]
+E       AssertionError: assert [] == ['wipe', 'verify']
+E         
+E         Right contains 2 more items, first extra item: 'wipe'
+E         Use -v to get more diff
+
+tests/test_engine_wiring2.py:350: AssertionError
+------------------------------ Captured log call -------------------------------
+INFO     daolab.tickets:tickets.py:216 ticket sweep: removed 0
+INFO     daolab.tickets:tickets.py:216 ticket sweep: removed 0
+INFO     daolab.tickets:tickets.py:216 ticket sweep: removed 0
+______ test_a_discard_waits_while_the_setup_has_a_live_reservation[ready] ______
+
+db = <sqlite3.Connection object at 0x7b665658ce50>
+settings = Settings(db_path='/tmp/pytest-of-akshay/pytest-1/test_a_discard_waits_while_the2/e.db', api_host='0.0.0.0', api_port=8...shot_quota_per_user=3, ssh_known_hosts='~/.ssh/known_hosts', restore_timeout_sec=900, tripwire_dir='./deploy/tripwire')
+frozen_states = None, state = 'ready'
+caplog = <_pytest.logging.LogCaptureFixture object at 0x7b665696b620>
+
+    @pytest.mark.parametrize("state", WAIT_STATES)
+    def test_a_discard_waits_while_the_setup_has_a_live_reservation(db, settings, frozen_states,
+                                                                    state, caplog):
+        caplog.set_level(logging.DEBUG)
+        d = Discard(db)
+        aid = d.approve()
+        rid = mk_res(db, d.s1, d.uc, T(8), T(10), state=state)
+        rn = Spy()
+        tick(db, rn)
+        tick(db, rn)
+        assert rn.calls == [] and d.approval(aid)["executed_at"] is None
+        assert audits(db, "home_discard_execute") == []
+        db.execute("UPDATE reservations SET state = 'released' WHERE id = ?", (rid,))
+        tick(db, rn)
+>       assert [c[0] for c in rn.calls] == ["wipe", "verify"]
+E       AssertionError: assert [] == ['wipe', 'verify']
+E         
+E         Right contains 2 more items, first extra item: 'wipe'
+E         Use -v to get more diff
+
+tests/test_engine_wiring2.py:350: AssertionError
+------------------------------ Captured log call -------------------------------
+INFO     daolab.tickets:tickets.py:216 ticket sweep: removed 0
+INFO     daolab.tickets:tickets.py:216 ticket sweep: removed 0
+INFO     daolab.tickets:tickets.py:216 ticket sweep: removed 0
+_____ test_a_discard_waits_while_the_setup_has_a_live_reservation[active] ______
+
+db = <sqlite3.Connection object at 0x7b6656767d30>
+settings = Settings(db_path='/tmp/pytest-of-akshay/pytest-1/test_a_discard_waits_while_the3/e.db', api_host='0.0.0.0', api_port=8...shot_quota_per_user=3, ssh_known_hosts='~/.ssh/known_hosts', restore_timeout_sec=900, tripwire_dir='./deploy/tripwire')
+frozen_states = None, state = 'active'
+caplog = <_pytest.logging.LogCaptureFixture object at 0x7b66567fb980>
+
+    @pytest.mark.parametrize("state", WAIT_STATES)
+    def test_a_discard_waits_while_the_setup_has_a_live_reservation(db, settings, frozen_states,
+                                                                    state, caplog):
+        caplog.set_level(logging.DEBUG)
+        d = Discard(db)
+        aid = d.approve()
+        rid = mk_res(db, d.s1, d.uc, T(8), T(10), state=state)
+        rn = Spy()
+        tick(db, rn)
+        tick(db, rn)
+        assert rn.calls == [] and d.approval(aid)["executed_at"] is None
+        assert audits(db, "home_discard_execute") == []
+        db.execute("UPDATE reservations SET state = 'released' WHERE id = ?", (rid,))
+        tick(db, rn)
+>       assert [c[0] for c in rn.calls] == ["wipe", "verify"]
+E       AssertionError: assert [] == ['wipe', 'verify']
+E         
+E         Right contains 2 more items, first extra item: 'wipe'
+E         Use -v to get more diff
+
+tests/test_engine_wiring2.py:350: AssertionError
+------------------------------ Captured log call -------------------------------
+INFO     daolab.tickets:tickets.py:216 ticket sweep: removed 0
+INFO     daolab.tickets:tickets.py:216 ticket sweep: removed 0
+INFO     daolab.tickets:tickets.py:216 ticket sweep: removed 0
+____ test_a_discard_waits_while_the_setup_has_a_live_reservation[cleaning] _____
+
+db = <sqlite3.Connection object at 0x7b66567676a0>
+settings = Settings(db_path='/tmp/pytest-of-akshay/pytest-1/test_a_discard_waits_while_the4/e.db', api_host='0.0.0.0', api_port=8...shot_quota_per_user=3, ssh_known_hosts='~/.ssh/known_hosts', restore_timeout_sec=900, tripwire_dir='./deploy/tripwire')
+frozen_states = None, state = 'cleaning'
+caplog = <_pytest.logging.LogCaptureFixture object at 0x7b66567f9f70>
+
+    @pytest.mark.parametrize("state", WAIT_STATES)
+    def test_a_discard_waits_while_the_setup_has_a_live_reservation(db, settings, frozen_states,
+                                                                    state, caplog):
+        caplog.set_level(logging.DEBUG)
+        d = Discard(db)
+        aid = d.approve()
+        rid = mk_res(db, d.s1, d.uc, T(8), T(10), state=state)
+        rn = Spy()
+        tick(db, rn)
+        tick(db, rn)
+        assert rn.calls == [] and d.approval(aid)["executed_at"] is None
+        assert audits(db, "home_discard_execute") == []
+        db.execute("UPDATE reservations SET state = 'released' WHERE id = ?", (rid,))
+        tick(db, rn)
+>       assert [c[0] for c in rn.calls] == ["wipe", "verify"]
+E       AssertionError: assert [] == ['wipe', 'verify']
+E         
+E         Right contains 2 more items, first extra item: 'wipe'
+E         Use -v to get more diff
+
+tests/test_engine_wiring2.py:350: AssertionError
+------------------------------ Captured log call -------------------------------
+INFO     daolab.tickets:tickets.py:216 ticket sweep: removed 0
+INFO     daolab.tickets:tickets.py:216 ticket sweep: removed 0
+INFO     daolab.tickets:tickets.py:216 ticket sweep: removed 0
+___ test_a_discard_waits_while_the_setup_has_a_live_reservation[quarantined] ___
+
+db = <sqlite3.Connection object at 0x7b6656766b60>
+settings = Settings(db_path='/tmp/pytest-of-akshay/pytest-1/test_a_discard_waits_while_the5/e.db', api_host='0.0.0.0', api_port=8...shot_quota_per_user=3, ssh_known_hosts='~/.ssh/known_hosts', restore_timeout_sec=900, tripwire_dir='./deploy/tripwire')
+frozen_states = None, state = 'quarantined'
+caplog = <_pytest.logging.LogCaptureFixture object at 0x7b665696aed0>
+
+    @pytest.mark.parametrize("state", WAIT_STATES)
+    def test_a_discard_waits_while_the_setup_has_a_live_reservation(db, settings, frozen_states,
+                                                                    state, caplog):
+        caplog.set_level(logging.DEBUG)
+        d = Discard(db)
+        aid = d.approve()
+        rid = mk_res(db, d.s1, d.uc, T(8), T(10), state=state)
+        rn = Spy()
+        tick(db, rn)
+        tick(db, rn)
+        assert rn.calls == [] and d.approval(aid)["executed_at"] is None
+        assert audits(db, "home_discard_execute") == []
+        db.execute("UPDATE reservations SET state = 'released' WHERE id = ?", (rid,))
+        tick(db, rn)
+>       assert [c[0] for c in rn.calls] == ["wipe", "verify"]
+E       AssertionError: assert [] == ['wipe', 'verify']
+E         
+E         Right contains 2 more items, first extra item: 'wipe'
+E         Use -v to get more diff
+
+tests/test_engine_wiring2.py:350: AssertionError
+------------------------------ Captured log call -------------------------------
+INFO     daolab.tickets:tickets.py:216 ticket sweep: removed 0
+INFO     daolab.tickets:tickets.py:216 ticket sweep: removed 0
+INFO     daolab.tickets:tickets.py:216 ticket sweep: removed 0
+_________ test_a_discard_that_is_not_due_or_not_approved_does_nothing __________
+
+db = <sqlite3.Connection object at 0x7b6656766980>
+settings = Settings(db_path='/tmp/pytest-of-akshay/pytest-1/test_a_discard_that_is_not_due0/e.db', api_host='0.0.0.0', api_port=8...shot_quota_per_user=3, ssh_known_hosts='~/.ssh/known_hosts', restore_timeout_sec=900, tripwire_dir='./deploy/tripwire')
+
+    def test_a_discard_that_is_not_due_or_not_approved_does_nothing(db, settings):
+        d = Discard(db)
+        later = d.approve(execute_after=NOT_DUE)
+        d.approve(setup="tb-02", state="pending")
+        d.approve(setup="tb-02", state="rejected", execute_after=None)
+        d.approve(setup="tb-02", state="cancelled")                # its hold would be due
+        rn = Spy()
+        tick(db, rn)
+        assert rn.calls == []
+        tick(db, rn, now=NOW + timedelta(seconds=1))               # tb-01's hold is over
+>       assert rn.calls == [("wipe", "tb-01", True), ("verify", "tb-01", True)]
+E       AssertionError: assert [] == [('wipe', 'tb...tb-01', True)]
+E         
+E         Right contains 2 more items, first extra item: ('wipe', 'tb-01', True)
+E         Use -v to get more diff
+
+tests/test_engine_wiring2.py:380: AssertionError
+______________ test_a_failed_wipe_is_not_executed_and_is_retried _______________
+
+db = <sqlite3.Connection object at 0x7b66567664d0>
+settings = Settings(db_path='/tmp/pytest-of-akshay/pytest-1/test_a_failed_wipe_is_not_exec0/e.db', api_host='0.0.0.0', api_port=8...shot_quota_per_user=3, ssh_known_hosts='~/.ssh/known_hosts', restore_timeout_sec=900, tripwire_dir='./deploy/tripwire')
+orphans = [1]
+caplog = <_pytest.logging.LogCaptureFixture object at 0x7b665696ad80>
+
+    def test_a_failed_wipe_is_not_executed_and_is_retried(db, settings, orphans, caplog):
+        caplog.set_level(logging.DEBUG)
+        d = Discard(db)
+        aid = d.approve()
+        rn = Spy()
+        rn.fail_wipe = True
+        tick(db, rn)
+>       assert rn.calls == [("wipe", "tb-01", True)]               # no verify after a failed wipe
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AssertionError: assert [] == [('wipe', 'tb-01', True)]
+E         
+E         Right contains one more item: ('wipe', 'tb-01', True)
+E         Use -v to get more diff
+
+tests/test_engine_wiring2.py:391: AssertionError
+------------------------------ Captured log call -------------------------------
+INFO     daolab.tickets:tickets.py:216 ticket sweep: removed 0
+_____________ test_a_failed_verify_is_not_executed_and_is_retried ______________
+
+db = <sqlite3.Connection object at 0x7b6656765e40>
+settings = Settings(db_path='/tmp/pytest-of-akshay/pytest-1/test_a_failed_verify_is_not_ex0/e.db', api_host='0.0.0.0', api_port=8...shot_quota_per_user=3, ssh_known_hosts='~/.ssh/known_hosts', restore_timeout_sec=900, tripwire_dir='./deploy/tripwire')
+caplog = <_pytest.logging.LogCaptureFixture object at 0x7b66569696a0>
+
+    def test_a_failed_verify_is_not_executed_and_is_retried(db, settings, caplog):
+        caplog.set_level(logging.DEBUG)
+        d = Discard(db)
+        aid = d.approve()
+        rn = Spy()
+        rn.fail_verify = True
+        tick(db, rn)
+        tick(db, rn)
+>       assert [c[0] for c in rn.calls] == ["wipe", "verify"] * 2
+E       AssertionError: assert [] == ['wipe', 'ver...pe', 'verify']
+E         
+E         Right contains 4 more items, first extra item: 'wipe'
+E         Use -v to get more diff
+
+tests/test_engine_wiring2.py:409: AssertionError
+------------------------------ Captured log call -------------------------------
+INFO     daolab.tickets:tickets.py:216 ticket sweep: removed 0
+INFO     daolab.tickets:tickets.py:216 ticket sweep: removed 0
+____ test_a_runner_crash_is_logged_with_its_class_only_and_the_tick_goes_on ____
+
+db = <sqlite3.Connection object at 0x7b6656766110>
+settings = Settings(db_path='/tmp/pytest-of-akshay/pytest-1/test_a_runner_crash_is_logged_0/e.db', api_host='0.0.0.0', api_port=8...shot_quota_per_user=3, ssh_known_hosts='~/.ssh/known_hosts', restore_timeout_sec=900, tripwire_dir='./deploy/tripwire')
+orphans = [1]
+caplog = <_pytest.logging.LogCaptureFixture object at 0x7b6656961cd0>
+
+    def test_a_runner_crash_is_logged_with_its_class_only_and_the_tick_goes_on(db, settings, orphans,
+                                                                             caplog):
+        caplog.set_level(logging.DEBUG)
+        d = Discard(db)
+        aid = d.approve()
+        rn = Spy()
+        rn.crash = RuntimeError(f"cannot open {settings.snapshot_root}/x")
+        tick(db, rn)
+        assert d.approval(aid)["executed_at"] is None
+>       assert f"home discard failed: approval={aid} code=RuntimeError" in caplog.text
+E       AssertionError: assert 'home discard failed: approval=1 code=RuntimeError' in 'INFO     daolab.tickets:tickets.py:216 ticket sweep: removed 0\n'
+E        +  where 'INFO     daolab.tickets:tickets.py:216 ticket sweep: removed 0\n' = <_pytest.logging.LogCaptureFixture object at 0x7b6656961cd0>.text
+
+tests/test_engine_wiring2.py:426: AssertionError
+------------------------------ Captured log call -------------------------------
+INFO     daolab.tickets:tickets.py:216 ticket sweep: removed 0
+__________________ test_a_discard_never_touches_another_setup __________________
+
+db = <sqlite3.Connection object at 0x7b6656ccc220>
+settings = Settings(db_path='/tmp/pytest-of-akshay/pytest-1/test_a_discard_never_touches_a0/e.db', api_host='0.0.0.0', api_port=8...shot_quota_per_user=3, ssh_known_hosts='~/.ssh/known_hosts', restore_timeout_sec=900, tripwire_dir='./deploy/tripwire')
+frozen_states = None
+
+    def test_a_discard_never_touches_another_setup(db, settings, frozen_states):
+        d = Discard(db)
+        a1 = d.approve("tb-01")
+        a2 = d.approve("tb-02")
+        mk_res(db, d.s2, d.uc, T(8), T(10), state="active")        # tb-02 is in use
+        rn = Spy()
+        tick(db, rn)
+>       assert rn.calls == [("wipe", "tb-01", True), ("verify", "tb-01", True)]
+E       AssertionError: assert [] == [('wipe', 'tb...tb-01', True)]
+E         
+E         Right contains 2 more items, first extra item: ('wipe', 'tb-01', True)
+E         Use -v to get more diff
+
+tests/test_engine_wiring2.py:438: AssertionError
+_______________ test_one_failing_discard_does_not_stop_the_next ________________
+
+db = <sqlite3.Connection object at 0x7b665658cd60>
+settings = Settings(db_path='/tmp/pytest-of-akshay/pytest-1/test_one_failing_discard_does_0/e.db', api_host='0.0.0.0', api_port=8...shot_quota_per_user=3, ssh_known_hosts='~/.ssh/known_hosts', restore_timeout_sec=900, tripwire_dir='./deploy/tripwire')
+
+    def test_one_failing_discard_does_not_stop_the_next(db, settings):
+        d = Discard(db)
+        a1 = d.approve("tb-01")
+        a2 = d.approve("tb-02")
+        rn = Spy()
+        real_wipe = rn.wipe
+    
+        def wipe(res, step, *, allowed):
+            if res["setup"] == "tb-01" and res.get("reservation_id") == 0:
+                raise OSError(5, "I/O error")
+            return real_wipe(res, step, allowed=allowed)
+    
+        rn.wipe = wipe
+        tick(db, rn)
+>       assert d.approval(a1)["executed_at"] is None and d.approval(a2)["executed_at"] == DUE
+E       AssertionError: assert (None is None and None == '2026-09-01T09:00:00Z')
+
+tests/test_engine_wiring2.py:457: AssertionError
+__ test_a_discard_cancelled_while_the_wipe_ran_is_not_executed_and_is_audited __
+
+db = <sqlite3.Connection object at 0x7b665658d210>
+settings = Settings(db_path='/tmp/pytest-of-akshay/pytest-1/test_a_discard_cancelled_while0/e.db', api_host='0.0.0.0', api_port=8...shot_quota_per_user=3, ssh_known_hosts='~/.ssh/known_hosts', restore_timeout_sec=900, tripwire_dir='./deploy/tripwire')
+caplog = <_pytest.logging.LogCaptureFixture object at 0x7b6656963200>
+
+    def test_a_discard_cancelled_while_the_wipe_ran_is_not_executed_and_is_audited(db, settings,
+                                                                                 caplog):
+        caplog.set_level(logging.DEBUG)
+        d = Discard(db)
+        aid = d.approve()
+        rn = Spy()
+        rn.during_wipe = lambda: db.execute(
+            "UPDATE admin_approvals SET state = 'cancelled' WHERE id = ?", (aid,))
+        tick(db, rn)
+        row = d.approval(aid)
+>       assert (row["state"], row["executed_at"]) == ("cancelled", None)
+E       AssertionError: assert ('approved', None) == ('cancelled', None)
+E         
+E         At index 0 diff: 'approved' != 'cancelled'
+E         Use -v to get more diff
+
+tests/test_engine_wiring2.py:470: AssertionError
+------------------------------ Captured log call -------------------------------
+INFO     daolab.tickets:tickets.py:216 ticket sweep: removed 0
+____________ test_a_discard_cancelled_before_the_wipe_is_never_run _____________
+
+db = <sqlite3.Connection object at 0x7b665658c6d0>
+settings = Settings(db_path='/tmp/pytest-of-akshay/pytest-1/test_a_discard_cancelled_befor0/e.db', api_host='0.0.0.0', api_port=8...shot_quota_per_user=3, ssh_known_hosts='~/.ssh/known_hosts', restore_timeout_sec=900, tripwire_dir='./deploy/tripwire')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7b6656960350>
+
+    def test_a_discard_cancelled_before_the_wipe_is_never_run(db, settings, monkeypatch):
+        """A slow discard earlier in the same tick: the next one is read again before its wipe."""
+        d = Discard(db)
+        a1 = d.approve("tb-01")
+        a2 = d.approve("tb-02")
+        rn = Spy()
+        real_wipe = rn.wipe
+    
+        def wipe(res, step, *, allowed):
+            if res["setup"] == "tb-01":
+                db.execute("UPDATE admin_approvals SET state = 'cancelled' WHERE id = ?", (a2,))
+            return real_wipe(res, step, allowed=allowed)
+    
+        rn.wipe = wipe
+        tick(db, rn)
+>       assert [c[1] for c in rn.calls] == ["tb-01", "tb-01"]
+E       AssertionError: assert [] == ['tb-01', 'tb-01']
+E         
+E         Right contains 2 more items, first extra item: 'tb-01'
+E         Use -v to get more diff
+
+tests/test_engine_wiring2.py:491: AssertionError
+_______ test_a_setup_without_a_dpu_or_an_unknown_setup_is_never_executed _______
+
+db = <sqlite3.Connection object at 0x7b665658c400>
+settings = Settings(db_path='/tmp/pytest-of-akshay/pytest-1/test_a_setup_without_a_dpu_or_0/e.db', api_host='0.0.0.0', api_port=8...shot_quota_per_user=3, ssh_known_hosts='~/.ssh/known_hosts', restore_timeout_sec=900, tripwire_dir='./deploy/tripwire')
+caplog = <_pytest.logging.LogCaptureFixture object at 0x7b6656961f40>
+
+    def test_a_setup_without_a_dpu_or_an_unknown_setup_is_never_executed(db, settings, caplog):
+        caplog.set_level(logging.DEBUG)
+        d = Discard(db)
+        mk_setup(db, "tb-nodpu", ["wire"], has_dpu=False)
+        a1 = d.approve("tb-nodpu")
+        a2 = d.approve("tb-gone")
+        rn = Spy()
+        tick(db, rn)
+        assert rn.calls == []
+        assert d.approval(a1)["executed_at"] is None and d.approval(a2)["executed_at"] is None
+>       assert f"home discard failed: approval={a1} code=no_dpu" in caplog.text
+E       AssertionError: assert 'home discard failed: approval=1 code=no_dpu' in 'INFO     daolab.tickets:tickets.py:216 ticket sweep: removed 0\n'
+E        +  where 'INFO     daolab.tickets:tickets.py:216 ticket sweep: removed 0\n' = <_pytest.logging.LogCaptureFixture object at 0x7b6656961f40>.text
+
+tests/test_engine_wiring2.py:505: AssertionError
+------------------------------ Captured log call -------------------------------
+INFO     daolab.tickets:tickets.py:216 ticket sweep: removed 0
+________ test_the_new_steps_run_after_the_resets_and_before_the_orphans ________
+
+db = <sqlite3.Connection object at 0x7b6656765f30>
+settings = Settings(db_path='/tmp/pytest-of-akshay/pytest-1/test_the_new_steps_run_after_t0/e.db', api_host='0.0.0.0', api_port=8...shot_quota_per_user=3, ssh_known_hosts='~/.ssh/known_hosts', restore_timeout_sec=900, tripwire_dir='./deploy/tripwire')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7b6656961010>
+
+    def test_the_new_steps_run_after_the_resets_and_before_the_orphans(db, settings, monkeypatch):
+        order = []
+    
+        def record(target, attr, name, result=0):
+            monkeypatch.setattr(target, attr, lambda *a, **k: order.append(name) or result)
+    
+        record(engine, "_run_pending", "jobs")
+        record(tickets, "sweep", "ticket_sweep")
+        record(keys, "execute_due_resets", "key_resets")
+        record(snapshot_holds, "due_deletions", "deletions", [])
+>       record(engine, "_due_home_discards", "home_discards", [])
+
+tests/test_engine_wiring2.py:519: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+target = <module 'service.engine' from '/home/akshay/xwire2/service/engine.py'>
+attr = '_due_home_discards', name = 'home_discards', result = []
+
+    def record(target, attr, name, result=0):
+>       monkeypatch.setattr(target, attr, lambda *a, **k: order.append(name) or result)
+E       AttributeError: <module 'service.engine' from '/home/akshay/xwire2/service/engine.py'> has no attribute '_due_home_discards'
+
+tests/test_engine_wiring2.py:513: AttributeError
+_____________ test_every_test_gets_a_ticket_dir_under_its_tmp_path _____________
+
+tmp_path = PosixPath('/tmp/pytest-of-akshay/pytest-1/test_every_test_gets_a_ticket_0')
+
+    def test_every_test_gets_a_ticket_dir_under_its_tmp_path(tmp_path):
+        root = str(tmp_path) + os.sep
+>       assert config.settings.ticket_dir.startswith(root)
+E       AssertionError: assert False
+E        +  where False = <built-in method startswith of str object at 0x7b665687a530>('/tmp/pytest-of-akshay/pytest-1/test_every_test_gets_a_ticket_0/')
+E        +    where <built-in method startswith of str object at 0x7b665687a530> = '/run/daolab/tickets'.startswith
+E        +      where '/run/daolab/tickets' = Settings(db_path='./daolab.db', api_host='0.0.0.0', api_port=8080, api_url='http://localhost:8080', token='', internal...shot_quota_per_user=3, ssh_known_hosts='~/.ssh/known_hosts', restore_timeout_sec=900, tripwire_dir='./deploy/tripwire').ticket_dir
+E        +        where Settings(db_path='./daolab.db', api_host='0.0.0.0', api_port=8080, api_url='http://localhost:8080', token='', internal...shot_quota_per_user=3, ssh_known_hosts='~/.ssh/known_hosts', restore_timeout_sec=900, tripwire_dir='./deploy/tripwire') = config.settings
+
+tests/test_engine_wiring2.py:530: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_engine_wiring2.py::test_due_and_failed_snapshots_are_deleted_files_then_row_and_audited
+FAILED tests/test_engine_wiring2.py::test_the_files_go_before_the_row - Asser...
+FAILED tests/test_engine_wiring2.py::test_an_approval_held_row_is_not_deleted_even_when_its_delete_after_is_due
+FAILED tests/test_engine_wiring2.py::test_one_failing_row_does_not_stop_the_others_or_the_tick
+FAILED tests/test_engine_wiring2.py::test_a_failing_deletion_step_is_logged_and_the_tick_goes_on
+FAILED tests/test_engine_wiring2.py::test_resets_and_due_deletions_use_snapshot_holds_delete_snapshot
+FAILED tests/test_engine_wiring2.py::test_a_due_discard_on_a_free_setup_wipes_verifies_and_is_executed
+FAILED tests/test_engine_wiring2.py::test_the_discard_context_is_the_setup_only
+FAILED tests/test_engine_wiring2.py::test_a_discard_waits_while_the_setup_has_a_live_reservation[queued]
+FAILED tests/test_engine_wiring2.py::test_a_discard_waits_while_the_setup_has_a_live_reservation[provisioning]
+FAILED tests/test_engine_wiring2.py::test_a_discard_waits_while_the_setup_has_a_live_reservation[ready]
+FAILED tests/test_engine_wiring2.py::test_a_discard_waits_while_the_setup_has_a_live_reservation[active]
+FAILED tests/test_engine_wiring2.py::test_a_discard_waits_while_the_setup_has_a_live_reservation[cleaning]
+FAILED tests/test_engine_wiring2.py::test_a_discard_waits_while_the_setup_has_a_live_reservation[quarantined]
+FAILED tests/test_engine_wiring2.py::test_a_discard_that_is_not_due_or_not_approved_does_nothing
+FAILED tests/test_engine_wiring2.py::test_a_failed_wipe_is_not_executed_and_is_retried
+FAILED tests/test_engine_wiring2.py::test_a_failed_verify_is_not_executed_and_is_retried
+FAILED tests/test_engine_wiring2.py::test_a_runner_crash_is_logged_with_its_class_only_and_the_tick_goes_on
+FAILED tests/test_engine_wiring2.py::test_a_discard_never_touches_another_setup
+FAILED tests/test_engine_wiring2.py::test_one_failing_discard_does_not_stop_the_next
+FAILED tests/test_engine_wiring2.py::test_a_discard_cancelled_while_the_wipe_ran_is_not_executed_and_is_audited
+FAILED tests/test_engine_wiring2.py::test_a_discard_cancelled_before_the_wipe_is_never_run
+FAILED tests/test_engine_wiring2.py::test_a_setup_without_a_dpu_or_an_unknown_setup_is_never_executed
+FAILED tests/test_engine_wiring2.py::test_the_new_steps_run_after_the_resets_and_before_the_orphans
+FAILED tests/test_engine_wiring2.py::test_every_test_gets_a_ticket_dir_under_its_tmp_path
+25 failed, 6 passed in 0.93s
+exit: 1

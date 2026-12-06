@@ -1,0 +1,354 @@
+date: 2026-12-06T06:12:34Z
+workdir: /home/akshay/xwire2 (task worktree; final B, 35 files: those mentioning ansible + the new test file)
+HEAD: 9007aa9e552bf22823ed4d7696c496bce8026649
+venv: /home/akshay/xwire2/.venv-220
+python: Python 3.12.13
+ansible-core: /home/akshay/xwire2/.venv-220/lib/python3.12/site-packages/ansible/_internal/_ssh/_ssh_agent.py:18: CryptographyDeprecationWarning: DSA is deprecated and support will be removed in a future release. Use a more modern signature algorithm.
+command: python -m pytest tests/test_acceptance_tools.py tests/test_age_install.py tests/test_ansible_runner.py tests/test_api.py tests/test_catalog_template_guard.py tests/test_config.py tests/test_deploy_access.py tests/test_dputransport.py tests/test_engine.py tests/test_engine_replay.py tests/test_engine_restore.py tests/test_engine_snapshot.py tests/test_engine_tripwire.py tests/test_engine_wiring2.py tests/test_ml_tvm.py tests/test_orphans_canary.py tests/test_platform_floor.py tests/test_playbooks_cleanup_residue.py tests/test_playbooks_profile.py tests/test_playbooks.py tests/test_playbooks_restore.py tests/test_playbooks_snapshot.py tests/test_playbooks_tripwire.py tests/test_profile_e2e.py tests/test_pubkey_strict.py tests/test_runner_path_fakes.py tests/test_runner.py tests/test_runner_secret.py tests/test_runner_snapshot.py tests/test_secret_env_rule.py tests/test_secret_env_scrub.py tests/test_tripwire.py tests/test_vm_ids.py tests/test_vm_names_review.py tests/test_vm_names_strict.py -q -p no:cacheprovider -rsf
+----
+........................................................................ [  4%]
+........................................................................ [  8%]
+........................................................................ [ 13%]
+........................................................................ [ 17%]
+........................................................................ [ 22%]
+........................................................................ [ 26%]
+........................................................................ [ 31%]
+........................................................................ [ 35%]
+.........FFFFFF.FFF.......F...F......................................... [ 40%]
+........................................................................ [ 44%]
+........................................................................ [ 48%]
+........................................................................ [ 53%]
+.......................s................................................ [ 57%]
+........................................................................ [ 62%]
+........................................................................ [ 66%]
+........................................................................ [ 71%]
+........................................................................ [ 75%]
+........................................................................ [ 80%]
+........................................................................ [ 84%]
+........................................................................ [ 88%]
+........................................................................ [ 93%]
+........................................................................ [ 97%]
+..................................                                       [100%]
+=================================== FAILURES ===================================
+_ test_a_bad_capture_result_fails_the_row_and_keeps_the_home[<lambda>-sha_mismatch] _
+
+world = <tests.test_snapshots.World object at 0x70dd613b8d10>
+fake_age = ['swap', 'keygen', ('encrypt_to', 'age1w35h6aqrxfv0j4cm7py82dsnkeulz9gtw35h6aqrxfv0j4cm7py82dsnke')]
+make = <function <lambda> at 0x70dd5ff934c0>, why = 'sha_mismatch'
+
+    @pytest.mark.parametrize("make,why", [
+        (lambda r: {**r, "age_sha256": "0" * 64}, "sha_mismatch"),
+        (lambda r: {**r, "age_bytes": r["age_bytes"] + 1}, "size_mismatch"),
+        (lambda r: None, "bad_report"),
+        (lambda r: {**r, "status": "done"}, "bad_report"),
+        (lambda r: {**r, "extra": "x"}, "bad_report"),
+    ])
+    def test_a_bad_capture_result_fails_the_row_and_keeps_the_home(world, fake_age, make, why):
+        s = Report(world.db, world.rid)
+        s.doc = make
+        models.create_job(world.db, world.rid, "cleanup")
+        tick(world.db, s)
+        assert "wipe" not in s.order and res_state(world) == "quarantined"
+>       [row] = world.rows()
+        ^^^^^
+E       ValueError: not enough values to unpack (expected 1, got 0)
+
+tests/test_engine_snapshot.py:227: ValueError
+------------------------------ Captured log call -------------------------------
+WARNING  daolab.engine:engine.py:455 event=tripwire_skipped reason=no_baseline count=1
+WARNING  daolab.engine:engine.py:455 event=tripwire_skipped reason=no_baseline count=2
+WARNING  daolab.engine:engine.py:455 event=tripwire_skipped reason=no_baseline count=3
+_ test_a_bad_capture_result_fails_the_row_and_keeps_the_home[<lambda>-size_mismatch] _
+
+world = <tests.test_snapshots.World object at 0x70dd613b94f0>
+fake_age = ['swap', 'keygen', ('encrypt_to', 'age1w35h6aqrxfv0j4cm7py82dsnkeulz9gtw35h6aqrxfv0j4cm7py82dsnke')]
+make = <function <lambda> at 0x70dd5ff936a0>, why = 'size_mismatch'
+
+    @pytest.mark.parametrize("make,why", [
+        (lambda r: {**r, "age_sha256": "0" * 64}, "sha_mismatch"),
+        (lambda r: {**r, "age_bytes": r["age_bytes"] + 1}, "size_mismatch"),
+        (lambda r: None, "bad_report"),
+        (lambda r: {**r, "status": "done"}, "bad_report"),
+        (lambda r: {**r, "extra": "x"}, "bad_report"),
+    ])
+    def test_a_bad_capture_result_fails_the_row_and_keeps_the_home(world, fake_age, make, why):
+        s = Report(world.db, world.rid)
+        s.doc = make
+        models.create_job(world.db, world.rid, "cleanup")
+        tick(world.db, s)
+        assert "wipe" not in s.order and res_state(world) == "quarantined"
+>       [row] = world.rows()
+        ^^^^^
+E       ValueError: not enough values to unpack (expected 1, got 0)
+
+tests/test_engine_snapshot.py:227: ValueError
+------------------------------ Captured log call -------------------------------
+WARNING  daolab.engine:engine.py:455 event=tripwire_skipped reason=no_baseline count=1
+WARNING  daolab.engine:engine.py:455 event=tripwire_skipped reason=no_baseline count=2
+WARNING  daolab.engine:engine.py:455 event=tripwire_skipped reason=no_baseline count=3
+_ test_a_bad_capture_result_fails_the_row_and_keeps_the_home[<lambda>-bad_report0] _
+
+world = <tests.test_snapshots.World object at 0x70dd613bb290>
+fake_age = ['swap', 'keygen', ('encrypt_to', 'age1w35h6aqrxfv0j4cm7py82dsnkeulz9gtw35h6aqrxfv0j4cm7py82dsnke')]
+make = <function <lambda> at 0x70dd5ff93740>, why = 'bad_report'
+
+    @pytest.mark.parametrize("make,why", [
+        (lambda r: {**r, "age_sha256": "0" * 64}, "sha_mismatch"),
+        (lambda r: {**r, "age_bytes": r["age_bytes"] + 1}, "size_mismatch"),
+        (lambda r: None, "bad_report"),
+        (lambda r: {**r, "status": "done"}, "bad_report"),
+        (lambda r: {**r, "extra": "x"}, "bad_report"),
+    ])
+    def test_a_bad_capture_result_fails_the_row_and_keeps_the_home(world, fake_age, make, why):
+        s = Report(world.db, world.rid)
+        s.doc = make
+        models.create_job(world.db, world.rid, "cleanup")
+        tick(world.db, s)
+        assert "wipe" not in s.order and res_state(world) == "quarantined"
+>       [row] = world.rows()
+        ^^^^^
+E       ValueError: not enough values to unpack (expected 1, got 0)
+
+tests/test_engine_snapshot.py:227: ValueError
+------------------------------ Captured log call -------------------------------
+WARNING  daolab.engine:engine.py:455 event=tripwire_skipped reason=no_baseline count=1
+WARNING  daolab.engine:engine.py:455 event=tripwire_skipped reason=no_baseline count=2
+WARNING  daolab.engine:engine.py:455 event=tripwire_skipped reason=no_baseline count=3
+_ test_a_bad_capture_result_fails_the_row_and_keeps_the_home[<lambda>-bad_report1] _
+
+world = <tests.test_snapshots.World object at 0x70dd613bb5f0>
+fake_age = ['swap', 'keygen', ('encrypt_to', 'age1w35h6aqrxfv0j4cm7py82dsnkeulz9gtw35h6aqrxfv0j4cm7py82dsnke')]
+make = <function <lambda> at 0x70dd5ff937e0>, why = 'bad_report'
+
+    @pytest.mark.parametrize("make,why", [
+        (lambda r: {**r, "age_sha256": "0" * 64}, "sha_mismatch"),
+        (lambda r: {**r, "age_bytes": r["age_bytes"] + 1}, "size_mismatch"),
+        (lambda r: None, "bad_report"),
+        (lambda r: {**r, "status": "done"}, "bad_report"),
+        (lambda r: {**r, "extra": "x"}, "bad_report"),
+    ])
+    def test_a_bad_capture_result_fails_the_row_and_keeps_the_home(world, fake_age, make, why):
+        s = Report(world.db, world.rid)
+        s.doc = make
+        models.create_job(world.db, world.rid, "cleanup")
+        tick(world.db, s)
+        assert "wipe" not in s.order and res_state(world) == "quarantined"
+>       [row] = world.rows()
+        ^^^^^
+E       ValueError: not enough values to unpack (expected 1, got 0)
+
+tests/test_engine_snapshot.py:227: ValueError
+------------------------------ Captured log call -------------------------------
+WARNING  daolab.engine:engine.py:455 event=tripwire_skipped reason=no_baseline count=1
+WARNING  daolab.engine:engine.py:455 event=tripwire_skipped reason=no_baseline count=2
+WARNING  daolab.engine:engine.py:455 event=tripwire_skipped reason=no_baseline count=3
+_ test_a_bad_capture_result_fails_the_row_and_keeps_the_home[<lambda>-bad_report2] _
+
+world = <tests.test_snapshots.World object at 0x70dd613b89e0>
+fake_age = ['swap', 'keygen', ('encrypt_to', 'age1w35h6aqrxfv0j4cm7py82dsnkeulz9gtw35h6aqrxfv0j4cm7py82dsnke')]
+make = <function <lambda> at 0x70dd5ff93880>, why = 'bad_report'
+
+    @pytest.mark.parametrize("make,why", [
+        (lambda r: {**r, "age_sha256": "0" * 64}, "sha_mismatch"),
+        (lambda r: {**r, "age_bytes": r["age_bytes"] + 1}, "size_mismatch"),
+        (lambda r: None, "bad_report"),
+        (lambda r: {**r, "status": "done"}, "bad_report"),
+        (lambda r: {**r, "extra": "x"}, "bad_report"),
+    ])
+    def test_a_bad_capture_result_fails_the_row_and_keeps_the_home(world, fake_age, make, why):
+        s = Report(world.db, world.rid)
+        s.doc = make
+        models.create_job(world.db, world.rid, "cleanup")
+        tick(world.db, s)
+        assert "wipe" not in s.order and res_state(world) == "quarantined"
+>       [row] = world.rows()
+        ^^^^^
+E       ValueError: not enough values to unpack (expected 1, got 0)
+
+tests/test_engine_snapshot.py:227: ValueError
+------------------------------ Captured log call -------------------------------
+WARNING  daolab.engine:engine.py:455 event=tripwire_skipped reason=no_baseline count=1
+WARNING  daolab.engine:engine.py:455 event=tripwire_skipped reason=no_baseline count=2
+WARNING  daolab.engine:engine.py:455 event=tripwire_skipped reason=no_baseline count=3
+___________ test_a_refused_capture_fails_the_row_and_keeps_the_home ____________
+
+world = <tests.test_snapshots.World object at 0x70dd613632f0>
+fake_age = ['swap', 'keygen', ('encrypt_to', 'age1w35h6aqrxfv0j4cm7py82dsnkeulz9gtw35h6aqrxfv0j4cm7py82dsnke')]
+
+    def test_a_refused_capture_fails_the_row_and_keeps_the_home(world, fake_age):
+        s = Spy(world.db, world.rid, fail={"capture"})
+        models.create_job(world.db, world.rid, "cleanup")
+        tick(world.db, s)
+        assert "wipe" not in s.order and res_state(world) == "quarantined"
+>       assert world.rows()[0]["state"] == "failed" and files_under(world.root) == []
+               ^^^^^^^^^^^^^^^
+E       IndexError: list index out of range
+
+tests/test_engine_snapshot.py:238: IndexError
+------------------------------ Captured log call -------------------------------
+WARNING  daolab.engine:engine.py:455 event=tripwire_skipped reason=no_baseline count=1
+WARNING  daolab.engine:engine.py:455 event=tripwire_skipped reason=no_baseline count=2
+WARNING  daolab.engine:engine.py:455 event=tripwire_skipped reason=no_baseline count=3
+____ test_controller_side_failures_fail_closed_before_any_capture[storage] _____
+
+world = <tests.test_snapshots.World object at 0x70dd613638c0>, fake_age = []
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x70dd61363110>
+break_it = 'storage'
+
+    @pytest.mark.parametrize("break_it", ["storage", "swap", "age"])
+    def test_controller_side_failures_fail_closed_before_any_capture(world, fake_age, monkeypatch,
+                                                                    break_it):
+        if break_it == "storage":
+            monkeypatch.setattr(snapshots.shutil, "disk_usage",
+                                lambda _p: types.SimpleNamespace(free=1))
+            want = "storage_low"
+        elif break_it == "swap":
+            def unsafe(*a, **k):
+                raise hostcheck.HostCheckError(hostcheck.UNSAFE)
+            monkeypatch.setattr(hostcheck, "require_safe_swap", unsafe)
+            want = "swap_unsafe"
+        else:
+            def broken():
+                raise agecli.AgeError(agecli.KEYGEN_FAILED)
+            monkeypatch.setattr(agecli, "keygen", broken)
+            want = "age_error"
+        s = Spy(world.db, world.rid)
+        models.create_job(world.db, world.rid, "cleanup")
+        tick(world.db, s)
+        assert "capture" not in s.order and "wipe" not in s.order
+>       assert world.rows()[0]["state"] == "failed" and files_under(world.root) == []
+               ^^^^^^^^^^^^^^^
+E       IndexError: list index out of range
+
+tests/test_engine_snapshot.py:273: IndexError
+------------------------------ Captured log call -------------------------------
+WARNING  daolab.engine:engine.py:455 event=tripwire_skipped reason=no_baseline count=1
+WARNING  daolab.engine:engine.py:455 event=tripwire_skipped reason=no_baseline count=2
+WARNING  daolab.engine:engine.py:455 event=tripwire_skipped reason=no_baseline count=3
+______ test_controller_side_failures_fail_closed_before_any_capture[swap] ______
+
+world = <tests.test_snapshots.World object at 0x70dd613ba390>, fake_age = []
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x70dd613b80e0>
+break_it = 'swap'
+
+    @pytest.mark.parametrize("break_it", ["storage", "swap", "age"])
+    def test_controller_side_failures_fail_closed_before_any_capture(world, fake_age, monkeypatch,
+                                                                    break_it):
+        if break_it == "storage":
+            monkeypatch.setattr(snapshots.shutil, "disk_usage",
+                                lambda _p: types.SimpleNamespace(free=1))
+            want = "storage_low"
+        elif break_it == "swap":
+            def unsafe(*a, **k):
+                raise hostcheck.HostCheckError(hostcheck.UNSAFE)
+            monkeypatch.setattr(hostcheck, "require_safe_swap", unsafe)
+            want = "swap_unsafe"
+        else:
+            def broken():
+                raise agecli.AgeError(agecli.KEYGEN_FAILED)
+            monkeypatch.setattr(agecli, "keygen", broken)
+            want = "age_error"
+        s = Spy(world.db, world.rid)
+        models.create_job(world.db, world.rid, "cleanup")
+        tick(world.db, s)
+        assert "capture" not in s.order and "wipe" not in s.order
+>       assert world.rows()[0]["state"] == "failed" and files_under(world.root) == []
+               ^^^^^^^^^^^^^^^
+E       IndexError: list index out of range
+
+tests/test_engine_snapshot.py:273: IndexError
+------------------------------ Captured log call -------------------------------
+WARNING  daolab.engine:engine.py:455 event=tripwire_skipped reason=no_baseline count=1
+WARNING  daolab.engine:engine.py:455 event=tripwire_skipped reason=no_baseline count=2
+WARNING  daolab.engine:engine.py:455 event=tripwire_skipped reason=no_baseline count=3
+______ test_controller_side_failures_fail_closed_before_any_capture[age] _______
+
+world = <tests.test_snapshots.World object at 0x70dd61363f50>
+fake_age = ['swap']
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x70dd613622a0>
+break_it = 'age'
+
+    @pytest.mark.parametrize("break_it", ["storage", "swap", "age"])
+    def test_controller_side_failures_fail_closed_before_any_capture(world, fake_age, monkeypatch,
+                                                                    break_it):
+        if break_it == "storage":
+            monkeypatch.setattr(snapshots.shutil, "disk_usage",
+                                lambda _p: types.SimpleNamespace(free=1))
+            want = "storage_low"
+        elif break_it == "swap":
+            def unsafe(*a, **k):
+                raise hostcheck.HostCheckError(hostcheck.UNSAFE)
+            monkeypatch.setattr(hostcheck, "require_safe_swap", unsafe)
+            want = "swap_unsafe"
+        else:
+            def broken():
+                raise agecli.AgeError(agecli.KEYGEN_FAILED)
+            monkeypatch.setattr(agecli, "keygen", broken)
+            want = "age_error"
+        s = Spy(world.db, world.rid)
+        models.create_job(world.db, world.rid, "cleanup")
+        tick(world.db, s)
+        assert "capture" not in s.order and "wipe" not in s.order
+>       assert world.rows()[0]["state"] == "failed" and files_under(world.root) == []
+               ^^^^^^^^^^^^^^^
+E       IndexError: list index out of range
+
+tests/test_engine_snapshot.py:273: IndexError
+------------------------------ Captured log call -------------------------------
+WARNING  daolab.engine:engine.py:455 event=tripwire_skipped reason=no_baseline count=1
+WARNING  daolab.engine:engine.py:455 event=tripwire_skipped reason=no_baseline count=2
+WARNING  daolab.engine:engine.py:455 event=tripwire_skipped reason=no_baseline count=3
+__________ test_a_stale_capturing_row_becomes_failed_on_the_next_tick __________
+
+world = <tests.test_snapshots.World object at 0x70dd613633b0>, fake_age = []
+
+    def test_a_stale_capturing_row_becomes_failed_on_the_next_tick(world, fake_age):
+        jid = models.create_job(world.db, world.rid, "cleanup")
+        snapshots.begin_capture(world.db, world.res(), world.key(), job_id=jid)
+        models.update(world.db, "jobs", jid, {"state": "failed", "finished_at": models.utcnow()})
+        tick(world.db, MockRunner())
+>       assert world.rows()[0]["state"] == "failed"
+               ^^^^^^^^^^^^^^^
+E       IndexError: list index out of range
+
+tests/test_engine_snapshot.py:341: IndexError
+------------------------------ Captured log call -------------------------------
+WARNING  daolab.snapshots:snapshots.py:402 event=snapshot_stale count=1
+__________ test_force_clean_retries_a_failed_capture_on_the_same_row ___________
+
+world = <tests.test_snapshots.World object at 0x70dd613a4980>
+fake_age = ['swap', 'keygen', ('encrypt_to', 'age1w35h6aqrxfv0j4cm7py82dsnkeulz9gtw35h6aqrxfv0j4cm7py82dsnke')]
+
+    def test_force_clean_retries_a_failed_capture_on_the_same_row(world, fake_age):
+        models.create_job(world.db, world.rid, "cleanup")
+        tick(world.db, Spy(world.db, world.rid, fail={"capture"}))
+>       [failed] = world.rows()
+        ^^^^^^^^
+E       ValueError: not enough values to unpack (expected 1, got 0)
+
+tests/test_engine_snapshot.py:387: ValueError
+------------------------------ Captured log call -------------------------------
+WARNING  daolab.engine:engine.py:455 event=tripwire_skipped reason=no_baseline count=1
+WARNING  daolab.engine:engine.py:455 event=tripwire_skipped reason=no_baseline count=2
+WARNING  daolab.engine:engine.py:455 event=tripwire_skipped reason=no_baseline count=3
+=============================== warnings summary ===============================
+.venv-220/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /home/akshay/xwire2/.venv-220/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_playbooks.py:1157: sshd not installed
+FAILED tests/test_engine_snapshot.py::test_a_bad_capture_result_fails_the_row_and_keeps_the_home[<lambda>-sha_mismatch]
+FAILED tests/test_engine_snapshot.py::test_a_bad_capture_result_fails_the_row_and_keeps_the_home[<lambda>-size_mismatch]
+FAILED tests/test_engine_snapshot.py::test_a_bad_capture_result_fails_the_row_and_keeps_the_home[<lambda>-bad_report0]
+FAILED tests/test_engine_snapshot.py::test_a_bad_capture_result_fails_the_row_and_keeps_the_home[<lambda>-bad_report1]
+FAILED tests/test_engine_snapshot.py::test_a_bad_capture_result_fails_the_row_and_keeps_the_home[<lambda>-bad_report2]
+FAILED tests/test_engine_snapshot.py::test_a_refused_capture_fails_the_row_and_keeps_the_home
+FAILED tests/test_engine_snapshot.py::test_controller_side_failures_fail_closed_before_any_capture[storage]
+FAILED tests/test_engine_snapshot.py::test_controller_side_failures_fail_closed_before_any_capture[swap]
+FAILED tests/test_engine_snapshot.py::test_controller_side_failures_fail_closed_before_any_capture[age]
+FAILED tests/test_engine_snapshot.py::test_a_stale_capturing_row_becomes_failed_on_the_next_tick
+FAILED tests/test_engine_snapshot.py::test_force_clean_retries_a_failed_capture_on_the_same_row
+11 failed, 1606 passed, 1 skipped, 1 warning in 1916.22s (0:31:56)
+exit: 1

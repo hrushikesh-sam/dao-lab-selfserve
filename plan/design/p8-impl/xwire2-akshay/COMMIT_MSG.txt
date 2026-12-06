@@ -1,0 +1,99 @@
+Wire due snapshot deletions and home discards into the tick (X-WIRE-2)
+
+What
+- engine.tick runs two new steps after X-WIRE-1's ticket sweep and due lost-key resets, before
+  the orphan sweep:
+  1. Due snapshot deletions: snapshot_holds.due_deletions(conn, now), then
+     snapshot_holds.delete_snapshot(conn, row) for each (files, then the row, then the
+     snapshot_delete audit). One BEGIN IMMEDIATE (the rows are read under the write lock, so an
+     owner's cancel can't race the delete), one SAVEPOINT per row: a failing row is rolled back,
+     logged ("snapshot delete failed: <class>") and the others go on. Rows in state `failed` are
+     skipped (see Why). The count is logged only when > 0.
+  2. Home discards: every approved, unexecuted home_discard whose execute_after has passed. The
+     approval waits while the setup is busy: a reservation queued/provisioning/ready/active/
+     cleaning/quarantined, a pending or running job on one of its reservations, or availability
+     not `available`. Otherwise home_wipe.yml (daolab_wipe_allowed true), then verify_clean with
+     the home check, for that setup only, with a setup context (reservation_id 0, the setup's
+     members, no VMs, leases or access password). Only when both succeed: the execution CAS
+     (executed_at = the tick's now) and the audit home_discard_execute, in one transaction.
+     Failures are logged with a fixed code (wipe_failed, not_clean, no_dpu, unknown_setup or the
+     error class) and the approval stays unexecuted: the next tick tries again. The approval is
+     read again just before its wipe.
+- keys.execute_due_resets now gets snapshot_holds.delete_snapshot as its callback.
+- models.AUDIT_ACTIONS lists home_discard_execute.
+- tests/conftest.py: an autouse fixture points settings.ticket_dir and DAOLAB_TICKET_DIR at
+  <tmp_path>/tickets-unused (not created) for every test, so no tick, sweep or engine
+  subprocess (the e2e test starts one) can touch the real /run/daolab/tickets.
+
+Why
+- B-108a provides due_deletions/delete_snapshot and the home_discard approvals; executing them
+  is engine work (p8-task-breakdown X-WIRE; DDL v4.1 §3.6: home_discard executed_at is "set
+  after the engine discards the home").
+- Item 2 comparison: snapshot_holds.delete_snapshot and B-109c's snapshots.delete_snapshot
+  behave the same (same file helper, missing file fine, same DELETE, same snapshot_delete audit
+  and detail, neither opens a transaction); the only difference is that the root is read from
+  config.settings per call instead of being bound once per tick (same value).
+- Failed rows are skipped (Akshay's decision, option C): due_deletions returns failed rows at
+  once (design:112), but B-109c keeps a failed row so the reservation's retry reuses it (D-7-4,
+  DDL v4.1 §3.5); deleting it broke 11 of B-109c's tests, including
+  test_force_clean_retries_a_failed_capture_on_the_same_row. When failed rows go is for Rama.
+- The wider "busy" rule only delays an irreversible wipe (accepted by Akshay).
+
+Files
+- service/engine.py: snapshot_holds import; _execute_due_resets callback; new
+  _delete_due_snapshots, _due_home_discards, _still_due, _discard_setup, _setup_busy,
+  _setup_context, _discard_sink, _discard_home, _discard_homes; tick order; module docstring.
+- service/models.py: AUDIT_ACTIONS += "home_discard_execute".
+- tests/conftest.py: autouse _ticket_dir_under_tmp_path.
+- tests/test_engine_wiring2.py (new, 33 tests).
+- scripts/acceptance/mock_suite.sh: test_engine_wiring2.py in the lifecycle group.
+- service/runner.py: not changed (wipe and verify_clean already take a context).
+
+Changed existing tests
+- None. A test-only stub in tests/test_engine_wiring.py was tried and withdrawn; that file is
+  identical to BASE.
+
+Verified (logs in the evidence folder)
+- Baseline at BASE, .venv (ansible-core 2.21.6), full suite: 3054 passed, 5 skipped.
+- Red before the code: 25 failed for the missing steps; red for the failed-row rule: 19 failed,
+  all because the tick deleted the failed row.
+- Final A, .venv, full suite: 3087 passed, 5 skipped, 0 failed (the same 5 skips as BASE).
+- Final B, .venv-220 (ansible-core 2.20.11), the 34 test files that mention ansible + the new
+  file: 1618 passed, 1 skipped, 0 failed.
+- Final C not needed (no tests/dpu or DPU script touched).
+- The patch applies to BASE in a fresh worktree and gives this tree; git diff --cached --check
+  clean.
+
+Interface
+- Uses snapshot_holds.due_deletions(conn, now: str), snapshot_holds.delete_snapshot(conn, row)
+  (no transaction of its own; the engine provides it), keys.execute_due_resets(conn, now,
+  delete_snapshot), runner wipe(ctx, step, allowed=True) and verify_clean(ctx, step).
+- Reads admin_approvals directly (action 'home_discard', state 'approved', executed_at NULL,
+  execute_after <= now; NULL execute_after is not due) and does its execution CAS; approvals.py
+  has no helper for this.
+- New audit action home_discard_execute: detail {approval_id, setup_id, status}, status
+  "executed" or "approval_changed". Logs: counts, approval ids and fixed codes only.
+
+For Rama
+- Cancel race (needs a DDL change): an owner who cancels while the home wipe runs (minutes) is
+  too late; the wipe has happened. The engine then does not mark the approval executed, audits
+  status "approval_changed" and logs a warning. Closing it needs a claim column or state.
+- Failed snapshot rows: due_deletions returns them at once, but B-109c reuses them on a retry
+  (D-7-4), so the engine skips them for now. Please decide when a failed row may go (e.g.
+  reservation released, no pending/running job, not dirty) and put that rule in due_deletions;
+  the engine can then drop its skip.
+- approvals.py has no due/execute helper for home_discard; the engine does the query and CAS.
+- snapshot_holds.py starts with a UTF-8 BOM (harmless).
+
+Follow-ups
+- Item 5 (log the ticket sweep only when it removed > 0) dropped: the line is logged by
+  service/tickets.py:198/:216 (Rama's) and tests/test_engine_wiring.py:129 expects it.
+- Backoff for a home discard that keeps failing (today it re-runs both playbooks every tick).
+- engine._snapshot_prune still uses snapshots.delete_snapshot with a bound root; it could switch
+  to snapshot_holds.delete_snapshot too.
+
+Patch
+- Evidence: branch akshay-p8-gate, plan/design/p8-impl/xwire2-akshay/
+- XWIRE2-engine-wiring.patch sha256
+  2a56ccc08e99110c64d6a910331642a438057f353cc21050a92339e7ed0cdaac
+- tree 2fdcc5d961ec0a616d84114db043a6ea0cbd9a97 on base 9007aa9
