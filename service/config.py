@@ -7,7 +7,6 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-
 @dataclass(frozen=True)
 class Settings:
     db_path: str
@@ -59,6 +58,7 @@ class Settings:
     ticket_dir: str
     snapshot_root: str
     snapshot_cap_bytes: int
+    snapshot_quota_per_user: int
     ssh_known_hosts: str
     restore_timeout_sec: int
     tripwire_dir: str
@@ -125,6 +125,7 @@ class Settings:
             # A path and a number, not secrets.
             snapshot_root=env("DAOLAB_SNAPSHOT_ROOT", "./var/snapshots"),
             snapshot_cap_bytes=_cap_bytes(env("DAOLAB_SNAPSHOT_CAP_BYTES", "536870912")),
+            snapshot_quota_per_user=int(env("DAOLAB_SNAPSHOT_QUOTA_PER_USER", "3")),
             # B-110: the restore runs its DPU script over plain ssh (S on stdin, errata E-5) with
             # strict host key checking against this known_hosts file (Ansible's default today),
             # and stops it after restore_timeout_sec (must stay below job_timeout_sec). A path
@@ -136,13 +137,11 @@ class Settings:
             tripwire_dir=env("DAOLAB_TRIPWIRE_DIR", "./deploy/tripwire"),
         )
 
-
 def _cap_bytes(text: str) -> int:
     value = int(text)
     if not 1 <= value <= 2 ** 40:
         raise ValueError(f"DAOLAB_SNAPSHOT_CAP_BYTES must be 1 .. 2**40, got {value}")
     return value
-
 
 # F-5-1b: load_dotenv() copied .env into os.environ, and ansible-runner writes the whole process
 # environment to artifacts/<ident>/command at the start of every run (no switch for it). The
@@ -151,11 +150,9 @@ def _cap_bytes(text: str) -> int:
 # become-password file), so they leave the environment.
 SECRET_ENV = ("DAOLAB_INTERNAL_SECRET", "DAOLAB_AUTHZ_SECRET", "DAOLAB_TOKEN")
 
-
 def scrub_secret_env() -> None:
     for name in SECRET_ENV:
         os.environ.pop(name, None)
-
 
 settings = Settings.from_env()
 scrub_secret_env()

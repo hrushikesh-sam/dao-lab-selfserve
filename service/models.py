@@ -532,6 +532,7 @@ AUDIT_ACTIONS = (
     "key_enroll", "key_activate", "approval_request", "approval_decide",
     "key_reset_execute", "key_reset_noop", "approval_cancel",
     "snapshot_capture", "snapshot_delete",             # B-109c (snapshot_delete: B-108a reuses it)
+    "snapshot_hold", "snapshot_hold_cancel", "setup_snapshots",  # B-108a
     "snapshot_restore",                                # B-110
     "tripwire_accept", "tripwire_rebaseline",          # B-112b-2 (class, count, version only)
 )

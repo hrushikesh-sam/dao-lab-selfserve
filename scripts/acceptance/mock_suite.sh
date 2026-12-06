@@ -54,7 +54,7 @@ files_of() {
       tests/test_playbooks_tripwire.py
       tests/test_playbooks_cleanup_residue.py
       tests/test_force_clean.py" ;;
-    # keys, approvals, lost-key reset, schema, retention, the 30-user capacity test
+    # keys, approvals, lost-key reset, schema, retention, snapshots, the 30-user capacity test
     lifecycle) echo "
       tests/test_agecli.py
       tests/test_keys.py
@@ -63,6 +63,9 @@ files_of() {
       tests/test_approvals.py
       tests/test_migration_14.py
       tests/test_migrations_guard.py
+      tests/test_snapshot_holds.py
+      tests/test_api_snapshots.py
+      tests/test_api_booking_snapshots.py
       tests/test_engine_wiring.py
       tests/test_acceptance_capacity.py" ;;
     dashboard) echo "
