@@ -33,28 +33,34 @@ def _commit(conn: sqlite3.Connection) -> None:
 
 
 def rotation_status(conn: sqlite3.Connection, user_id: int) -> dict:
+    """Where the user's rotation stands. old_key_id is the latest retired key (None before the
+    first activation); remaining counts the user's saved and capturing snapshots on ANY retired
+    key; snapshot_ids lists only the saved ones (a capturing row can't be rewrapped yet)."""
     active = conn.execute(
-        "SELECT id FROM keys WHERE user_id = ? AND state = 'active' ORDER BY id DESC LIMIT 1",
+        "SELECT id, fingerprint FROM keys WHERE user_id = ? AND state = 'active' ORDER BY id DESC LIMIT 1",
         (user_id,)).fetchone()
     if active is None:
-        return {"active_key_id": None, "old_key_id": None, "new_key_id": None,
-                "remaining": 0, "snapshot_ids": []}
+        return {"active_key_id": None, "active_fingerprint": None, "old_key_id": None,
+                "new_key_id": None, "remaining": 0, "capturing": 0, "snapshot_ids": []}
     old = conn.execute(
         """SELECT id FROM keys
            WHERE user_id = ? AND state = 'retired' AND id < ?
            ORDER BY id DESC LIMIT 1""",
         (user_id, active["id"])).fetchone()
     if old is None:
-        return {"active_key_id": active["id"], "old_key_id": None, "new_key_id": None,
-                "remaining": 0, "snapshot_ids": []}
+        return {"active_key_id": active["id"], "active_fingerprint": active["fingerprint"],
+                "old_key_id": None, "new_key_id": None, "remaining": 0, "capturing": 0,
+                "snapshot_ids": []}
     rows = conn.execute(
-        """SELECT public_id FROM snapshots
-           WHERE user_id = ? AND key_id = ? AND state IN ('saved', 'capturing')
+        """SELECT public_id, state FROM snapshots
+           WHERE user_id = ? AND state IN ('saved', 'capturing')
+             AND key_id IN (SELECT id FROM keys WHERE user_id = ? AND state = 'retired')
            ORDER BY id""",
-        (user_id, old["id"])).fetchall()
-    ids = [r["public_id"] for r in rows]
-    return {"active_key_id": active["id"], "old_key_id": old["id"], "new_key_id": active["id"],
-            "remaining": len(ids), "snapshot_ids": ids}
+        (user_id, user_id)).fetchall()
+    ids = [r["public_id"] for r in rows if r["state"] == "saved"]
+    return {"active_key_id": active["id"], "active_fingerprint": active["fingerprint"],
+            "old_key_id": old["id"], "new_key_id": active["id"],
+            "remaining": len(rows), "capturing": len(rows) - len(ids), "snapshot_ids": ids}
 
 
 def _rollback(conn: sqlite3.Connection) -> None:
@@ -111,7 +117,26 @@ def activate(conn: sqlite3.Connection, key_id: int, admin_row) -> None:
                    ORDER BY consumed_at DESC, id DESC LIMIT 1""",
                 (row["user_id"], row["fingerprint"], now)).fetchone()
             if challenge is None:
+                if conn.execute(
+                        """SELECT 1 FROM key_challenges
+                           WHERE user_id = ? AND purpose = 'rotate' AND target_ref = ?
+                             AND consumed_at IS NOT NULL LIMIT 1""",
+                        (row["user_id"], row["fingerprint"])).fetchone():
+                    raise KeyServiceError(
+                        "rotation_challenge_expired",
+                        "the user's rotation confirmation has expired; ask the user to run "
+                        "`daolab key rotate --confirm`, then activate again")
                 raise KeyServiceError("active_key_exists", "user already has an active key")
+            if conn.execute(
+                    """SELECT 1 FROM snapshots
+                       WHERE user_id = ? AND state IN ('saved', 'capturing')
+                         AND key_id IN (SELECT id FROM keys WHERE user_id = ? AND state = 'retired')
+                       LIMIT 1""",
+                    (row["user_id"], row["user_id"])).fetchone():
+                raise KeyServiceError(
+                    "rotation_incomplete",
+                    "the user's previous rotation is incomplete: snapshots remain on a retired "
+                    "key; the user must run `daolab key rotate --complete` first")
             conn.execute("UPDATE keys SET state = 'retired', updated_at = ? WHERE id = ? AND state = 'active'",
                          (now, active["id"]))
             rotated_old = active["id"]
