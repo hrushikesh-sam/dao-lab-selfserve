@@ -125,6 +125,11 @@
   </div>
 
   <section>
+    <h2>Quarantined setups</h2>
+    <div class="hint" style="padding:8px 16px">Residue kinds: <code>home:lab</code>, <code>tripwire:&lt;class&gt;:&lt;count&gt;</code>, <code>restore_incomplete:&lt;public_id&gt;</code>. Use Force clean or resolve the tripwire/approval before releasing.</div>
+  </section>
+
+  <section>
     <h2>All reservations</h2>
     <table id="all-res">
       <thead><tr><th>id</th><th>user</th><th>usecase</th><th>setup</th><th>state</th><th>slot</th><th></th></tr></thead>
@@ -136,6 +141,23 @@
   <section id="res-detail" hidden>
     <h2 id="res-detail-title">Reservation</h2>
     <div class="body" id="res-detail-body"></div>
+  </section>
+
+  <section>
+    <h2>Pending keys</h2>
+    <table id="admin-keys">
+      <thead><tr><th>fingerprint</th><th>state</th><th>user</th><th>created</th><th>activated</th><th></th></tr></thead>
+      <tbody id="admin-keys-body"></tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>Approvals queue</h2>
+    <table id="admin-approvals">
+      <thead><tr><th>id</th><th>action</th><th>target</th><th>requested_by</th><th>decided_by</th><th>state</th><th>action</th></tr></thead>
+      <tbody id="admin-approvals-body"></tbody>
+    </table>
+    <div class="hint" style="padding:8px 16px">Request/approve/reject are admin actions. You cannot approve or reject your own request.</div>
   </section>
 
   <section>
@@ -310,14 +332,17 @@ function renderDetail() {
   };
   body.append(kv("availability", badge(s.availability || "available",
                                         AVAIL_BADGE[s.availability] || "b-grey")));
+  const snapWrap = document.createElement("div");
+  if (window.DaolabViews) DaolabViews.renderSetupSnapshotControls(snapWrap, s.name, s.snapshot_enabled);
+  body.append(snapWrap);
   if (s.availability === "quarantined" || dirty.length) {
     const box = document.createElement("div");
     box.className = "quarantine";
     box.append(text("b", "quarantined"), document.createTextNode(" — cleanup could not prove the testbed clean; new deploys wait until it is."));
-    dirty.forEach(d => {
-      box.append(text("div", "#" + d.id + " " + d.user + " " + d.usecase + " (" + d.state + "): "
-                            + (d.residue || "no residue recorded"), "residue"));
-    });
+    const residueWrap = document.createElement("div");
+    if (window.DaolabViews) DaolabViews.renderQuarantineResidue(residueWrap, dirty);
+    else dirty.forEach(d => { box.append(text("div", "#" + d.id + " " + d.user + " " + d.usecase + " (" + d.state + "): " + (d.residue || "no residue recorded"), "residue")); });
+    box.append(residueWrap);
     const actions = document.createElement("div");
     actions.append(button("Force clean (reconcile, then verify)", null, "force-clean",
                           {name: s.name, skip: "false"}));
@@ -326,6 +351,7 @@ function renderDetail() {
     box.append(actions);
     body.append(box);
   }
+
   const caps = document.createElement("span");
   s.capabilities.forEach(c => caps.append(text("span", c, "cap")));
   body.append(kv("capabilities", caps));
@@ -728,10 +754,51 @@ function poll(fn, ms) {
 
 wireActions();
 boot();
-poll(refresh, POLL_MS);
+poll(() => refresh(), POLL_MS);
 setInterval(() => {
   if (BUSY && !document.hidden && getToken() && ME && ME.role === "admin") refresh();
 }, FAST_MS);
+</script>
+<script src="/dashboard/snapshots.js"></script>
+<script>
+async function loadAdminExtras() {
+  if (!window.DaolabViews) return;
+  try {
+    const [keys, approvals] = await Promise.all([api('/admin/keys'), api('/admin/approvals')]);
+    DaolabViews.renderKeys(document.getElementById('admin-keys-body'), keys, {admin:true});
+    DaolabViews.renderAdminApprovals(document.getElementById('admin-approvals-body'), approvals, ME ? ME.id : null);
+  } catch (e) { reportError(e); }
+}
+async function activateKey(id) {
+  try { await api('/admin/keys/' + id + '/activate', {method:'POST'}); showBanner('key activated', null, true); await loadAdminExtras(); }
+  catch (e) { reportError(e); }
+}
+async function approveApproval(id) {
+  try { await api('/admin/approvals/' + id + '/approve', {method:'POST'}); showBanner('approval approved', null, true); await loadAdminExtras(); }
+  catch (e) { reportError(e); }
+}
+async function rejectApproval(id) {
+  try { await api('/admin/approvals/' + id + '/reject', {method:'POST'}); showBanner('approval rejected', null, true); await loadAdminExtras(); }
+  catch (e) { reportError(e); }
+}
+async function setSnapshotFlag(name, enabled) {
+  try {
+    await api('/admin/setups/' + encodeURIComponent(name) + '/snapshots', {method:'POST', body:{enabled: enabled}});
+    showBanner('setup snapshots ' + (enabled ? 'enabled' : 'disabled'), null, true);
+    await refresh();
+  } catch (e) { reportError(e); }
+}
+const _refreshAdmin0 = refresh;
+refresh = async function() { await _refreshAdmin0(); await loadAdminExtras(); };
+document.addEventListener('click', ev => {
+  const t = ev.target.closest?.('[data-action]');
+  if (!t) return;
+  const a = t.dataset.action;
+  if (a === 'activate-key') activateKey(Number(t.dataset.id));
+  else if (a === 'approve-approval') approveApproval(Number(t.dataset.id));
+  else if (a === 'reject-approval') rejectApproval(Number(t.dataset.id));
+  else if (a === 'set-snapshot-flag') setSnapshotFlag(t.dataset.name, t.dataset.enabled === 'true');
+});
 </script>
 </body>
 </html>

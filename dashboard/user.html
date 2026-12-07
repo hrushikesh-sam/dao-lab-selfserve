@@ -121,6 +121,31 @@
   </section>
 
   <section>
+    <h2>My keys</h2>
+    <table id="my-keys">
+      <thead><tr><th>fingerprint</th><th>state</th><th>created</th><th>activated</th><th></th></tr></thead>
+      <tbody id="keys-body"></tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>My snapshots</h2>
+    <table id="my-snapshots">
+      <thead><tr><th>public_id</th><th>setup</th><th>created</th><th>state</th><th>held</th><th>action</th></tr></thead>
+      <tbody id="snapshots-body"></tbody>
+    </table>
+    <div class="hint" style="padding:8px 16px">Destructive actions need your local key; run the CLI command shown.</div>
+  </section>
+
+  <section>
+    <h2>Approvals</h2>
+    <table id="my-approvals">
+      <thead><tr><th>id</th><th>action</th><th>target</th><th>state</th><th>cancel</th></tr></thead>
+      <tbody id="my-approvals-body"></tbody>
+    </table>
+  </section>
+
+  <section>
     <h2>My reservations</h2>
     <table id="reservations">
       <thead><tr><th>id</th><th>usecase</th><th>setup</th><th>state</th><th>slot</th><th></th></tr></thead>
@@ -836,8 +861,24 @@ function poll(fn, ms) {
 
 wireActions();
 boot();
-poll(refresh, POLL_MS);
+poll(() => refresh(), POLL_MS);
 setInterval(() => { if (FAST && !document.hidden && getToken()) loadReservations().catch(reportError); }, FAST_MS);
+</script>
+<script src="/dashboard/snapshots.js"></script>
+<script>
+async function loadKeysAndSnapshots() {
+  if (!window.DaolabViews) return;
+  try {
+    const [keys, snaps, approvals] = await Promise.all([
+      api("/keys"), api("/snapshots"), api("/approvals")
+    ]);
+    DaolabViews.renderKeys(document.getElementById("keys-body"), keys, {});
+    DaolabViews.renderSnapshots(document.getElementById("snapshots-body"), snaps);
+    DaolabViews.renderMyApprovals(document.getElementById("my-approvals-body"), approvals);
+  } catch (e) { reportError(e); }
+}
+const _refresh0 = refresh;
+refresh = async function() { await _refresh0(); await loadKeysAndSnapshots(); };
 </script>
 </body>
 </html>

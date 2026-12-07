@@ -531,6 +531,7 @@ def setups(user: sqlite3.Row = Depends(require_admin),
             "members": members, "links": models.from_json(s["links"]),
             "diagram": s["diagram"],
             "availability": s["availability"],
+            "snapshot_enabled": bool(s["snapshot_enabled"]) if "snapshot_enabled" in s.keys() else None,
             "held_by": reservation_summary(conn, hold) if hold else None,
             "queue": [reservation_summary(conn, r) for r in models.queued_for(conn, s["id"])],
             "dirty": [_dirty_object(conn, r) for r in models.dirty_reservations(conn, s["id"])],
@@ -1653,3 +1654,9 @@ def user_page():
 @app.get("/admin.html")
 def admin_page():
     return _page("admin.html")
+
+@app.get("/dashboard/snapshots.js")
+def dashboard_snapshots_js():
+    return FileResponse(os.path.join(config.settings.dashboard_dir, "snapshots.js"),
+                        media_type="application/javascript",
+                        headers={"Content-Security-Policy-Report-Only": PAGE_CSP})
