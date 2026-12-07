@@ -13,6 +13,7 @@ import re
 import secrets
 import sqlite3
 import string
+import tempfile
 import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
@@ -186,6 +187,22 @@ class ChallengeAnswer(BaseModel):
     model_config = ConfigDict(extra="forbid")
     challenge_id: int
     nonce_b64: str
+
+
+class RotationConfirm(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    challenge_id: int
+    nonce_b64: str
+    fingerprint: str
+
+
+AGE_FILE_HEADER = b"age-encryption.org/v1\n"       # binary age output starts with this line
+
+
+class SnapshotKeyAgeUpload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    key_age_b64: str
+    key_id: int
 
 class RestoreRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -731,6 +748,38 @@ def my_keys(user: sqlite3.Row = Depends(current_user),
         """SELECT id, fingerprint, state, created_at, activated_at FROM keys
            WHERE user_id = ? ORDER BY id""", (user["id"],)).fetchall()
     return [_key_object(row) for row in rows]
+
+
+@app.get("/keys/rotation")
+def my_key_rotation(user: sqlite3.Row = Depends(current_user),
+                    conn: sqlite3.Connection = Depends(db_conn)):
+    return keys.rotation_status(conn, user["id"])
+
+
+@app.post("/keys/rotation/confirm")
+def confirm_key_rotation(body: RotationConfirm, user: sqlite3.Row = Depends(current_user),
+                         conn: sqlite3.Connection = Depends(db_conn)):
+    nonce = _decode_nonce(body.nonce_b64)
+    if not isinstance(body.fingerprint, str) or not challenges.FINGERPRINT_RE.fullmatch(body.fingerprint):
+        raise DaolabError("validation_error", 422, "fingerprint: invalid")
+    row = conn.execute(
+        "SELECT id FROM keys WHERE user_id = ? AND state = 'pending' AND fingerprint = ?",
+        (user["id"], body.fingerprint)).fetchone()
+    if row is None:
+        raise DaolabError("not_found", 404, "pending key not found")
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        challenges.consume(conn, body.challenge_id, user, "rotate", body.fingerprint, nonce, models.utcnow())
+        models.audit(conn, user["username"], "key_rotate_confirm", "key", row["id"],
+                     {"key_id": row["id"], "fingerprint": body.fingerprint})
+        conn.execute("COMMIT")
+    except challenges.ChallengeError as exc:
+        conn.execute("ROLLBACK")
+        _raise_service(exc)
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    return {"ok": True, "fingerprint": body.fingerprint}
 
 @app.get("/admin/keys")
 def admin_keys(state: Literal["pending", "active", "retired", "revoked"] | None = None,
@@ -1395,6 +1444,70 @@ def _snapshot_file(public_id: str, kind: str, user, conn):
 def snapshot_key(public_id: str, user: sqlite3.Row = Depends(current_user),
                  conn: sqlite3.Connection = Depends(db_conn)):
     return _snapshot_file(public_id, "key", user, conn)
+
+
+@app.put("/snapshots/{public_id}/key.age")
+def snapshot_key_rewrap(public_id: str, body: SnapshotKeyAgeUpload,
+                        user: sqlite3.Row = Depends(current_user),
+                        conn: sqlite3.Connection = Depends(db_conn)):
+    """B-106b: replace key.age with the client's rewrap to the user's new active key. The client
+    is trusted for its own data (the API can't open key.age), so only the shape is checked. The
+    row checks, the file write and the row update run in one write transaction; a crash between
+    os.replace and COMMIT leaves a file the new identity opens and a row on the old key, which
+    `daolab key rotate --complete` repairs by uploading the same bytes again."""
+    try:
+        data = base64.b64decode(body.key_age_b64, validate=True)
+    except (binascii.Error, ValueError):
+        raise DaolabError("validation_error", 422, "key_age_b64: invalid")
+    if not data or len(data) > 65536:
+        raise DaolabError("validation_error", 422, "key_age_b64: invalid")
+    if not data.startswith(AGE_FILE_HEADER):
+        raise DaolabError("validation_error", 422, "key_age_b64: not an age file")
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        row = conn.execute(
+            "SELECT * FROM snapshots WHERE public_id = ? AND user_id = ?", (public_id, user["id"])).fetchone()
+        if row is None:
+            raise DaolabError("not_found", 404, "snapshot not found")
+        if row["state"] == "capturing":
+            raise DaolabError("snapshot_capturing", 409, "snapshot is still capturing; retry later")
+        if row["state"] != "saved":
+            raise DaolabError("invalid_state", 409, "snapshot is not rewritable")
+        key = conn.execute("SELECT * FROM keys WHERE id = ? AND user_id = ?", (body.key_id, user["id"])).fetchone()
+        if key is None or key["state"] != "active":
+            raise DaolabError("validation_error", 422, "key_id: active key required")
+        old_key = conn.execute("SELECT state FROM keys WHERE id = ?", (row["key_id"],)).fetchone()
+        if old_key is None or old_key["state"] != "retired":
+            raise DaolabError("invalid_state", 409, "snapshot is not awaiting rotation")
+        path = snapshots.paths(config.settings.snapshot_root, user["id"], public_id)["key"]
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=os.path.dirname(path))
+        try:
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(data)
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, path)
+        except BaseException:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
+        cur = conn.execute(
+            """UPDATE snapshots SET key_id = ?, updated_at = ?
+               WHERE id = ? AND key_id = ? AND state = 'saved'""",
+            (body.key_id, models.utcnow(), row["id"], row["key_id"]))
+        if cur.rowcount != 1:
+            raise DaolabError("conflict", 409, "snapshot changed during the upload; retry")
+        models.audit(conn, user["username"], "snapshot_rewrap", "snapshot", row["id"],
+                     {"public_id": public_id, "old_key_id": row["key_id"], "new_key_id": body.key_id})
+        conn.execute("COMMIT")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    return {"ok": True, "public_id": public_id, "key_id": body.key_id}
 
 @app.get("/snapshots/{public_id}/hdr.json")
 def snapshot_hdr(public_id: str, user: sqlite3.Row = Depends(current_user),

@@ -260,8 +260,192 @@ def cmd_key_status(args) -> int:
     return 0
 
 
+def _write_identity_file(path: str, identity: bytes) -> None:
+    parent = os.path.dirname(path) or "."
+    if os.path.islink(parent):
+        _die("unsafe identity directory")
+    if not os.path.isdir(parent):
+        if os.path.lexists(parent):
+            _die("unsafe identity directory")
+        os.makedirs(parent, mode=0o700)
+        if os.name == "posix":
+            os.chmod(parent, 0o700)
+    elif os.name == "posix":
+        info = os.stat(parent)
+        if info.st_uid != os.getuid() or info.st_mode & 0o022:
+            _die("unsafe identity directory")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(path, flags, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(identity)
+            fh.flush()
+            os.fsync(fh.fileno())
+    except OSError:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+        raise
+
+
+def _read_identity_files(*paths: str) -> list[bytes]:
+    out = []
+    for path in paths:
+        try:
+            with open(path, "rb") as fh:
+                out.append(fh.read())
+        except OSError as exc:
+            _die(f"cannot read identity file: {type(exc).__name__}")
+    return out
+
+
+def _new_key_is_active(status: dict, new_fp: str) -> bool:
+    return status.get("old_key_id") is not None and status.get("active_fingerprint") == new_fp
+
+
+NOT_ACTIVE = ("the new key is not active yet: ask an admin to activate it, then run "
+              "`daolab key rotate --complete` again (identity files unchanged)")
+
+
+def _unwrap_with(identity: bytes, sealed: bytes) -> bytes:
+    """S from key.age bytes, through a 0600 file in a fresh temp dir removed before returning."""
+    tmpdir = tempfile.mkdtemp(prefix="daolab-rotate-")
+    key_path = os.path.join(tmpdir, "key.age")
+    try:
+        fd = os.open(key_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(sealed)
+        return agecli.decrypt_file(identity, key_path)
+    finally:
+        for target, remove in ((key_path, os.unlink), (tmpdir, os.rmdir)):
+            try:
+                remove(target)
+            except OSError:
+                pass
+
+
+def _rewrap(public_id: str, old_identity: bytes, new_identity: bytes, new_recipient: str,
+            new_key_id: int) -> None:
+    sealed = cast("bytes", _api("GET", f"/snapshots/{public_id}/key.age", raw=True))
+    try:
+        try:
+            s = _unwrap_with(old_identity, sealed)
+        except agecli.AgeError as old_exc:
+            # crash window: the API replaced key.age but did not update the row. If the new
+            # identity opens it, upload the same bytes again so the row update completes.
+            try:
+                s = _unwrap_with(new_identity, sealed)
+            except agecli.AgeError:
+                raise old_exc from None
+            del s
+            key_age = sealed
+        else:
+            key_age = agecli.encrypt_to(new_recipient, s)
+            del s
+    except agecli.AgeError as exc:
+        _die(exc.message)
+    except OSError as exc:
+        _die(f"cannot prepare key.age: {type(exc).__name__}")
+    _api("PUT", f"/snapshots/{public_id}/key.age",
+         {"key_age_b64": base64.b64encode(key_age).decode("ascii"), "key_id": new_key_id})
+
+
+def _rotate_complete(identity_path: str, new_path: str) -> int:
+    old_identity, new_identity = _read_identity_files(identity_path, new_path)
+    try:
+        new_recipient = agecli.recipient_of(new_identity)
+    except agecli.AgeError as exc:
+        _die(exc.message)
+    new_fp = keys.fingerprint(new_recipient)
+    status = cast("dict", _api("GET", "/keys/rotation"))
+    if not _new_key_is_active(status, new_fp):
+        _die(NOT_ACTIVE)
+    for public_id in status.get("snapshot_ids") or []:
+        _rewrap(public_id, old_identity, new_identity, new_recipient, status["new_key_id"])
+    status = cast("dict", _api("GET", "/keys/rotation"))
+    capturing = status.get("capturing", 0)
+    if capturing:
+        _die(f"{capturing} snapshots still capturing; re-run --complete later")
+    if status.get("remaining", 0) != 0:
+        _die("rotation incomplete: snapshots remain on the old key")
+    if not _new_key_is_active(status, new_fp):           # re-checked right before the renames
+        _die(NOT_ACTIVE)
+    retired = identity_path + ".retired"
+    if os.path.lexists(retired):
+        _die("retired identity file already exists")
+    os.replace(identity_path, retired)
+    os.replace(new_path, identity_path)
+    print("rotation complete")
+    return 0
+
+
+def _rotate_confirm(new_path: str) -> int:
+    """Re-answer the rotate challenge for the existing .new identity (e.g. after the admin's
+    activation was refused as rotation_challenge_expired)."""
+    if not os.path.lexists(new_path):
+        _die("no rotation in progress: run `daolab key rotate` first")
+    new_identity, = _read_identity_files(new_path)
+    try:
+        new_recipient = agecli.recipient_of(new_identity)
+    except agecli.AgeError as exc:
+        _die(exc.message)
+    fp = keys.fingerprint(new_recipient)
+    rows = cast("list", _api("GET", "/keys"))
+    pending = [r for r in rows if r.get("state") == "pending" and r.get("fingerprint") == fp]
+    if not pending:
+        _die("no pending key matches the new identity: delete the .new identity file and run "
+             "`daolab key rotate` to start over")
+    challenge_id, nonce_b64 = answer("rotate", fp)
+    _api("POST", "/keys/rotation/confirm", {"challenge_id": challenge_id, "nonce_b64": nonce_b64, "fingerprint": fp})
+    print(f"pending key: {pending[0].get('id')}")
+    print(f"fingerprint: {fp}")
+    print("next: ask an admin to activate the pending key within 10 minutes, then run "
+          "`daolab key rotate --complete`")
+    return 0
+
+
+def cmd_key_rotate(args) -> int:
+    identity_path = os.path.expanduser(config.settings.identity_file)
+    new_path = identity_path + ".new"
+    if args.complete:
+        return _rotate_complete(identity_path, new_path)
+    if args.confirm:
+        return _rotate_confirm(new_path)
+
+    if os.path.lexists(new_path):
+        _die("a rotation is already in progress (the .new identity file exists): run "
+             "`daolab key rotate --confirm` if the activation was refused as expired, "
+             "`daolab key rotate --complete` once the new key is active, or delete the .new "
+             "file to start over (only while the new key is not active)")
+    try:
+        agecli.version()
+        new_identity, new_recipient = agecli.keygen()
+    except agecli.AgeError as exc:
+        _die(exc.message)
+    try:
+        _write_identity_file(new_path, new_identity)
+    except OSError as exc:
+        _die(f"cannot create identity file: {type(exc).__name__}")
+    try:
+        enrolled = cast("dict", _api("POST", "/keys", {"recipient": new_recipient}))
+    except SystemExit:
+        try:
+            os.unlink(new_path)
+        except OSError:
+            pass
+        raise
+    fp = enrolled.get("fingerprint") or keys.fingerprint(new_recipient)
+    challenge_id, nonce_b64 = answer("rotate", fp)
+    _api("POST", "/keys/rotation/confirm", {"challenge_id": challenge_id, "nonce_b64": nonce_b64, "fingerprint": fp})
+    print(f"pending key: {enrolled.get('id')}")
+    print(f"fingerprint: {fp}")
+    print("next: ask an admin to activate the pending key, then run `daolab key rotate --complete`")
+    return 0
+
+
 def cmd_key(args) -> int:
-    handler = {"init": cmd_key_init, "status": cmd_key_status}[args.key_command]
+    handler = {"init": cmd_key_init, "status": cmd_key_status, "rotate": cmd_key_rotate}[args.key_command]
     return handler(args)
 
 
@@ -454,6 +638,11 @@ def main() -> None:
     key_sub = p.add_subparsers(dest="key_command", required=True)
     key_sub.add_parser("init", help="create an identity locally and enroll its recipient")
     key_sub.add_parser("status", help="list your enrolled keys via the API")
+    r = key_sub.add_parser("rotate", help="rotate your local recovery key")
+    rot = r.add_mutually_exclusive_group()
+    rot.add_argument("--complete", action="store_true", help="rewrap snapshots to the new key and retire the old identity")
+    rot.add_argument("--confirm", action="store_true",
+                     help="answer a fresh rotate challenge for the pending new key (after an expired one)")
 
     p = sub.add_parser("approvals", help="act on approvals visible to you")
     approval_sub = p.add_subparsers(dest="approval_command", required=True)
