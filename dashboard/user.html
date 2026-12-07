@@ -861,7 +861,7 @@ function poll(fn, ms) {
 
 wireActions();
 boot();
-poll(refresh, POLL_MS);
+poll(() => refresh(), POLL_MS);
 setInterval(() => { if (FAST && !document.hidden && getToken()) loadReservations().catch(reportError); }, FAST_MS);
 </script>
 <script src="/dashboard/snapshots.js"></script>

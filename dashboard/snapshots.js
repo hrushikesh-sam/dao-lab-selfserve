@@ -53,6 +53,12 @@
     return "daolab snapshot cancel-delete " + String(s.public_id);
   }
 
+  function snapshotCommand(s) {
+    const m = /^approval:(\d+)$/.exec(String(s.held_by || ""));
+    if (m) return approvalCommand({id: m[1]});
+    return s.held_by ? snapshotCancelCommand(s) : snapshotDeleteCommand(s);
+  }
+
   function renderKeys(tbody, rows, opts) {
     clear(tbody);
     if (!rows || rows.length === 0) { emptyRow(tbody, opts && opts.admin ? 6 : 5, "no keys"); return; }
@@ -96,7 +102,7 @@
       }
       const action = document.createElement("td");
       if (s.state === "saved") {
-        action.append(cmdBox(s.held_by ? snapshotCancelCommand(s) : snapshotDeleteCommand(s)));
+        action.append(cmdBox(snapshotCommand(s)));
       } else {
         action.append(make("span", "muted", "-"));
       }

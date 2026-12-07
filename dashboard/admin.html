@@ -332,10 +332,13 @@ function renderDetail() {
   };
   body.append(kv("availability", badge(s.availability || "available",
                                         AVAIL_BADGE[s.availability] || "b-grey")));
+  const snapWrap = document.createElement("div");
+  if (window.DaolabViews) DaolabViews.renderSetupSnapshotControls(snapWrap, s.name, s.snapshot_enabled);
+  body.append(snapWrap);
   if (s.availability === "quarantined" || dirty.length) {
     const box = document.createElement("div");
     box.className = "quarantine";
-    box.append(text("b", "quarantined"), document.createTextNode(" - cleanup could not prove the testbed clean; new deploys wait until it is."));
+    box.append(text("b", "quarantined"), document.createTextNode(" — cleanup could not prove the testbed clean; new deploys wait until it is."));
     const residueWrap = document.createElement("div");
     if (window.DaolabViews) DaolabViews.renderQuarantineResidue(residueWrap, dirty);
     else dirty.forEach(d => { box.append(text("div", "#" + d.id + " " + d.user + " " + d.usecase + " (" + d.state + "): " + (d.residue || "no residue recorded"), "residue")); });
@@ -751,7 +754,7 @@ function poll(fn, ms) {
 
 wireActions();
 boot();
-poll(refresh, POLL_MS);
+poll(() => refresh(), POLL_MS);
 setInterval(() => {
   if (BUSY && !document.hidden && getToken() && ME && ME.role === "admin") refresh();
 }, FAST_MS);
