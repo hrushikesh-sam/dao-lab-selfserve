@@ -99,7 +99,9 @@ def test_admin_snapshot_delete_places_hold(api_snap):
     c = api_env.client
     r = c.post(f"/admin/snapshots/{pid}/delete", headers=auth(api_env.admin_token))
     assert r.status_code == 200, r.text
-    assert r.json()["delete_after"] is not None
+    body = r.json()
+    assert body["delete_after"] is not None
+    assert body["held_by"] == "admin"
 
 
 def test_snapshot_endpoint_auth_matrix(api_snap):

@@ -1405,7 +1405,11 @@ def _snapshot_object(conn, row) -> dict:
     setup = conn.execute("SELECT name FROM setups WHERE id = ?", (row["setup_id"],)).fetchone()
     held_by = None
     if row["delete_after"] is not None:
-        held_by = f"approval:{row['hold_approval_id']}" if row["hold_approval_id"] is not None else "own"
+        if row["hold_approval_id"] is not None:
+            held_by = f"approval:{row['hold_approval_id']}"
+        else:
+            by = conn.execute("SELECT role FROM users WHERE id = ?", (row["delete_requested_by"],)).fetchone()
+            held_by = "admin" if by and by["role"] == "admin" else "own"
     return {"public_id": row["public_id"], "setup": setup["name"] if setup else None,
             "state": row["state"], "created_at": row["created_at"],
             "delete_after": row["delete_after"], "held_by": held_by}
