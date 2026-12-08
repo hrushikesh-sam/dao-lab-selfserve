@@ -73,3 +73,45 @@ def test_delete_snapshot_removes_files_then_row_and_audits(db, world, snap_setti
     assert audit is not None
     detail = __import__('json').loads(audit["detail"])
     assert detail["public_id"] == pid
+
+def test_engine_deletes_orphan_failed_row_but_keeps_retryable_failed_row(db, world, snap_settings, monkeypatch):
+    import dataclasses
+    from service import engine, config
+    monkeypatch.setattr(config, "settings", dataclasses.replace(config.settings, snapshot_root=snap_settings.snapshot_root))
+    keep_id, _ = saved_row(world, "2026-11-20T10:00:00Z", state="failed")
+    drop_id, drop_pid = saved_row(world, "2026-11-20T11:00:00Z", state="failed")
+    rid = models.insert(db, "reservations", {
+        "user_id": world.uid, "usecase_id": world.uc, "setup_id": world.sid,
+        "start_at": NOW.strftime("%Y-%m-%dT%H:%M:%SZ"), "end_at": NOW.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "requested_start_at": NOW.strftime("%Y-%m-%dT%H:%M:%SZ"), "state": "released"})
+    db.execute("UPDATE snapshots SET reservation_id=?, delete_after=NULL, hold_approval_id=NULL WHERE id=?", (rid, keep_id))
+    db.execute("UPDATE snapshots SET reservation_id=NULL, delete_after=NULL, hold_approval_id=NULL WHERE id=?", (drop_id,))
+    db.commit()
+    engine._delete_due_snapshots(db, models.parse_ts("2026-11-23T08:00:00Z"))
+    assert db.execute("SELECT 1 FROM snapshots WHERE id=?", (keep_id,)).fetchone() is not None
+    assert db.execute("SELECT 1 FROM snapshots WHERE id=?", (drop_id,)).fetchone() is None
+    for p in snapshots.paths(snap_settings.snapshot_root, world.uid, drop_pid).values():
+        assert not os.path.exists(p)
+
+def test_engine_deletes_orphan_failed_row_but_keeps_retryable_failed_row(db, world, snap_settings, monkeypatch):
+    import dataclasses
+    from service import engine, config
+    monkeypatch.setattr(config, "settings", dataclasses.replace(config.settings, snapshot_root=snap_settings.snapshot_root))
+    # retryable: failed row still linked to a reservation (D-7-4)
+    keep_id, keep_pid = saved_row(world, "2026-11-20T10:00:00Z", state="failed")
+    db.execute("INSERT INTO reservations(id,user_id,usecase_id,setup_id,start_at,end_at,requested_start_at,state,created_at,updated_at) VALUES (9999,?,?,?,?,?,?,'released',?,?)",
+               (world.uid, world.uc, world.sid,
+                NOW.strftime('%Y-%m-%dT%H:%M:%SZ'), NOW.strftime('%Y-%m-%dT%H:%M:%SZ'), NOW.strftime('%Y-%m-%dT%H:%M:%SZ'),
+                NOW.strftime('%Y-%m-%dT%H:%M:%SZ'), NOW.strftime('%Y-%m-%dT%H:%M:%SZ')))
+    db.execute("UPDATE snapshots SET reservation_id=9999, delete_after=NULL, hold_approval_id=NULL WHERE id=?", (keep_id,))
+    # orphan: reservation gone, cannot be retried
+    drop_id, drop_pid = saved_row(world, "2026-11-20T11:00:00Z", state="failed")
+    db.execute("UPDATE snapshots SET reservation_id=NULL, delete_after=NULL, hold_approval_id=NULL WHERE id=?", (drop_id,))
+    db.commit()
+
+    engine._delete_due_snapshots(db, models.parse_ts("2026-11-23T08:00:00Z"))
+
+    assert db.execute("SELECT 1 FROM snapshots WHERE id=?", (keep_id,)).fetchone() is not None
+    assert db.execute("SELECT 1 FROM snapshots WHERE id=?", (drop_id,)).fetchone() is None
+    for p in snapshots.paths(snap_settings.snapshot_root, world.uid, drop_pid).values():
+        assert not os.path.exists(p)
