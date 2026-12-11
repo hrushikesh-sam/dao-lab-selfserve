@@ -39,10 +39,17 @@ def clear_own_hold(conn: sqlite3.Connection, snap_row, now: str | None = None) -
 
 def due_deletions(conn: sqlite3.Connection, now: str) -> list[sqlite3.Row]:
     return conn.execute(
-        """SELECT * FROM snapshots
-           WHERE (state = 'failed')
-              OR (hold_approval_id IS NULL AND delete_after IS NOT NULL AND delete_after <= ?)
-           ORDER BY id""", (now,)).fetchall()
+        """SELECT s.* FROM snapshots s
+           LEFT JOIN reservations r ON r.id = s.reservation_id
+           WHERE (s.state = 'failed' AND (
+                    s.reservation_id IS NULL
+                    OR r.id IS NULL
+                    OR (r.state = 'released' AND NOT EXISTS (
+                          SELECT 1 FROM jobs j
+                          WHERE j.reservation_id = r.id AND j.state IN ('pending', 'running')))
+                  ))
+              OR (s.hold_approval_id IS NULL AND s.delete_after IS NOT NULL AND s.delete_after <= ?)
+           ORDER BY s.id""", (now,)).fetchall()
 
 
 def delete_snapshot(conn: sqlite3.Connection, snap_row) -> None:

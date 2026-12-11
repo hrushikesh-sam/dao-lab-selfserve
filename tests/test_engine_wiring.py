@@ -79,7 +79,7 @@ class Reset:
              CREATED, CREATED)).lastrowid
         made = [saved_row(self.w, "2026-08-01T00:00:00Z"),
                 saved_row(self.w, "2026-08-02T00:00:00Z"),
-                saved_row(self.w, "2026-08-03T00:00:00Z", state="failed"),
+                saved_row(self.w, "2026-08-03T00:00:00Z"),
                 saved_row(self.w, "2026-08-04T00:00:00Z")]
         db.execute("""UPDATE snapshots SET delete_after = ?, delete_requested_by = ?,
                       hold_approval_id = ? WHERE id = ?""",
@@ -272,6 +272,24 @@ def test_an_unsafe_ticket_dir_is_reported_and_the_tick_goes_on(db, settings, mon
     assert r.key_state() == "revoked"
     assert no_names(caplog.text, name, settings.ticket_dir)
 
+
+
+def test_failed_row_kept_while_reservation_retryable_and_deleted_when_released(db, settings):
+    w = World(db, settings.snapshot_root, state="cleaning")
+    failed_sid, _ = saved_row(w, "2026-08-06T00:00:00Z", state="failed")
+    db.execute("UPDATE snapshots SET reservation_id=?, delete_after=NULL, hold_approval_id=NULL, delete_requested_by=NULL WHERE id=?",
+               (w.rid, failed_sid))
+    orphan_sid, _ = saved_row(w, "2026-08-06T01:00:00Z", state="failed")
+    db.execute("UPDATE snapshots SET reservation_id=NULL, delete_after=NULL, hold_approval_id=NULL, delete_requested_by=NULL WHERE id=?",
+               (orphan_sid,))
+    db.commit()
+    tick(db)
+    assert db.execute("SELECT 1 FROM snapshots WHERE id=?", (failed_sid,)).fetchone() is not None
+    assert db.execute("SELECT 1 FROM snapshots WHERE id=?", (orphan_sid,)).fetchone() is None
+    db.execute("UPDATE reservations SET state='released' WHERE id=?", (w.rid,))
+    db.commit()
+    tick(db)
+    assert db.execute("SELECT 1 FROM snapshots WHERE id=?", (failed_sid,)).fetchone() is None
 
 def test_a_reset_that_cannot_delete_a_file_is_rolled_back_and_retried(db, settings, monkeypatch,
                                                                     caplog):

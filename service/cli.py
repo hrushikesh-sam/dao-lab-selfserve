@@ -373,7 +373,9 @@ def _rotate_complete(identity_path: str, new_path: str) -> int:
         _die(NOT_ACTIVE)
     retired = identity_path + ".retired"
     if os.path.lexists(retired):
-        _die("retired identity file already exists")
+        retired = identity_path + ".retired." + secrets.token_hex(4)
+        if os.path.lexists(retired):
+            _die("retired identity file already exists")
     os.replace(identity_path, retired)
     os.replace(new_path, identity_path)
     print("rotation complete")

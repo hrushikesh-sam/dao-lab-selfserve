@@ -73,3 +73,32 @@ def test_delete_snapshot_removes_files_then_row_and_audits(db, world, snap_setti
     assert audit is not None
     detail = __import__('json').loads(audit["detail"])
     assert detail["public_id"] == pid
+
+def test_engine_deletes_orphan_failed_row_but_keeps_retryable_failed_row(db, world, snap_settings, monkeypatch):
+    import dataclasses
+    from service import engine, config
+    monkeypatch.setattr(config, "settings", dataclasses.replace(config.settings, snapshot_root=snap_settings.snapshot_root))
+    keep_id, _ = saved_row(world, "2026-11-20T10:00:00Z", state="failed")
+    drop_gone_id, drop_gone_pid = saved_row(world, "2026-11-20T11:00:00Z", state="failed")
+    drop_released_id, drop_released_pid = saved_row(world, "2026-11-20T12:00:00Z", state="failed")
+    retryable_rid = models.insert(db, "reservations", {
+        "user_id": world.uid, "usecase_id": world.uc, "setup_id": world.sid,
+        "start_at": NOW.strftime("%Y-%m-%dT%H:%M:%SZ"), "end_at": NOW.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "requested_start_at": NOW.strftime("%Y-%m-%dT%H:%M:%SZ"), "state": "cleaning"})
+    released_rid = models.insert(db, "reservations", {
+        "user_id": world.uid, "usecase_id": world.uc, "setup_id": world.sid,
+        "start_at": NOW.strftime("%Y-%m-%dT%H:%M:%SZ"), "end_at": NOW.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "requested_start_at": NOW.strftime("%Y-%m-%dT%H:%M:%SZ"), "state": "released"})
+    db.execute("UPDATE snapshots SET reservation_id=?, delete_after=NULL, hold_approval_id=NULL WHERE id=?", (retryable_rid, keep_id))
+    db.execute("UPDATE snapshots SET reservation_id=NULL, delete_after=NULL, hold_approval_id=NULL WHERE id=?", (drop_gone_id,))
+    db.execute("UPDATE snapshots SET reservation_id=?, delete_after=NULL, hold_approval_id=NULL WHERE id=?", (released_rid, drop_released_id))
+    db.commit()
+    engine._delete_due_snapshots(db, models.parse_ts("2026-11-23T08:00:00Z"))
+    assert db.execute("SELECT 1 FROM snapshots WHERE id=?", (keep_id,)).fetchone() is not None
+    assert db.execute("SELECT 1 FROM snapshots WHERE id=?", (drop_gone_id,)).fetchone() is None
+    assert db.execute("SELECT 1 FROM snapshots WHERE id=?", (drop_released_id,)).fetchone() is None
+    for p in snapshots.paths(snap_settings.snapshot_root, world.uid, drop_gone_pid).values():
+        assert not os.path.exists(p)
+    for p in snapshots.paths(snap_settings.snapshot_root, world.uid, drop_released_pid).values():
+        assert not os.path.exists(p)
+
