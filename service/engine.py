@@ -1214,16 +1214,13 @@ def _execute_due_resets(db, now: datetime) -> None:
 
 def _delete_due_snapshots(db, now: datetime) -> None:
     """Every tick: the snapshots snapshot_holds.due_deletions returns go: files, then the row,
-    then the audit (snapshot_holds.delete_snapshot). A `failed` row is kept only while it is still
-    attached to a reservation (D-7-4 retry can reuse it); orphaned failed rows (reservation_id NULL)
-    are deleted. The rows are read under the write lock, so an owner's cancel can't slip in between;
-    each row has its own savepoint, so one that fails is rolled back and logged and the others go on."""
+    then the audit (snapshot_holds.delete_snapshot). The rows are read under the write lock, so an
+    owner's cancel can't slip in between; each row has its own savepoint, so one that fails is
+    rolled back and logged and the others go on."""
     deleted = failed = 0
     try:
         with _txn(db):
             for row in snapshot_holds.due_deletions(db, _ts(now)):
-                if row["state"] == "failed" and row["reservation_id"] is not None:
-                    continue                          # D-7-4: retry may reuse this row
                 db.execute("SAVEPOINT xwire2_delete")
                 try:
                     snapshot_holds.delete_snapshot(db, row)
