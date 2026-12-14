@@ -1,4 +1,4 @@
-﻿"""B-108a: snapshot_holds.py."""
+"""B-108a: snapshot_holds.py."""
 from __future__ import annotations
 
 import sqlite3

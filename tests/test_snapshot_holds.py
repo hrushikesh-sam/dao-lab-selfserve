@@ -1,4 +1,4 @@
-﻿"""B-108a: snapshot holds, due deletions, delete lifecycle."""
+"""B-108a: snapshot holds, due deletions, delete lifecycle."""
 import json
 import os
 
