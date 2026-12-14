@@ -1540,6 +1540,9 @@ def snapshot_delete_hold(public_id: str, body: ChallengeAnswer,
         conn.execute("COMMIT")
     except challenges.ChallengeError as exc:
         conn.execute("ROLLBACK"); _raise_service(exc)
+    except snapshot_holds.SnapshotHoldError as exc:
+        conn.execute("ROLLBACK")
+        raise DaolabError("invalid_state", 409, str(exc), {"public_id": public_id})
     except Exception:
         conn.execute("ROLLBACK"); raise
     return _snapshot_object(conn, conn.execute(
@@ -1562,6 +1565,9 @@ def snapshot_cancel_delete(public_id: str, body: ChallengeAnswer,
         conn.execute("COMMIT")
     except challenges.ChallengeError as exc:
         conn.execute("ROLLBACK"); _raise_service(exc)
+    except snapshot_holds.SnapshotHoldError as exc:
+        conn.execute("ROLLBACK")
+        raise DaolabError("invalid_state", 409, str(exc), {"public_id": public_id})
     except Exception:
         conn.execute("ROLLBACK"); raise
     return _snapshot_object(conn, conn.execute(
@@ -1575,13 +1581,20 @@ def admin_snapshot_delete(public_id: str, admin: sqlite3.Row = Depends(require_a
     delete_after = models.format_ts(models.parse_ts(now) + timedelta(hours=24))
     conn.execute("BEGIN IMMEDIATE")
     try:
-        conn.execute(
+        row = _snapshot_row(conn, public_id)
+        if row["state"] != "saved":
+            raise DaolabError("invalid_state", 409, "only saved snapshots can be held", {"public_id": public_id, "state": row["state"]})
+        cur = conn.execute(
             """UPDATE snapshots SET delete_after=?, delete_requested_by=?, hold_approval_id=NULL,
-                                     updated_at=? WHERE id=? AND state='saved'""",
+                                     updated_at=? WHERE id=? AND state='saved' AND hold_approval_id IS NULL""",
             (delete_after, admin["id"], now, row["id"]))
+        if cur.rowcount != 1:
+            raise DaolabError("invalid_state", 409, "snapshot cannot be held", {"public_id": public_id})
         models.audit(conn, admin["username"], "snapshot_hold", "snapshot", row["id"],
                      {"public_id": public_id, "admin": True})
         conn.execute("COMMIT")
+    except DaolabError:
+        conn.execute("ROLLBACK"); raise
     except Exception:
         conn.execute("ROLLBACK"); raise
     return _snapshot_object(conn, conn.execute(

@@ -16,25 +16,33 @@ def _ts(now) -> str:
     return now
 
 
+class SnapshotHoldError(ValueError):
+    pass
+
+
 def place_own_hold(conn: sqlite3.Connection, snap_row, requested_by: int, now=None) -> None:
     if snap_row["state"] != "saved":
-        raise ValueError("only saved snapshots can be held")
+        raise SnapshotHoldError("only saved snapshots can be held")
     now_s = _ts(now or models.utcnow())
     delete_after = (models.parse_ts(now_s) + timedelta(hours=HOLD_HOURS)).strftime(TS)
-    conn.execute(
+    cur = conn.execute(
         """UPDATE snapshots
            SET delete_after = ?, delete_requested_by = ?, hold_approval_id = NULL, updated_at = ?
            WHERE id = ? AND state = 'saved' AND hold_approval_id IS NULL""",
         (delete_after, requested_by, now_s, snap_row["id"]))
+    if cur.rowcount != 1:
+        raise SnapshotHoldError("snapshot cannot be held")
 
 
 def clear_own_hold(conn: sqlite3.Connection, snap_row, now: str | None = None) -> None:
     now = now or models.utcnow()
-    conn.execute(
+    cur = conn.execute(
         """UPDATE snapshots
            SET delete_after = NULL, delete_requested_by = NULL, hold_approval_id = NULL, updated_at = ?
            WHERE id = ? AND hold_approval_id IS NULL""",
         (now, snap_row["id"]))
+    if cur.rowcount != 1:
+        raise SnapshotHoldError("snapshot hold cannot be cleared")
 
 
 def due_deletions(conn: sqlite3.Connection, now: str) -> list[sqlite3.Row]:
