@@ -77,10 +77,14 @@ class Reset:
                VALUES ('lost_key_reset', ?, ?, ?, ?, 'approved', ?, ?, ?)""",
             (f"key:{self.w.key_id}", self.w.admin, second, CREATED, execute_after,
              CREATED, CREATED)).lastrowid
+        retryable = mk_res(db, self.w.sid, self.w.uc, T(10), T(11), state="cleaning",
+                           user_id=self.w.uid)
         made = [saved_row(self.w, "2026-08-01T00:00:00Z"),
                 saved_row(self.w, "2026-08-02T00:00:00Z"),
-                saved_row(self.w, "2026-08-03T00:00:00Z"),
+                saved_row(self.w, "2026-08-03T00:00:00Z", state="failed"),
                 saved_row(self.w, "2026-08-04T00:00:00Z")]
+        db.execute("UPDATE snapshots SET reservation_id = ? WHERE id = ?",
+                   (retryable, made[2][0]))
         db.execute("""UPDATE snapshots SET delete_after = ?, delete_requested_by = ?,
                       hold_approval_id = ? WHERE id = ?""",
                    (execute_after, self.w.admin, self.aid, made[-1][0]))
