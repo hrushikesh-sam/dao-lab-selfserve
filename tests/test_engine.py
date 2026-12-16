@@ -736,6 +736,27 @@ def test_losing_the_pending_to_running_race_skips_the_job(world, monkeypatch):
     assert tick(db, rn=rn).jobs_run == 0 and rn.calls == []
 
 
+def test_a_crash_after_claim_fails_the_job_and_the_tick_goes_on(world, monkeypatch):
+    db = world[0]
+    rid = res(world, state="active", start=T(8), end=T(12))
+    jid = models.create_job(db, rid, "health_probe")
+    calls = []
+
+    def crashing_context(conn, job, res):
+        calls.append(job["id"])
+        raise RuntimeError("secret /home/lab path")
+
+    monkeypatch.setattr(engine, "_context", crashing_context)
+    monkeypatch.setattr(engine, "_call", lambda *a, **k: pytest.fail("runner called"))
+    out = tick(db, rn=Fake())
+    job = jobs(db)[0]
+    assert calls == [jid]
+    assert job["state"] == "failed" and job["error"] == "engine_error:RuntimeError"
+    assert "secret" not in job["error"]
+    assert out.jobs_run == 1 and not db.in_transaction
+    assert tick(db, rn=Fake()).jobs_run == 0 and len(jobs(db)) == 1
+
+
 # ---- single-flight per setup (B-24) ---------------------------------------------------------
 
 def other_engine_is_running(db, rid, kind="deploy", attempt=1):
