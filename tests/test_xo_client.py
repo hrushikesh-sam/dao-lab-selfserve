@@ -200,6 +200,24 @@ def test_first_ipv4_prefers_the_first_nic():
     assert xo.first_ipv4({"0/ipv6/0": "fe80::1"}) == ""
 
 
+def test_ids_with_slash_question_and_hash_stay_one_path_segment(monkeypatch):
+    urls = []
+
+    def urlopen(req, context=None, timeout=None):
+        urls.append(req.full_url)
+        raise xo.XoError("stop after capturing the URL")
+
+    monkeypatch.setattr(xo.urllib.request, "urlopen", urlopen)
+    client = xo.Xo(xo.DEFAULT_URL, "tok", False)
+    for vm_id in ("vm/one", "vm?two", "vm#three"):
+        with pytest.raises(xo.XoError):
+            client.vm(vm_id)
+    assert urls == [
+        "https://127.0.0.1:8443/rest/v0/vms/vm%2Fone",
+        "https://127.0.0.1:8443/rest/v0/vms/vm%3Ftwo",
+        "https://127.0.0.1:8443/rest/v0/vms/vm%23three"]
+
+
 def test_the_self_signed_certificate_is_only_accepted_on_loopback(monkeypatch, tmp_path):
     tok = tmp_path / "t"
     tok.write_text("x")
