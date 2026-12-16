@@ -492,6 +492,28 @@ class of "forgot to revoke" bugs.
 | **Cleanup** | `POST …/cleanup` | confirm dialog; the card shows "cleaning" until released |
 | Admin timeline | `GET /setups`, `GET /reservations?all=1` | holds, queue, quarantine banner, **Force clean** |
 
+### Dashboard session and browser hardening decision (AUD-10, 15 Dec 2026)
+
+Decision: keep the built-in bearer-token gate as shipped — the pasted token stays in
+`localStorage` and is sent in `Authorization` — and keep CSP Report-Only, not enforced. No
+dashboard or API code changes are made by this decision; revisit it after the board run.
+
+Threat model: the token is a bearer credential, so any script running on the dashboard origin can
+read it from `localStorage`; a token that survives a tab or browser restart also survives later
+use of that browser profile. The dashboards are lab-only, API-only static pages: the API stores
+only `token_hash`, sends the token in a header rather than a cookie (so there is no ambient
+credential for CSRF), and clears the local token on a `401`. Treat the browser profile as a
+credential store: use a dedicated profile on a trusted machine, revoke exposed tokens with
+`daolab revoke-token`, and keep `DAOLAB_TOKEN_TTL_DAYS` short where tokens are shared. Moving the
+token to `sessionStorage` would reduce persistence but not XSS exposure; an HttpOnly cookie plus
+CSRF needs a server-side login/session, which the two single-file views deliberately do not have.
+
+CSP stays Report-Only because both pages carry inline JS/CSS and load mermaid from a pinned CDN;
+an enforced policy would block them today. Revisit after the board run: externalise the inline
+assets, keep mermaid pinned/self-hosted, switch to an enforced nonce/hash policy, and decide
+whether defensive headers and rate limiting belong in the app or the lab reverse proxy. Report
+only violations until then; do not treat the header as an XSS mitigation.
+
 ---
 
 ## 13. Prototype plan with test users
