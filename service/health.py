@@ -35,6 +35,7 @@ VERDICTS = ("healthy", "degraded", "down", "unknown")
 # `timestamp({daolab_reservation=...})` fails with "vector cannot contain metrics with the same
 # labelset" (B-86). Every agent and the mock scrape report `up`, and those series differ by job.
 FRESHNESS_QUERY = 'max(timestamp(up{daolab_reservation="$RID"}))'
+CLOCK_SLACK_SEC = 60.0
 _EXPECT = re.compile(r"^\s*(==|!=|>=|<=|>|<)\s*(-?\d+(?:\.\d+)?)\s*$")
 _OPS = {"==": operator.eq, "!=": operator.ne, ">=": operator.ge, "<=": operator.le,
         ">": operator.gt, "<": operator.lt}
@@ -130,6 +131,10 @@ def evaluate(rules: list[dict], rid: int, query: Query, now: datetime,
     if age > stale_sec:
         return Verdict("unknown", checks, when, last_seen,
                        f"no telemetry for {int(age)}s (stale after {int(stale_sec)}s)")
+    if age < -CLOCK_SLACK_SEC:
+        return Verdict("unknown", checks, when, last_seen,
+                       f"telemetry is {int(-age)}s in the future (clock slack "
+                       f"{int(CLOCK_SLACK_SEC)}s)")
     if any(c.state == "error" for c in checks):
         bad = ", ".join(c.name for c in checks if c.state == "error")
         return Verdict("unknown", checks, when, last_seen, f"query failed: {bad}")

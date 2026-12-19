@@ -46,6 +46,10 @@ DEFAULT_URL = "https://127.0.0.1:8443/rest/v0"
 VM_FIELDS = "id,name_label,power_state,addresses,tags,$pool"
 
 
+def _segment(value: str) -> str:
+    return urllib.parse.quote(str(value), safe="")
+
+
 class XoError(Exception):
     pass
 
@@ -143,7 +147,7 @@ class Xo:
         return sorted(out, key=lambda r: (r["name"], r["id"]))
 
     def vm(self, vm_id: str) -> dict:
-        return self.call("GET", f"/vms/{vm_id}") or {}
+        return self.call("GET", f"/vms/{_segment(vm_id)}") or {}
 
     # ---- changes ------------------------------------------------------------------------
     def create(self, pool: str, template: str, name: str, sriov_network: str | None = None,
@@ -152,7 +156,7 @@ class Xo:
                 "boot": False, "autoPoweron": False}
         if sriov_network:
             body["vifs"] = [{"network": self.network(pool, sriov_network)}]
-        made = self.call("POST", f"/pools/{pool}/actions/create_vm", body=body,
+        made = self.call("POST", f"/pools/{_segment(pool)}/actions/create_vm", body=body,
                          query={"sync": "true"})
         vm_id = made.get("id") if isinstance(made, dict) else None
         if not vm_id:
@@ -163,21 +167,22 @@ class Xo:
             patch["memoryStaticMax"] = mem[1]            # no Populate-on-Demand (passthrough)
         if tags:
             patch["tags"] = list(tags)
-        self.call("PATCH", f"/vms/{vm_id}", body=patch)
+        self.call("PATCH", f"/vms/{_segment(vm_id)}", body=patch)
         return vm_id
 
     def seed(self, vm_id: str, data: dict) -> None:
         if not isinstance(data, dict) or not all(isinstance(k, str) for k in data):
             raise XoError("seed data must be a JSON object of xenstore path -> string")
-        self.call("PATCH", f"/vms/{vm_id}", body={"xenStoreData": data})
+        self.call("PATCH", f"/vms/{_segment(vm_id)}", body={"xenStoreData": data})
 
     def start(self, vm_id: str) -> None:
-        self.call("POST", f"/vms/{vm_id}/actions/start", query={"sync": "true"})
+        self.call("POST", f"/vms/{_segment(vm_id)}/actions/start", query={"sync": "true"})
 
     def destroy(self, vm_id: str) -> None:
         if (self.vm(vm_id).get("power_state") or "") not in ("Halted", ""):
-            self.call("POST", f"/vms/{vm_id}/actions/hard_shutdown", query={"sync": "true"})
-        self.call("DELETE", f"/vms/{vm_id}")
+            self.call("POST", f"/vms/{_segment(vm_id)}/actions/hard_shutdown",
+                      query={"sync": "true"})
+        self.call("DELETE", f"/vms/{_segment(vm_id)}")
 
 
 class NotFound(XoError):
