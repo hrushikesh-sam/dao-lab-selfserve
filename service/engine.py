@@ -1100,6 +1100,14 @@ def _run_job(db, rn, job, out: TickResult) -> None:
                         _quarantine_setup_only(db, crashed_res)
                     else:
                         _quarantine_setup(db, crashed_res)
+                    if kind == "cleanup" and crashed_res["state"] == "cleaning" \
+                            and _move(db, crashed_res["id"], "quarantined",
+                                      from_state="cleaning"):
+                        out.quarantined += 1
+                    elif kind == "deploy" and crashed_res["state"] == "provisioning" \
+                            and _move(db, crashed_res["id"], "failed",
+                                      from_state="provisioning", failure_reason=code):
+                        out.failed += 1
                     _audit(db, job, action,
                            {"ok": False, "error": code, "residue": [residue],
                             "engine_crash": True})
