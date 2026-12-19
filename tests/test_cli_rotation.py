@@ -282,6 +282,22 @@ def test_confirm_without_a_new_identity_or_pending_key_is_refused(rig, capsys):
 def test_confirm_and_complete_cannot_be_combined(rig):
     assert rig.rotate("--confirm", "--complete") == 2
 
+def test_complete_falls_back_when_retired_name_is_taken(rig, capsys, monkeypatch):
+    rig.snapshot(PIDS[0])
+    start_and_activate(rig)
+    taken = rig.identity + ".retired"
+    with open(taken, "wb") as fh:
+        fh.write(b"old-retired")
+    monkeypatch.setattr(cli.secrets, "token_hex", lambda n=4: "deadbeef")
+    assert rig.rotate("--complete") == 0
+    out = capsys.readouterr().out
+    assert "rotation complete" in out
+    fallback = rig.identity + ".retired.deadbeef"
+    assert os.path.exists(fallback)
+    with open(taken, "rb") as fh:
+        assert fh.read() == b"old-retired"
+
+
 
 def test_second_rotation_refused_while_the_first_is_incomplete(rig, capsys):
     rig.snapshot(PIDS[0])

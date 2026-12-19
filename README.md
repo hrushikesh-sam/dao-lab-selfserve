@@ -21,14 +21,15 @@ scripts/run/dev.sh --fresh          # venv + deps (incl. ansible), .env, DB, cat
 # in .env, for the real board:
 #   DAOLAB_RUNNER=ansible            the real playbooks (DAOLAB_RUNNER=mock: no hardware)
 #   DAOLAB_ALLOW_DESTRUCTIVE=true    after the board owner's sign-off (VPP stops nginx-tls, rebinds PCI)
-#   DAOLAB_DEPLOY_VMS=true           create the use cases' VMs through Xen Orchestra (false: DPU only)
+#   DAOLAB_DEPLOY_VMS=true           create the use cases' VMs through Xen Orchestra (default; false: DPU only)
 #   DAOLAB_XO_TOKEN_FILE=~/.config/daolab/xo-token   a file holding only the XO API token
 ansible-playbook -i inventory/hosts.yml playbooks/bringup.yml -e setup=tb-01 -e daolab_deploy_vms=true
 daolab add-user <name> ~/.ssh/<their key>.pub     # one per user; prints their dashboard token
 ```
 
 For a demo on the real board, `scripts/run/showcase.sh` does all of the above in one go: the
-ansible runner, DPU only unless started with `DAOLAB_DEPLOY_VMS=true`, VPP, SmartNIC, the TLS proxy and ML as the
+ansible runner, DPU only unless the caller sets `DAOLAB_DEPLOY_VMS=true` (the script keeps an
+explicit `false` demo override of the canonical `.env` default), VPP, SmartNIC, the TLS proxy and ML as the
 deployable use cases (`DAOLAB_DEPLOYABLE=vpp,smartnic,tls-proxy-nginx,ml-tvm`), one-minute slots so a click deploys
 within seconds, its own DB in `var/showcase.db`. It needs SSH as `dao-test` to the board and, for its sudo, a file holding only
 that password (`~/.daolab-become-dao-test`, chmod 600). `scripts/run/xo.sh` runs Xen Orchestra in

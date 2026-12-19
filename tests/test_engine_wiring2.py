@@ -80,9 +80,9 @@ def snap_ids(db):
 # ---- 1. due snapshot deletions ----------------------------------------------------------------
 
 class Snaps:
-    """alice's released reservation on `tb` and her snapshots:
+    """alice's reservation on `tb` and her snapshots:
       due      saved, own hold due exactly now          -> deleted
-      failed   failed, no hold                          -> kept (D-7-4 retry; Option C)
+      failed   failed, no hold, reservation retryable   -> kept (D-7-4 retry)
       later    saved, own hold not due yet              -> kept
       kept     saved, no hold                           -> kept
       held     saved, delete_after due but held by an approval (its reset is due tomorrow)
@@ -90,12 +90,14 @@ class Snaps:
 
     def __init__(self, db, s):
         self.db, self.root = db, s.snapshot_root
-        self.w = World(db, self.root, state="released")
+        self.w = World(db, self.root, state="cleaning")
         mk = lambda day, **k: saved_row(self.w, f"2026-08-0{day}T00:00:00Z", **k)  # noqa: E731
         self.due, self.failed, self.later, self.kept, self.held = (
             mk(1), mk(2, state="failed"), mk(3), mk(4), mk(5))
         self._hold(self.due[0], DUE)
         self._hold(self.later[0], NOT_DUE)
+        # failed row stays attached to a retryable reservation (D-7-4).
+        db.execute("UPDATE snapshots SET reservation_id=? WHERE id=?", (self.w.rid, self.failed[0]))
         second = mk_user(db, "second-admin", "admin")[0]
         self.aid = db.execute(
             """INSERT INTO admin_approvals (action, target_ref, requested_by, decided_by,
@@ -137,8 +139,7 @@ def test_a_due_own_hold_is_deleted_files_then_row_and_audited(db, settings, orph
 
 
 def test_a_failed_row_is_kept_for_its_retry(db, settings):
-    """Option C (Q7): due_deletions returns failed rows at once (B-108a), but B-109c reuses a
-    failed row when the reservation's save is retried (D-7-4), so the engine leaves it."""
+    """A failed row stays while its reservation is retryable (not released, no pending/running job)."""
     s = Snaps(db, settings)
     for later in (0, 1, 23):                                  # before the key's reset (24 h)
         tick(db, now=NOW + timedelta(hours=later))
@@ -146,6 +147,10 @@ def test_a_failed_row_is_kept_for_its_retry(db, settings):
     assert db.execute("SELECT state FROM snapshots WHERE id = ?",
                       (s.failed[0],)).fetchone()[0] == "failed"
     assert s.failed[0] not in [d["snapshot_id"] for d in audits(db, "snapshot_delete")]
+    # once the reservation is released and no job waits, the row is deleted
+    db.execute("UPDATE reservations SET state='released' WHERE id=?", (s.w.rid,))
+    tick(db, now=NOW + timedelta(hours=23))
+    assert s.failed[0] not in snap_ids(db)
 
 
 def test_the_files_go_before_the_row(db, settings, monkeypatch):

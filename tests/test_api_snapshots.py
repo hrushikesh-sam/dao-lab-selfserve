@@ -99,7 +99,36 @@ def test_admin_snapshot_delete_places_hold(api_snap):
     c = api_env.client
     r = c.post(f"/admin/snapshots/{pid}/delete", headers=auth(api_env.admin_token))
     assert r.status_code == 200, r.text
-    assert r.json()["delete_after"] is not None
+    body = r.json()
+    assert body["delete_after"] is not None
+    assert body["held_by"] == "admin"
+
+
+def test_snapshot_delete_hold_rejects_non_saved_state(api_snap, monkeypatch):
+    api_env, w, sid, pid = api_snap
+    c = api_env.client
+    from service import agecli, challenges
+    monkeypatch.setattr(agecli, "version", lambda: None)
+    monkeypatch.setattr(agecli, "encrypt_to", lambda recipient, data: b"cipher")
+    monkeypatch.setattr(challenges, "consume", lambda *a, **k: None)
+    _active_key(api_env.conn, "alice", "2")
+    ch = _issue(c, api_env.user_token, "delete", pid)
+    api_env.conn.execute("UPDATE snapshots SET state='failed' WHERE public_id=?", (pid,))
+    api_env.conn.commit()
+    r = c.post(f"/snapshots/{pid}/delete", headers=auth(api_env.user_token),
+               json={"challenge_id": ch["challenge_id"], "nonce_b64": base64.b64encode(b"\x01"*32).decode()})
+    assert r.status_code == 409
+    assert r.json()["error"]["code"] == "invalid_state"
+
+
+def test_admin_snapshot_delete_rejects_non_saved_state(api_snap):
+    api_env, w, sid, pid = api_snap
+    c = api_env.client
+    api_env.conn.execute("UPDATE snapshots SET state='failed' WHERE public_id=?", (pid,))
+    api_env.conn.commit()
+    r = c.post(f"/admin/snapshots/{pid}/delete", headers=auth(api_env.admin_token))
+    assert r.status_code == 409
+    assert r.json()["error"]["code"] == "invalid_state"
 
 
 def test_snapshot_endpoint_auth_matrix(api_snap):

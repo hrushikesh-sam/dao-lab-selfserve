@@ -95,13 +95,16 @@
       const held = document.createElement("td");
       if (s.held_by) {
         held.append(badge("held", "b-amber"), document.createTextNode(" "));
-        held.append(make("span", null, s.held_by === "own" ? "by you" : "by " + String(s.held_by)));
+        held.append(make("span", null, s.held_by === "own" ? "by you" : s.held_by === "admin" ? "by admin" : "by " + String(s.held_by)));
         if (s.delete_after) held.append(make("div", "muted", "until " + String(s.delete_after)));
       } else {
         held.append(make("span", "muted", "no"));
       }
       const action = document.createElement("td");
       if (s.state === "saved") {
+        if (s.held_by === "admin") {
+          action.append(make("span", "muted", "admin hold (owner may cancel): "));
+        }
         action.append(cmdBox(snapshotCommand(s)));
       } else {
         action.append(make("span", "muted", "-"));
