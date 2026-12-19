@@ -306,6 +306,8 @@ def _start_due(db: sqlite3.Connection, now: datetime, cfg: scheduler.SchedConfig
                     raise _Skip
                 if models.unfinished_cleanup_job(db, r["setup_id"]) is not None:
                     raise _Skip
+                if not scheduler.setup_available(db, r["setup_id"]):
+                    raise _Skip
                 models.transition_reservation(db, r["id"], "provisioning", from_state="queued")
                 models.create_vms(db, r["id"])      # before any playbook: callbacks need them
                 models.create_job(db, r["id"], "deploy")

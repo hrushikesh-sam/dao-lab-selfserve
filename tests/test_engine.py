@@ -191,6 +191,28 @@ def test_an_unavailable_setup_keeps_its_queue_waiting(world, availability):
     assert engine._start_due(db, NOW, CFG) == 1
 
 
+def test_start_due_rechecks_availability_under_the_lock(world, monkeypatch):
+    db, sid, _ = world
+    rid = res(world, uc="a", start=T(9, 5), end=T(10))
+    stale = scheduler.startable_queued(db)
+    models.set_setup_availability(db, sid, "maintenance")
+
+    actual = scheduler.setup_available
+    calls = []
+
+    def observed(conn, setup_id):
+        assert conn.in_transaction
+        calls.append(setup_id)
+        return actual(conn, setup_id)
+
+    monkeypatch.setattr(scheduler, "startable_queued", lambda _db: stale)
+    monkeypatch.setattr(scheduler, "setup_available", observed)
+    assert engine._start_due(db, NOW, CFG) == 0
+    assert state(db, rid) == "queued" and jobs(db) == []
+    assert calls == [sid]
+    assert not db.in_transaction
+
+
 def test_only_the_first_queued_reservation_per_setup_starts(world):
     db = world[0]
     first = res(world, uc="a", start=T(9, 5), end=T(10))
