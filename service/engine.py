@@ -1079,13 +1079,31 @@ def _run_job(db, rn, job, out: TickResult) -> None:
     except Exception as e:                           # noqa: BLE001 — one job never stops the tick
         if getattr(e, "_daolab_in_txn", False):
             raise
-        code = f"engine_error:{type(e).__name__}"
+        kind = job["kind"]
+        mutating = kind in models.MUTATING_JOB_KINDS
+        code = f"engine_error:{kind}" if mutating else f"engine_error:{type(e).__name__}"
         try:
             models.transition_job(db, job["id"], "failed", error=code)
         except models.JobError:
             log.error("job %s already moved; could not record %s", job["id"], code)
         else:
-            log.error("job %s (%s) failed: %s", job["id"], job["kind"], code)
+            log.error("job %s (%s) failed: %s", job["id"], kind, code)
+        if mutating:
+            try:
+                crashed_res = models.reservation_by_id(db, job["reservation_id"])
+                residue = f"engine_error:{kind}"
+                action = "snapshot_restore" if kind == "restore" else kind
+                with _txn(db):
+                    if kind == "restore":
+                        _quarantine_setup_only(db, crashed_res)
+                    else:
+                        _quarantine_setup(db, crashed_res)
+                    _audit(db, job, action,
+                           {"ok": False, "error": code, "residue": [residue],
+                            "engine_crash": True})
+                log.warning("event=engine_crash job=%s kind=%s quarantined=1", job["id"], kind)
+            except Exception:
+                log.exception("job %s (%s) crashed; could not quarantine setup", job["id"], kind)
 
 
 def _traced(sink, span):
