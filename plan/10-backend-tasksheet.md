@@ -212,7 +212,7 @@ From `AUDIT_REPORT.md` (second pass at `509d998`). None blocks PR #39; most are 
 | AUD-15 | One canonical `DAOLAB_DEPLOY_VMS` default across `service/config.py`, `.env.example`, `scripts/run/showcase.sh`, README | those files, `tests/test_config.py` | decision | a config test pins the default | — | done in PR #39: `.env.example`/README follow `service/config.py`'s `true`; `showcase.sh` keeps its explicit `false` demo override |
 | AUD-16 | SSE: a short-lived DB connection per poll, a heartbeat, release on disconnect | `service/api.py`, tests | — | test: the stream does not hold one connection | — | open (hardening) |
 | AUD-17 | Dashboard diagram fallback via `textContent` (no `innerHTML`); rewrap creates the user directory through `snapshots.ensure_dirs()` (0700) | `dashboard/*.html`, `service/api.py`, tests | — | XSS lint forbids the sink; test: rewrap into a missing directory gives 0700 | Rama | open (hardening) |
-| AUD-18 | Health: reject samples more than a small slack in the future; XO: URL-encode path ids | `service/health.py`, `service/xo.py`, tests | — | a future sample gives `unknown`; ids with `/?#` stay one segment | Akshay (health), — (xo) | open (hardening) |
+| AUD-18 | Health: reject samples more than a small slack in the future; XO: URL-encode path ids | `service/health.py`, `service/xo.py`, tests | — | a future sample gives `unknown`; ids with `/?#` stay one segment | Akshay (health), — (xo) | done (`95dc876`, PR #42; authorized by Akshay, 15 Dec) |
 
 ---
 

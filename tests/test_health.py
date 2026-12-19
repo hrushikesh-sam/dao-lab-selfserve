@@ -88,6 +88,12 @@ def test_stale_telemetry_is_unknown_but_still_lists_the_checks():
     assert len(v.checks) == 3 and v.last_seen is not None
 
 
+def test_future_dated_telemetry_is_unknown():
+    v = ev(world(fresh_age=-300))
+    assert v.verdict == "unknown" and v.last_seen is not None
+    assert "future" in v.reason and len(v.checks) == 3
+
+
 def test_telemetry_exactly_at_the_stale_limit_still_counts():
     assert ev(world(fresh_age=120)).verdict == "healthy"
 
