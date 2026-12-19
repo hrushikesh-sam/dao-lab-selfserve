@@ -236,10 +236,21 @@ def _txn(db: sqlite3.Connection):
     db.execute("BEGIN IMMEDIATE")
     try:
         yield
-    except BaseException:
+    except BaseException as e:
+        try:
+            setattr(e, "_daolab_in_txn", True)
+        except Exception:
+            pass
         db.execute("ROLLBACK")
         raise
-    db.execute("COMMIT")
+    try:
+        db.execute("COMMIT")
+    except BaseException as e:
+        try:
+            setattr(e, "_daolab_in_txn", True)
+        except Exception:
+            pass
+        raise
 
 
 # ---- 0. crash recovery -------------------------------------------------------------
@@ -1029,40 +1040,70 @@ def _run_job(db, rn, job, out: TickResult) -> None:
     if claim == "taken":
         return                                       # another engine took it
     out.jobs_run += 1
-    res = models.reservation_by_id(db, job["reservation_id"])
-    sink = runner_mod.job_sink(db, job["id"])
-    expected = EXPECTED_STATES[job["kind"]]
-    if res["state"] not in expected:
-        models.transition_job(db, job["id"], "failed",
-                              error=f"reservation is {res['state']}, expected {' or '.join(expected)}")
-        return
     try:
-        fn = runner_mod.method_for(rn, job["kind"])
-    except runner_mod.RunnerError as e:
-        models.transition_job(db, job["id"], "failed", error=str(e))
-        return
-    ctx = _context(db, job, res)
-    log_for = getattr(rn, "log_path_for", None)     # B-84: the ansible runner's job log
-    if callable(log_for) and not job["log_path"]:
-        models.set_job_log_path(db, job["id"], log_for(job["id"]))
-    with otel.job_span(job, ctx) as span:            # B-62: one trace per job (no-op if off)
-        if span is not None:
-            if models.set_job_trace_id(db, job["id"], span.trace_id):
-                job = models.job_by_id(db, job["id"])     # retries / auto-cleanup inherit it
-            sink = _traced(sink, span)
-        if job["kind"] == "deploy":
-            result = _run_deploy(db, rn, job, res, ctx, sink, out)
-        elif job["kind"] == "cleanup":
-            result = _run_cleanup(db, rn, job, res, ctx, sink, out)
-        elif job["kind"] == "reconcile":
-            result = _run_reconcile(db, rn, job, res, ctx, sink, out)
-        elif job["kind"] == "restore":
-            result = _run_restore(db, rn, job, res, ctx, sink)
-        else:                                        # health_probe
-            result = _call(fn, ctx, sink, job["kind"])
-            _finish(db, job["id"], result)
-        if span is not None:
-            span.finish(result.ok, result.error)
+        res = models.reservation_by_id(db, job["reservation_id"])
+        sink = runner_mod.job_sink(db, job["id"])
+        expected = EXPECTED_STATES[job["kind"]]
+        if res["state"] not in expected:
+            models.transition_job(
+                db, job["id"], "failed",
+                error=f"reservation is {res['state']}, expected {' or '.join(expected)}")
+            return
+        try:
+            fn = runner_mod.method_for(rn, job["kind"])
+        except runner_mod.RunnerError as e:
+            models.transition_job(db, job["id"], "failed", error=str(e))
+            return
+        ctx = _context(db, job, res)
+        log_for = getattr(rn, "log_path_for", None)  # B-84: the ansible runner's job log
+        if callable(log_for) and not job["log_path"]:
+            models.set_job_log_path(db, job["id"], log_for(job["id"]))
+        with otel.job_span(job, ctx) as span:        # B-62: one trace per job (no-op if off)
+            if span is not None:
+                if models.set_job_trace_id(db, job["id"], span.trace_id):
+                    job = models.job_by_id(db, job["id"])  # retries / auto-cleanup inherit it
+                sink = _traced(sink, span)
+            if job["kind"] == "deploy":
+                result = _run_deploy(db, rn, job, res, ctx, sink, out)
+            elif job["kind"] == "cleanup":
+                result = _run_cleanup(db, rn, job, res, ctx, sink, out)
+            elif job["kind"] == "reconcile":
+                result = _run_reconcile(db, rn, job, res, ctx, sink, out)
+            elif job["kind"] == "restore":
+                result = _run_restore(db, rn, job, res, ctx, sink)
+            else:                                    # health_probe
+                result = _call(fn, ctx, sink, job["kind"])
+                _finish(db, job["id"], result)
+            if span is not None:
+                span.finish(result.ok, result.error)
+    except Exception as e:                           # noqa: BLE001 — one job never stops the tick
+        if getattr(e, "_daolab_in_txn", False):
+            raise
+        kind = job["kind"]
+        mutating = kind in models.MUTATING_JOB_KINDS
+        code = f"engine_error:{kind}" if mutating else f"engine_error:{type(e).__name__}"
+        try:
+            models.transition_job(db, job["id"], "failed", error=code)
+        except models.JobError:
+            log.error("job %s already moved; could not record %s", job["id"], code)
+        else:
+            log.error("job %s (%s) failed: %s", job["id"], kind, code)
+        if mutating:
+            try:
+                crashed_res = models.reservation_by_id(db, job["reservation_id"])
+                residue = f"engine_error:{kind}"
+                action = "snapshot_restore" if kind == "restore" else kind
+                with _txn(db):
+                    if kind == "restore":
+                        _quarantine_setup_only(db, crashed_res)
+                    else:
+                        _quarantine_setup(db, crashed_res)
+                    _audit(db, job, action,
+                           {"ok": False, "error": code, "residue": [residue],
+                            "engine_crash": True})
+                log.warning("event=engine_crash job=%s kind=%s quarantined=1", job["id"], kind)
+            except Exception:
+                log.exception("job %s (%s) crashed; could not quarantine setup", job["id"], kind)
 
 
 def _traced(sink, span):
