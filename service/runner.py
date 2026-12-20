@@ -789,7 +789,8 @@ class AnsibleRunner:
             "daolab_otel_collector": self.s.otel_agent_endpoint,
             "daolab_app": dpu_app(get("roles") or {}) if not get("diy", False) else "none",
             "daolab_access_login": get("access_login") or "lab",
-            "daolab_access_password": get("access_password") or "",
+            # AUD-06: the generated password is not here (ansible-runner persists extravars);
+            # _play passes it as daolab_access_password_file, a 0600 file for the run only
             "daolab_access_expires": get("access_expires") or "",
             "daolab_access_until": get("access_until") or 0,
             "daolab_deploy_vms": bool(self.s.deploy_vms),
@@ -855,6 +856,7 @@ class AnsibleRunner:
             # ansible-runner resolves the command with (not `binary=`: that is raw mode)
             envvars["PATH"] = os.path.dirname(playbook_bin) + os.pathsep + os.environ.get("PATH", "")
         secret_path = None
+        password_path = None
         data_paths: list[str] = []
         try:
             for var, data in (files or {}).items():
@@ -867,6 +869,12 @@ class AnsibleRunner:
                 # (playbooks/group_vars/all.yml) and the file is removed when the run ends.
                 secret_path = _write_secret_file(self.s.internal_secret)
                 ev["daolab_internal_secret_file"] = secret_path
+            password = _field(res, "access_password") if res is not None else None
+            if password:
+                # AUD-06: the same for the booking's generated password; the playbooks read it
+                # from this 0600 file (group_vars/all.yml daolab_access_password)
+                password_path = _write_runtime_file(ACCESS_PASSWORD_FILE_PREFIX, ".txt", password)
+                ev["daolab_access_password_file"] = password_path
             r = run(private_data_dir=pdd, project_dir=os.path.abspath(self.s.playbooks_dir),
                     playbook=self.PLAYBOOKS[playbook_key],
                     inventory=os.path.abspath(self.s.inventory), extravars=ev,
@@ -881,6 +889,7 @@ class AnsibleRunner:
         finally:
             log.close()
             _remove_quietly(secret_path)
+            _remove_quietly(password_path)
             for path in data_paths:
                 _remove_quietly(path)
         ok = getattr(r, "status", None) == "successful" and getattr(r, "rc", 1) == 0
@@ -1009,6 +1018,7 @@ class AnsibleRunner:
 
 SECRET_FILE_PREFIX = "daolab-secret-"
 VM_IDS_FILE_PREFIX = "daolab-vmids-"                 # P-0d: the orphan sweep's ids file
+ACCESS_PASSWORD_FILE_PREFIX = "daolab-access-"       # AUD-06: the booking's generated password
 
 
 def _runtime_dir() -> str:
@@ -1050,8 +1060,9 @@ def _remove_quietly(path: str | None) -> None:
 
 
 def _sweep_secret_files(max_age_sec: int) -> None:
-    """A run killed with SIGKILL never reaches its `finally`: drop secret (and P-0d ids) files older
-    than `max_age_sec` (the engine runs one job at a time, so a fresh file may be in use)."""
+    """A run killed with SIGKILL never reaches its `finally`: drop secret (and P-0d ids, AUD-06
+    access password) files older than `max_age_sec` (the engine runs one job at a time, so a fresh
+    file may be in use)."""
     d = _runtime_dir()
     try:
         names = os.listdir(d)
@@ -1059,7 +1070,7 @@ def _sweep_secret_files(max_age_sec: int) -> None:
         return
     cutoff = time.time() - max_age_sec
     for name in names:
-        if name.startswith((SECRET_FILE_PREFIX, VM_IDS_FILE_PREFIX)):
+        if name.startswith((SECRET_FILE_PREFIX, VM_IDS_FILE_PREFIX, ACCESS_PASSWORD_FILE_PREFIX)):
             path = os.path.join(d, name)
             try:
                 if os.stat(path).st_mtime < cutoff:

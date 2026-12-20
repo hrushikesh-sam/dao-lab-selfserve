@@ -26,6 +26,7 @@ files_of() {
       tests/test_hostcheck.py
       tests/test_api_startup.py
       tests/test_runner_secret.py
+      tests/test_runner_access_password.py
       tests/test_secret_env_rule.py
       tests/test_secret_env_scrub.py" ;;
     # the save, and legacy / opt-out
