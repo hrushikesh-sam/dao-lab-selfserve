@@ -681,6 +681,17 @@ def test_every_seed_value_fits_the_xenstore_quota(lab, api, books):
         assert all(n < 2048 for n in sizes.values()), sizes
 
 
+def test_a_seed_value_over_the_quota_stops_the_deploy_and_names_the_key(lab, api, books):
+    """B-86 / AUD-06: the check names the key and its size; it never prints the value."""
+    with_traffic(lab, pktgen="rx == tx")
+    pw = "Pw0rdPw0rdPw0rd3"
+    assert deploy(lab, api, books, ssh_pubkey="", daolab_access_password=pw,
+                  host_vm_xenstore_max=200) != 0
+    assert "vm-data/daolab/user-data is " in lab.stdout and "xenstore takes < 200" in lab.stdout
+    assert pw not in lab.stdout
+    assert all(not vm.get("xenstore") for vm in lab.state()["vms"].values())   # nothing seeded
+
+
 def test_a_paused_vm_stops_the_deploy_instead_of_another_start(lab, api, books):
     """B-86: a start that failed half way leaves the VM paused; starting it again cannot work."""
     with_traffic(lab, pktgen="rx == tx")
@@ -1240,6 +1251,47 @@ def test_a_password_deploy_reaches_the_vms_too(lab, api, books):
     owner = next(u for u in ud["users"] if u["name"] == "alice")
     assert owner["plain_text_passwd"] == "Pw0rdPw0rdPw0rd1" and owner["lock_passwd"] is False
     assert owner["ssh_authorized_keys"] == [] and ud["ssh_pwauth"] is True
+
+
+RESULT_DUMP_CALLBACK = '''
+import json
+from ansible.plugins.callback import CallbackBase
+
+
+class CallbackModule(CallbackBase):
+    """Every task result as one JSON line: what ansible-runner keeps in job_events."""
+    CALLBACK_VERSION = 2.0
+    CALLBACK_TYPE = "stdout"
+    CALLBACK_NAME = "resultdump"
+
+    def _dump(self, result, *a, **kw):
+        self._display.display("RESULT " + json.dumps({"task": result.task_name,
+                                                      "res": result._result}, default=str))
+
+    v2_runner_on_ok = v2_runner_on_failed = v2_runner_on_skipped = _dump
+    v2_runner_item_on_ok = v2_runner_item_on_failed = v2_runner_item_on_skipped = _dump
+'''
+
+
+def test_a_password_deploy_puts_no_trace_of_the_password_in_task_results(lab, api, books, monkeypatch):
+    """AUD-06: ansible-runner keeps every task result (artifacts/<run>/job_events), so no task may
+    return the password, nor the base64 user-data that carries it. A stdout callback prints those
+    same results; daolab_no_log is left at its production default."""
+    plugins = lab.dir / "callback_plugins"
+    plugins.mkdir()
+    (plugins / "resultdump.py").write_text(RESULT_DUMP_CALLBACK)
+    monkeypatch.setenv("ANSIBLE_CALLBACK_PLUGINS", str(plugins))
+    monkeypatch.setenv("ANSIBLE_STDOUT_CALLBACK", "resultdump")
+    with_traffic(lab, pktgen="rx == tx")
+    pw = "Pw0rdPw0rdPw0rd2"
+    assert deploy(lab, api, books, ssh_pubkey="", daolab_access_password=pw,
+                  dpu_access_root=str(lab.dir / "root"), daolab_no_log=True) == 0, lab.stdout[-3000:]
+    b64 = lab.state()["vms"]["daolab-r12-sink"]["xenstore"]["vm-data/daolab/user-data"]
+    assert pw in base64.b64decode(b64).decode(), "the password did not reach the VM seed"
+    results = [l for l in lab.stdout.splitlines() if l.startswith("RESULT ")]
+    assert any('"task": "host_vm : render the seed"' in l for l in results), "the callback did not run"
+    assert pw not in lab.stdout
+    assert b64 not in lab.stdout, "the base64 user-data (with the password) is in a task result"
 
 
 # ---- DAOLAB_DEPLOY_VMS off: nothing reaches the XCP-ng host -------------------------------

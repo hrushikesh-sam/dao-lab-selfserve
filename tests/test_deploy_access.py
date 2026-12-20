@@ -1,6 +1,7 @@
 """Deploy access: the dashboard's Deploy dialog asks for an SSH key; left empty, a password is
 generated. The owner then gets `ssh lab@<the DPU's static address>` with that key or password,
 shown only to them and only while the slot is live."""
+import dataclasses
 import hashlib
 from datetime import datetime, timedelta, timezone
 
@@ -112,14 +113,32 @@ def test_a_password_deploy_opens_no_key_window(api_env):
     assert access.keys_for(api_env.conn, "dpu-01", "lab", now) == []
 
 
-def test_the_runner_gets_the_key_or_the_password(api_env):
+def test_the_runner_gets_the_key_or_the_password(api_env, tmp_path, monkeypatch):
     k = deploy(api_env, "alice", ssh_pubkey=KEY).json()["id"]
     p = deploy(api_env, "bob", ssh_pubkey="").json()["id"]
+    pw = models.reservation_by_id(api_env.conn, p)["access_password"]
+    assert len(pw) == 16
     rn = runner.AnsibleRunner(config.settings, run=lambda **kw: None)
     ek = rn.extravars(models.reservation_context(api_env.conn, k))
     ep = rn.extravars(models.reservation_context(api_env.conn, p))
-    assert (ek["ssh_pubkey"], ek["daolab_access_password"]) == (KEY, "")
-    assert ep["ssh_pubkey"] == "" and len(ep["daolab_access_password"]) == 16
+    # AUD-06: the password is never an extra var (ansible-runner persists those in env/extravars)
+    assert ek["ssh_pubkey"] == KEY and "daolab_access_password" not in ek
+    assert ep["ssh_pubkey"] == "" and "daolab_access_password" not in ep and pw not in repr(ep)
+    # ...the run gets it through a 0600 file instead (tests/test_runner_access_password.py)
+    monkeypatch.setenv("DAOLAB_RUNTIME_DIR", str(tmp_path))
+    seen = {}
+
+    def fake_run(**kw):
+        seen[kw["extravars"]["reservation_id"]] = (
+            open(kw["extravars"]["daolab_access_password_file"]).read()
+            if "daolab_access_password_file" in kw["extravars"] else None)
+        return None
+
+    s = dataclasses.replace(config.settings, artifacts_dir=str(tmp_path / "jobs"))
+    for rid in (k, p):
+        runner.AnsibleRunner(s, run=fake_run).deploy(
+            {**models.reservation_context(api_env.conn, rid), "job_id": rid}, lambda *a: None)
+    assert seen == {k: None, p: pw}
     assert ek["daolab_access_login"] == "lab"
     end = models.parse_ts(models.reservation_by_id(api_env.conn, k)["end_at"])
     assert ek["daolab_access_expires"] == (end + timedelta(days=1)).date().isoformat()
