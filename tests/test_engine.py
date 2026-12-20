@@ -736,6 +736,89 @@ def test_losing_the_pending_to_running_race_skips_the_job(world, monkeypatch):
     assert tick(db, rn=rn).jobs_run == 0 and rn.calls == []
 
 
+def test_a_crash_after_claim_fails_health_probe_and_the_tick_goes_on(world, monkeypatch):
+    db = world[0]
+    rid = res(world, state="active", start=T(8), end=T(12))
+    jid = models.create_job(db, rid, "health_probe")
+    calls = []
+
+    def crashing_context(conn, job, res):
+        calls.append(job["id"])
+        raise RuntimeError("secret /home/lab path")
+
+    monkeypatch.setattr(engine, "_context", crashing_context)
+    monkeypatch.setattr(engine, "_call", lambda *a, **k: pytest.fail("runner called"))
+    out = tick(db, rn=Fake())
+    job = jobs(db)[0]
+    setup = db.execute("SELECT availability FROM setups WHERE id = 1").fetchone()
+    assert calls == [jid]
+    assert job["state"] == "failed" and job["error"] == "engine_error:RuntimeError"
+    assert "secret" not in job["error"]
+    assert setup["availability"] == "available"
+    assert out.jobs_run == 1 and not db.in_transaction
+    assert tick(db, rn=Fake()).jobs_run == 0 and len(jobs(db)) == 1
+
+
+@pytest.mark.parametrize("kind,res_state,extra,audit_action,expected_res_state", [
+    ("deploy", "provisioning", {}, "deploy", "failed"),
+    ("deploy", "active", {"start": T(8), "end": T(12)}, "deploy", "active"),
+    ("cleanup", "cleaning", {}, "cleanup", "quarantined"),
+    ("cleanup", "failed", {"start": T(8), "end": T(12)}, "cleanup", "failed"),
+    ("reconcile", "quarantined", {}, "reconcile", "quarantined"),
+    ("restore", "active", {"start": T(8), "end": T(12)}, "snapshot_restore", "active"),
+])
+def test_a_crash_after_claim_quarantines_a_mutating_job_and_the_tick_goes_on(
+        world, monkeypatch, kind, res_state, extra, audit_action, expected_res_state):
+    db = world[0]
+    rid = res(world, state=res_state, **extra)
+    jid = models.create_job(db, rid, kind)
+    calls = []
+
+    def crashing_context(conn, job, reservation):
+        calls.append(job["id"])
+        raise RuntimeError("secret /home/lab path")
+
+    monkeypatch.setattr(engine, "_context", crashing_context)
+    out = tick(db, rn=mock())
+    job = models.job_by_id(db, jid)
+    setup = db.execute("SELECT availability FROM setups WHERE id = 1").fetchone()
+    [event] = [e for e in models.list_audit_events(db) if e["action"] == audit_action]
+    detail = models.from_json(event["detail"])
+    assert calls == [jid]
+    assert job["state"] == "failed" and job["error"] == f"engine_error:{kind}"
+    assert "secret" not in job["error"]
+    assert state(db, rid) == expected_res_state
+    assert setup["availability"] == "quarantined"
+    assert detail["residue"] == [f"engine_error:{kind}"]
+    assert out.jobs_run == 1 and not db.in_transaction
+    out2 = tick(db, rn=mock())
+    assert out2.jobs_run == 0 and len(jobs(db)) == 1
+
+
+def test_a_crashed_cleanup_can_then_be_reconciled(world, monkeypatch):
+    db = world[0]
+    rid = res(world, state="cleaning")
+    models.create_job(db, rid, "cleanup")
+    real_context = engine._context
+
+    def crashing_context(conn, job, reservation):
+        raise RuntimeError("secret /home/lab path")
+
+    monkeypatch.setattr(engine, "_context", crashing_context)
+    assert tick(db, rn=mock()).jobs_run == 1
+    assert state(db, rid) == "quarantined"
+    assert db.execute("SELECT availability FROM setups WHERE id = 1").fetchone()[
+        "availability"] == "quarantined"
+
+    monkeypatch.setattr(engine, "_context", real_context)
+    models.create_job(db, rid, "reconcile")
+    out = tick(db, rn=mock())
+    assert out.jobs_run == 1 and out.reconciled == 1
+    assert state(db, rid) == "released"
+    assert db.execute("SELECT availability FROM setups WHERE id = 1").fetchone()[
+        "availability"] == "available"
+
+
 # ---- single-flight per setup (B-24) ---------------------------------------------------------
 
 def other_engine_is_running(db, rid, kind="deploy", attempt=1):
