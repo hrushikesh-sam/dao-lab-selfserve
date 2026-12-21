@@ -215,3 +215,78 @@ def test_canary_s_is_never_printed_logged_in_argv_env_or_left_in_a_file(rc, monk
     assert not rc.leaks(repr([c for c in rc.api_calls if c[0] != "POST"]))
     assert files_with_canary(rc.tmp) == []
     assert os.listdir(rc.tempdir) == []
+
+
+# ---- AUD-12: `daolab snapshot download <public_id> <dir>` ------------------------------------
+
+DL_FILES = {"key.age": b"age-encryption.org/v1 key", "hdr.json": b"{}", "payload": b"sealed-payload"}
+DL_NAMES = {"key.age": f"{PID}.key.age", "hdr.json": f"{PID}.hdr.json", "payload": f"{PID}.age"}
+
+
+def download(monkeypatch, *argv):
+    calls = []
+
+    def api(method, path, body=None, raw=False):
+        calls.append((method, path))
+        assert method == "GET" and raw is True
+        return DL_FILES[path.rsplit("/", 1)[1]]
+
+    monkeypatch.setattr(config, "settings", dataclasses.replace(
+        config.settings, api_url="http://api.invalid", token="tok-alice"))
+    monkeypatch.setattr(cli, "_api", api)
+    monkeypatch.setattr(sys, "argv", ["daolab", "snapshot", "download", *argv])
+    with pytest.raises(SystemExit) as exc:
+        cli.main()
+    return exc.value.code, calls
+
+
+@pytest.mark.parametrize("bad", ["../" + PID, PID.upper(), PID[:-1], PID + "0", "x" * 32, ""])
+def test_snapshot_download_validates_id_and_writes_0600(tmp_path, monkeypatch, capsys, bad):
+    # a bad id: refused before any request, nothing created
+    out = tmp_path / "bad"
+    code, calls = download(monkeypatch, bad, str(out))
+    assert code != 0 and calls == [] and not out.exists()
+    assert "public_id" in capsys.readouterr().err
+
+    # a good id into a new directory: dir 0700, each file 0600 with the served bytes
+    out = tmp_path / "new" / "snaps"
+    code, calls = download(monkeypatch, PID, str(out))
+    assert code == 0 and len(calls) == 3
+    assert stat.S_IMODE(os.lstat(out).st_mode) == 0o700
+    for suffix, name in DL_NAMES.items():
+        st = os.lstat(out / name)
+        assert stat.S_ISREG(st.st_mode) and stat.S_IMODE(st.st_mode) == 0o600
+        assert (out / name).read_bytes() == DL_FILES[suffix]
+
+    # again into the same directory: an existing file is an error and is left as it was
+    (out / DL_NAMES["hdr.json"]).write_bytes(b"mine")
+    code, _ = download(monkeypatch, PID, str(out))
+    assert code != 0 and "exists" in capsys.readouterr().err
+    assert (out / DL_NAMES["hdr.json"]).read_bytes() == b"mine"
+
+
+def test_snapshot_download_refuses_symlinks_and_loose_directories(tmp_path, monkeypatch, capsys):
+    victim = tmp_path / "victim"
+    victim.write_bytes(b"do not touch")
+    # a symlink in place of one of the files
+    out = tmp_path / "out"
+    out.mkdir(mode=0o700)
+    os.symlink(victim, out / DL_NAMES["key.age"])
+    code, calls = download(monkeypatch, PID, str(out))
+    assert code != 0 and calls == []
+    assert victim.read_bytes() == b"do not touch"
+    assert sorted(os.listdir(out)) == [DL_NAMES["key.age"]]
+    # the directory itself a symlink
+    real = tmp_path / "real"
+    real.mkdir(mode=0o700)
+    os.symlink(real, tmp_path / "link")
+    code, calls = download(monkeypatch, PID, str(tmp_path / "link"))
+    assert code != 0 and calls == [] and os.listdir(real) == []
+    # a group- or world-writable directory
+    for mode in (0o770, 0o707):
+        loose = tmp_path / f"loose{mode:o}"
+        loose.mkdir()
+        os.chmod(loose, mode)
+        code, calls = download(monkeypatch, PID, str(loose))
+        assert code != 0 and calls == [] and os.listdir(loose) == []
+    capsys.readouterr()

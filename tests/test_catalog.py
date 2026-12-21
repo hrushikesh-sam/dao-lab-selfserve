@@ -268,3 +268,58 @@ def test_sync_seeds_the_host_mode_tls_proxy_with_its_doc_page(conn):
     with open(os.path.join(REPO, "README.md"), encoding="utf-8") as fh:
         readme = fh.read()
     assert "| **tls-proxy-nginx-host** |" in readme
+
+
+# ---- AUD-11: an on: dpu role's app is a plain name and a directory under playbooks/apps/ -------
+
+def _app_uc(tmp_path, app):
+    d = tmp_path / "usecases"
+    d.mkdir(exist_ok=True)
+    (d / "appname.yml").write_text(
+        "name: appname\nvariant: v1\nrequires: [wire]\n"
+        f"roles: {{r1: {{on: dpu, app: {app}}}}}\n"
+        "verify: {from: r1, cmd: c, match: '(?P<n>\\d+)', expect: {n: '== 1'}}\n")
+    return str(d)
+
+
+def _playbooks(tmp_path, *apps):
+    books = tmp_path / "playbooks"
+    for app in apps:
+        (books / "apps" / app).mkdir(parents=True)
+    (books / "apps").mkdir(parents=True, exist_ok=True)
+    return str(books)
+
+
+@pytest.mark.parametrize("app", ["'../x'", "x/y", "Upper", "''", "'-lead'", "'a b'", "[x]"])
+def test_catalog_rejects_app_names_outside_the_allowlist(tmp_path, app):
+    """The app picks playbooks/apps/<app>/ on the controller, so only ^[a-z0-9][a-z0-9_-]*$ is
+    accepted, with or without a playbooks dir to check against."""
+    books = _playbooks(tmp_path, "x")
+    for kwargs in ({}, {"playbooks_dir": books}):
+        ucs, errors = catalog.load_usecases(_app_uc(tmp_path, app), **kwargs)
+        assert any("roles.r1.app" in e for e in errors), (app, kwargs, errors)
+
+
+def test_catalog_rejects_an_app_with_no_playbooks_directory(tmp_path):
+    books = _playbooks(tmp_path, "real", "none")
+    _, errors = catalog.load_usecases(_app_uc(tmp_path, "ghost"), playbooks_dir=books)
+    hits = [e for e in errors if "roles.r1.app" in e]
+    assert hits and "playbooks/apps/ghost" in hits[0], errors
+    for ok in ("real", "none"):
+        assert catalog.load_usecases(_app_uc(tmp_path, ok), playbooks_dir=books)[1] == []
+
+
+def test_sync_checks_apps_against_the_configured_playbooks_dir(conn, tmp_path, monkeypatch):
+    import dataclasses
+    from service import config
+    monkeypatch.setattr(config, "settings", dataclasses.replace(
+        config.settings, playbooks_dir=_playbooks(tmp_path, "real")))
+    with pytest.raises(catalog.SyncError) as e:
+        catalog.sync(conn, _app_uc(tmp_path, "ghost"), ST_DIR, INV)
+    assert any("roles.r1.app" in err for err in e.value.errors)
+    assert models.usecase_by_name(conn, "appname") is None
+
+
+def test_every_shipped_use_case_names_an_existing_app_directory():
+    _, errors = catalog.load_usecases(UC_DIR, playbooks_dir=os.path.join(REPO, "playbooks"))
+    assert errors == []

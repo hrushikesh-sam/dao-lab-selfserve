@@ -14,6 +14,8 @@ from . import ipam, models
 
 KEBAB = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 ROLE_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
+# AUD-11: an on: dpu role's app selects playbooks/apps/<app>/ on the controller
+APP_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 PLACEHOLDER = re.compile(r"\{([a-z][a-z0-9_]*)_ip\}")
 EXPECT = re.compile(r"^(==|!=|>=|<=|>|<)\s*-?\d+(\.\d+)?$")
 # C-1 (G-2): verify.cmd reaches ansible as a string, so a Jinja delimiter in it would be
@@ -265,7 +267,9 @@ def _check_verify_expect(verify: dict, fname: str, errors: list[str]) -> None:
                           "(==, !=, <, <=, >, >=)")
 
 
-def load_usecases(dir_path: str) -> tuple[list[dict], list[str]]:
+def load_usecases(dir_path: str, playbooks_dir: str | None = None) -> tuple[list[dict], list[str]]:
+    """Parse and validate usecases/*.yml. With `playbooks_dir`, an on: dpu role's app must also
+    name a directory playbooks/apps/<app>/ (sync passes the configured one)."""
     out, errors = [], []
     for path in _yaml_files(dir_path):
         fname = os.path.relpath(path)
@@ -309,8 +313,14 @@ def load_usecases(dir_path: str) -> tuple[list[dict], list[str]]:
             if on not in ON_VALUES:
                 errors.append(f"{fname}: {ctx}on: must be one of {'|'.join(ON_VALUES)}")
             if on == "dpu":
-                if not spec.get("app"):
+                app = spec.get("app")
+                if not app:
                     errors.append(f"{fname}: {ctx}app: required for on: dpu roles")
+                elif not (isinstance(app, str) and APP_NAME.fullmatch(app)):
+                    errors.append(f"{fname}: {ctx}app: must match {APP_NAME.pattern}")
+                elif playbooks_dir is not None and not os.path.isdir(
+                        os.path.join(playbooks_dir, "apps", app)):
+                    errors.append(f"{fname}: {ctx}app: no directory playbooks/apps/{app}/")
                 if spec.get("vm"):
                     errors.append(f"{fname}: {ctx}vm: forbidden for on: dpu roles")
             elif on in ("dpu_host", "tg_host"):
@@ -501,13 +511,15 @@ def _sync_ip_pool(conn: sqlite3.Connection) -> None:
 
 
 def sync(conn: sqlite3.Connection, usecases_dir: str | None = None,
-         setups_dir: str | None = None, inventory_path: str | None = None) -> dict:
+         setups_dir: str | None = None, inventory_path: str | None = None,
+         playbooks_dir: str | None = None) -> dict:
     from . import config
     usecases_dir = usecases_dir or config.settings.usecases_dir
     setups_dir = setups_dir or config.settings.setups_dir
     inventory_path = inventory_path or config.settings.inventory
+    playbooks_dir = playbooks_dir or config.settings.playbooks_dir
 
-    ucs, uc_errors = load_usecases(usecases_dir)
+    ucs, uc_errors = load_usecases(usecases_dir, playbooks_dir)
     sts, st_errors = load_setups(setups_dir, inventory_hosts(inventory_path))
     errors = uc_errors + st_errors
     if errors:

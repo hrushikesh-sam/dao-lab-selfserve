@@ -261,7 +261,11 @@ const AVAIL_BADGE = {available:"b-green", quarantined:"b-red", maintenance:"b-am
 
 if (window.mermaid) mermaid.initialize({startOnLoad: false, securityLevel: "strict", flowchart: {htmlLabels: false}, theme: "neutral"});
 
-function diagramFallback(el, source) { el.innerHTML = `<pre>${esc(source)}</pre>`; }
+function diagramFallback(el, source) {
+  const pre = document.createElement("pre");
+  pre.textContent = String(source ?? "");
+  el.replaceChildren(pre);
+}
 function appendDiagram(el, svg, name) {
   const doc = new DOMParser().parseFromString(svg, "image/svg+xml");
   if (doc.querySelector("parsererror")) { diagramFallback(el, svg); return; }

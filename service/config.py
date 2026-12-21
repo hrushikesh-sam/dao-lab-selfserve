@@ -1,11 +1,68 @@
 """Env-driven settings. Every field maps 1:1 to a DAOLAB_* variable; .env is
 loaded once at import, real environment variables take precedence (dotenv default)."""
+import math
 import os
 from dataclasses import dataclass
 
 from dotenv import load_dotenv
 
 load_dotenv()
+
+
+class ConfigError(ValueError):
+    """A DAOLAB_* setting outside its allowed range, raised at startup. The message names the
+    variable and the allowed range, never the value."""
+
+
+# AUD-13: the allowed range of every numeric setting, inclusive. Chosen to accept every
+# default here and every value the tests, the run scripts and the Makefile set (showcase:
+# 1-minute slots and lead times, a 5 s engine interval; the dashboard e2e: 1 s, 0.2 s steps).
+INT_RANGES = {
+    "DAOLAB_API_PORT": (1, 65535),
+    "DAOLAB_HW_CLASS_LEAD_MIN": (0, 1440),
+    "DAOLAB_PROVISION_LEAD_MIN": (0, 1440),
+    "DAOLAB_ENGINE_INTERVAL_SEC": (1, 3600),
+    "DAOLAB_MAX_RETRIES": (0, 100),
+    "DAOLAB_SCHED_HORIZON_HOURS": (1, 8760),
+    "DAOLAB_SLOT_MIN": (1, 1440),
+    "DAOLAB_CLEANUP_MIN": (0, 1440),
+    "DAOLAB_DEFAULT_HOURS": (1, 168),
+    "DAOLAB_HEALTH_STALE_SEC": (1, 86400),
+    "DAOLAB_MAX_LIVE_RESERVATIONS": (0, 1000),
+    "DAOLAB_MAX_FUTURE_RESERVATIONS": (0, 1000),
+    "DAOLAB_JOB_TIMEOUT_SEC": (1, 86400),
+    "DAOLAB_TOKEN_TTL_DAYS": (1, 3650),
+    "DAOLAB_RECONCILE_ATTEMPTS": (0, 100),
+    "DAOLAB_SNAPSHOT_CAP_BYTES": (1, 2 ** 40),
+    "DAOLAB_SNAPSHOT_QUOTA_PER_USER": (1, 1000),
+    "DAOLAB_RESTORE_TIMEOUT_SEC": (1, 86400),
+}
+FLOAT_RANGES = {
+    "DAOLAB_MOCK_STEP_SEC": (0, 3600),
+}
+
+
+def _int_setting(name: str, default: str) -> int:
+    lo, hi = INT_RANGES[name]
+    try:
+        value = int(os.environ.get(name, default))
+    except ValueError:
+        raise ConfigError(f"{name} must be an integer in {lo}..{hi}") from None
+    if not lo <= value <= hi:
+        raise ConfigError(f"{name} must be in {lo}..{hi}")
+    return value
+
+
+def _float_setting(name: str, default: str) -> float:
+    lo, hi = FLOAT_RANGES[name]
+    try:
+        value = float(os.environ.get(name, default))
+    except ValueError:
+        raise ConfigError(f"{name} must be a number in {lo}..{hi}") from None
+    if not (math.isfinite(value) and lo <= value <= hi):
+        raise ConfigError(f"{name} must be a number in {lo}..{hi}")
+    return value
+
 
 @dataclass(frozen=True)
 class Settings:
@@ -70,10 +127,10 @@ class Settings:
         def flag(name: str, default: str = "false") -> bool:
             return env(name, default).strip().lower() in ("1", "true", "yes", "on")
 
-        return cls(
+        settings = cls(
             db_path=env("DAOLAB_DB_PATH", "./daolab.db"),
             api_host=env("DAOLAB_API_HOST", "0.0.0.0"),
-            api_port=int(env("DAOLAB_API_PORT", "8080")),
+            api_port=_int_setting("DAOLAB_API_PORT", "8080"),
             api_url=env("DAOLAB_API_URL", "http://localhost:8080"),
             token=env("DAOLAB_TOKEN", ""),
             internal_secret=env("DAOLAB_INTERNAL_SECRET", ""),
@@ -82,29 +139,29 @@ class Settings:
             inventory=env("DAOLAB_INVENTORY", "./inventory/hosts.yml"),
             playbooks_dir=env("DAOLAB_PLAYBOOKS_DIR", "./playbooks"),
             dashboard_dir=env("DAOLAB_DASHBOARD_DIR", "./dashboard"),
-            hw_class_lead_min=int(env("DAOLAB_HW_CLASS_LEAD_MIN", "15")),
-            provision_lead_min=int(env("DAOLAB_PROVISION_LEAD_MIN", "5")),
-            engine_interval_sec=int(env("DAOLAB_ENGINE_INTERVAL_SEC", "60")),
-            max_retries=int(env("DAOLAB_MAX_RETRIES", "3")),
-            sched_horizon_hours=int(env("DAOLAB_SCHED_HORIZON_HOURS", "168")),
+            hw_class_lead_min=_int_setting("DAOLAB_HW_CLASS_LEAD_MIN", "15"),
+            provision_lead_min=_int_setting("DAOLAB_PROVISION_LEAD_MIN", "5"),
+            engine_interval_sec=_int_setting("DAOLAB_ENGINE_INTERVAL_SEC", "60"),
+            max_retries=_int_setting("DAOLAB_MAX_RETRIES", "3"),
+            sched_horizon_hours=_int_setting("DAOLAB_SCHED_HORIZON_HOURS", "168"),
             webhook_url=env("DAOLAB_WEBHOOK_URL", ""),
             log_level=env("DAOLAB_LOG_LEVEL", "INFO"),
             runner=env("DAOLAB_RUNNER", "ansible"),
-            slot_min=int(env("DAOLAB_SLOT_MIN", "30")),
-            cleanup_min=int(env("DAOLAB_CLEANUP_MIN", "10")),
-            default_hours=int(env("DAOLAB_DEFAULT_HOURS", "1")),
+            slot_min=_int_setting("DAOLAB_SLOT_MIN", "30"),
+            cleanup_min=_int_setting("DAOLAB_CLEANUP_MIN", "10"),
+            default_hours=_int_setting("DAOLAB_DEFAULT_HOURS", "1"),
             ip_pool=env("DAOLAB_IP_POOL", "10.68.1.0-10.68.2.200"),
             early_access=flag("DAOLAB_EARLY_ACCESS"),
-            health_stale_sec=int(env("DAOLAB_HEALTH_STALE_SEC", "120")),
+            health_stale_sec=_int_setting("DAOLAB_HEALTH_STALE_SEC", "120"),
             otel_endpoint=env("DAOLAB_OTEL_ENDPOINT", ""),
-            max_live_reservations=int(env("DAOLAB_MAX_LIVE_RESERVATIONS", "1")),
-            max_future_reservations=int(env("DAOLAB_MAX_FUTURE_RESERVATIONS", "2")),
-            mock_step_sec=float(env("DAOLAB_MOCK_STEP_SEC", "5")),
+            max_live_reservations=_int_setting("DAOLAB_MAX_LIVE_RESERVATIONS", "1"),
+            max_future_reservations=_int_setting("DAOLAB_MAX_FUTURE_RESERVATIONS", "2"),
+            mock_step_sec=_float_setting("DAOLAB_MOCK_STEP_SEC", "5"),
             mock_fail=env("DAOLAB_MOCK_FAIL", ""),
-            job_timeout_sec=int(env("DAOLAB_JOB_TIMEOUT_SEC", "1800")),
-            token_ttl_days=int(env("DAOLAB_TOKEN_TTL_DAYS", "90")),
+            job_timeout_sec=_int_setting("DAOLAB_JOB_TIMEOUT_SEC", "1800"),
+            token_ttl_days=_int_setting("DAOLAB_TOKEN_TTL_DAYS", "90"),
             prometheus_url=env("DAOLAB_PROMETHEUS_URL", "http://localhost:9090"),
-            reconcile_attempts=int(env("DAOLAB_RECONCILE_ATTEMPTS", "2")),
+            reconcile_attempts=_int_setting("DAOLAB_RECONCILE_ATTEMPTS", "2"),
             authz_secret=env("DAOLAB_AUTHZ_SECRET", ""),
             artifacts_dir=env("DAOLAB_ARTIFACTS_DIR", "./var/jobs"),
             otel_agent_endpoint=env("DAOLAB_OTEL_AGENT_ENDPOINT", ""),
@@ -124,24 +181,22 @@ class Settings:
             # dirs 0700, files 0600) and the cap on the raw tar stream of one capture (E-8).
             # A path and a number, not secrets.
             snapshot_root=env("DAOLAB_SNAPSHOT_ROOT", "./var/snapshots"),
-            snapshot_cap_bytes=_cap_bytes(env("DAOLAB_SNAPSHOT_CAP_BYTES", "536870912")),
-            snapshot_quota_per_user=int(env("DAOLAB_SNAPSHOT_QUOTA_PER_USER", "3")),
+            snapshot_cap_bytes=_int_setting("DAOLAB_SNAPSHOT_CAP_BYTES", "536870912"),
+            snapshot_quota_per_user=_int_setting("DAOLAB_SNAPSHOT_QUOTA_PER_USER", "3"),
             # B-110: the restore runs its DPU script over plain ssh (S on stdin, errata E-5) with
             # strict host key checking against this known_hosts file (Ansible's default today),
             # and stops it after restore_timeout_sec (must stay below job_timeout_sec). A path
             # and a number, not secrets.
             ssh_known_hosts=env("DAOLAB_SSH_KNOWN_HOSTS", "~/.ssh/known_hosts"),
-            restore_timeout_sec=int(env("DAOLAB_RESTORE_TIMEOUT_SEC", "900")),
+            restore_timeout_sec=_int_setting("DAOLAB_RESTORE_TIMEOUT_SEC", "900"),
             # B-112b-2: the controller's tripwire baselines, one file per hw_class
             # (deploy/tripwire/README.md). A path, not a secret.
             tripwire_dir=env("DAOLAB_TRIPWIRE_DIR", "./deploy/tripwire"),
         )
-
-def _cap_bytes(text: str) -> int:
-    value = int(text)
-    if not 1 <= value <= 2 ** 40:
-        raise ValueError(f"DAOLAB_SNAPSHOT_CAP_BYTES must be 1 .. 2**40, got {value}")
-    return value
+        # cross-field rules
+        if settings.restore_timeout_sec >= settings.job_timeout_sec:
+            raise ConfigError("DAOLAB_RESTORE_TIMEOUT_SEC must be less than DAOLAB_JOB_TIMEOUT_SEC")
+        return settings
 
 # F-5-1b: load_dotenv() copied .env into os.environ, and ansible-runner writes the whole process
 # environment to artifacts/<ident>/command at the start of every run (no switch for it). The

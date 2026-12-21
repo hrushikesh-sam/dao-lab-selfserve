@@ -1,6 +1,7 @@
 """FastAPI service: catalog / pools / setups / users / reservations + internal
 VM-IP callback; serves dashboard/. Views over the DB only — YAML is read by
 `daolab sync` (catalog.py), never by request handlers."""
+import asyncio
 import base64
 import binascii
 import hashlib
@@ -20,6 +21,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 from fastapi import Depends, FastAPI, Header, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict
@@ -424,37 +426,64 @@ def job_object(job) -> dict:
 _TERMINAL_RESERVATION_STATES = ("released", "failed")
 _EVENTS_POLL_SEC = 1.0
 _EVENTS_MAX_SEC = 900.0
+_EVENTS_HEARTBEAT_SEC = 15.0        # AUD-16: a ": ping" comment after this long with no frame
+_EVENTS_PING = ": ping\n\n"
 
 def _sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data)}\n\n"
 
-def _reservation_events(conn: sqlite3.Connection, res_id: int):
+def _events_poll(res_id: int):
+    """One poll of the stream on its own short-lived connection (opened the way db_conn opens
+    one) that is closed before the rows are handed back: (reservation dict | None, jobs)."""
+    conn = models.connect(config.settings.db_path)
+    try:
+        row = models.reservation_by_id(conn, res_id)
+        if row is None:
+            return None, []
+        jobs = [(job["id"], job["kind"], models.job_steps(job))
+                for job in models.jobs_for_reservation(conn, res_id)]
+        return dict(row), jobs
+    finally:
+        conn.close()
+
+async def _reservation_events(res_id: int, request: Request | None = None):
     """Yield SSE frames for a reservation: its state, then every job step as it lands
-    (plan/09 §4). Ends when the reservation reaches a terminal state, or after
-    `_EVENTS_MAX_SEC` so an abandoned stream does not pin a connection forever."""
+    (plan/09 §4). AUD-16: no DB connection is held between polls, a heartbeat comment keeps
+    proxies from timing the stream out, and it ends when the client disconnects, when the
+    reservation reaches a terminal state, or after `_EVENTS_MAX_SEC`."""
     seen_steps: set[tuple[int, int]] = set()
     last_state = None
-    deadline = time.monotonic() + _EVENTS_MAX_SEC
+    last_sent = time.monotonic()
+    deadline = last_sent + _EVENTS_MAX_SEC
     while True:
-        row = models.reservation_by_id(conn, res_id)
+        if request is not None and await request.is_disconnected():
+            return
+        row, jobs = await run_in_threadpool(_events_poll, res_id)
         if row is None:                                   # deleted under us
             return
+        frames = []
         if row["state"] != last_state:
             last_state = row["state"]
-            yield _sse("state", {"id": res_id, "state": row["state"],
-                                 "start_at": row["start_at"], "end_at": row["end_at"]})
-        for job in models.jobs_for_reservation(conn, res_id):
-            for idx, step in enumerate(models.job_steps(job)):
-                key = (job["id"], idx)
+            frames.append(_sse("state", {"id": res_id, "state": row["state"],
+                                         "start_at": row["start_at"], "end_at": row["end_at"]}))
+        for job_id, kind, steps in jobs:
+            for idx, step in enumerate(steps):
+                key = (job_id, idx)
                 if key in seen_steps:
                     continue
                 seen_steps.add(key)
-                yield _sse("step", {"job_id": job["id"], "kind": job["kind"], **step})
+                frames.append(_sse("step", {"job_id": job_id, "kind": kind, **step}))
+        if not frames and time.monotonic() - last_sent >= _EVENTS_HEARTBEAT_SEC:
+            frames.append(_EVENTS_PING)
+        for frame in frames:
+            yield frame
+        if frames:
+            last_sent = time.monotonic()
         if last_state in _TERMINAL_RESERVATION_STATES:
             return
         if time.monotonic() >= deadline:
             return
-        time.sleep(_EVENTS_POLL_SEC)
+        await asyncio.sleep(_EVENTS_POLL_SEC)
 
 # ---- routes ----------------------------------------------------------------
 
@@ -1235,12 +1264,13 @@ def reservation_jobs(res_id: int, user: sqlite3.Row = Depends(current_user),
     return [job_object(j) for j in models.jobs_for_reservation(conn, res_id)]
 
 @app.get("/reservations/{res_id}/events")
-def reservation_events(res_id: int, user: sqlite3.Row = Depends(current_user),
+def reservation_events(res_id: int, request: Request, user: sqlite3.Row = Depends(current_user),
                        conn: sqlite3.Connection = Depends(db_conn)):
     """SSE of a reservation's state changes and job steps (owner only); the dashboard
-    progress bar uses this and falls back to polling (plan/09 §4)."""
+    progress bar uses this and falls back to polling (plan/09 §4). The ownership check uses
+    the request's connection; the stream opens its own per poll (AUD-16)."""
     _owned_reservation(conn, res_id, user)
-    return StreamingResponse(_reservation_events(conn, res_id),
+    return StreamingResponse(_reservation_events(res_id, request),
                              media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
@@ -1484,7 +1514,10 @@ def snapshot_key_rewrap(public_id: str, body: SnapshotKeyAgeUpload,
         if old_key is None or old_key["state"] != "retired":
             raise DaolabError("invalid_state", 409, "snapshot is not awaiting rotation")
         path = snapshots.paths(config.settings.snapshot_root, user["id"], public_id)["key"]
-        os.makedirs(os.path.dirname(path), exist_ok=True)
+        try:                                  # AUD-17: root and u<uid> as real dirs, mode 0700
+            snapshots.ensure_dirs(config.settings.snapshot_root, user["id"])
+        except snapshots.SnapshotError:
+            raise DaolabError("storage_unsafe", 500, "snapshot storage is not safe to write")
         fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=os.path.dirname(path))
         try:
             with os.fdopen(fd, "wb") as fh:
