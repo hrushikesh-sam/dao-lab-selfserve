@@ -499,3 +499,13 @@ def test_regular_poll_loads_the_new_panels():
 def test_fix_files_have_lf_line_endings():
     crs = {f: (REPO / f).read_bytes().count(b"\r") for f in FIX_FILES}
     assert not any(crs.values()), f"files with \\r: { {f: n for f, n in crs.items() if n} }"
+
+
+def test_run_on_grouping_is_generic_and_wired_without_handlers():
+    """PR B: X + X-host fold into one row by name alone (no hard-coded use case), and the
+    "Run on" select is wired with addEventListener like the other dialog fields."""
+    js = scripts(USER)
+    assert "tls-proxy" not in USER, "the grouping must not name a use case"
+    assert re.search(r"""\+\s*["']-host["']""", js), "no X + \"-host\" sibling lookup"
+    assert re.search(r"""getElementById\(["']rm-target["']\)\.addEventListener\(["']change["']""", js)
+    assert '<select id="rm-target"' in USER and '<label for="rm-target">Run TLS on</label>' in USER

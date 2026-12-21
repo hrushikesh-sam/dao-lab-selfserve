@@ -195,3 +195,191 @@ def test_admin_tables_have_matching_cell_counts(stack, browser):
         counts = rows.evaluate_all("rs => rs.map(r => r.querySelectorAll('td').length)")
         assert all(count == expected for count in counts), \
             f"#{table}: header has {expected} columns, body rows have {counts}"
+
+
+# "Run on" picker (PR B): a use case X whose sibling X-host is also in GET /usecases is one
+# catalog row, and its Deploy dialog picks which of the two POST /reservations gets. GET
+# /usecases is replaced by a made-up catalog; POST /reservations is captured and answered with
+# a fake reservation (the -host use case is not in the real catalog). No API change.
+TLS, TLS_HOST = "tls-proxy-nginx", "tls-proxy-nginx-host"
+DPU_TEXT = "DPU — TLS offloaded to the OCTEON's crypto engine (CPT)"
+HOST_TEXT = "Host only — software TLS in a VM on the x86 host, no DPU"
+HOST_HINT = "The proxy runs in its own VM; its ssh line appears on the reservation card once it is up."
+
+
+def _uc(name, available=True, reason=None, missing=(), variant=None, description=None):
+    return {"name": name, "description": description or f"about {name}", "variant": variant,
+            "status": "active", "doc_url": None, "doc_summary": None, "requires": [],
+            "hw_class": None, "roles": {}, "setups": [], "available": available,
+            "reason": None if available else (reason or "no_free_slot"),
+            "missing": list(missing), "next_free_at": None, "deployable": True,
+            "dpu_login": None if name == "diy" else "lab"}
+
+
+def _picker_page(stack, browser, catalog):
+    """A user page whose catalog is `seen.catalog` (change it, then refresh)."""
+    from types import SimpleNamespace
+    page = browser.new_page()
+    seen = SimpleNamespace(catalog=catalog, errors=[], dialogs=[], posted=[])
+    page.on("pageerror", lambda e: seen.errors.append(str(e)))
+    page.on("dialog", lambda d: (seen.dialogs.append(d.message), d.dismiss()))
+
+    def usecases(route):
+        if route.request.method == "GET":
+            return route.fulfill(json=seen.catalog)
+        return route.continue_()
+
+    def reservations(route):
+        if route.request.method != "POST":
+            return route.continue_()
+        body = route.request.post_data_json
+        seen.posted.append(body)
+        return route.fulfill(status=201, json={
+            "id": 7, "usecase": body["usecase"], "setup": "setup-01",
+            "start_at": "2026-12-21T10:00:00Z", "end_at": "2026-12-21T11:00:00Z",
+            "requested_start_at": "2026-12-21T10:00:00Z", "shifted": False, "access": None})
+
+    page.route(re.compile(r"/usecases$"), usecases)
+    page.route(re.compile(r"/reservations$"), reservations)
+    _login(page, stack.base, stack.tokens["alice"])
+    page.wait_for_selector("#catalog tbody tr")
+    return page, seen
+
+
+def _names(page):
+    return page.locator("#catalog tbody tr td:first-child code").all_inner_texts()
+
+
+def _row(page, name):
+    return page.locator("#catalog tbody tr",
+                        has=page.locator("code", has_text=re.compile("^" + re.escape(name) + "$")))
+
+
+def _options(page):
+    return page.locator("#rm-target option").evaluate_all(
+        "os => os.map(o => [o.value, o.textContent, o.disabled, o.title])")
+
+
+def _reload_catalog(page, seen, catalog):
+    seen.catalog = catalog
+    with page.expect_response(re.compile(r"/usecases$")):
+        page.click("header button:has-text('refresh')")
+    page.wait_for_timeout(300)                                       # the render after the reply
+
+
+def test_a_host_sibling_folds_into_one_row_with_a_run_on_choice(stack, browser):
+    page, seen = _picker_page(stack, browser, [
+        _uc("vpp"), _uc(TLS, variant="nginx"), _uc(TLS_HOST, variant="nginx-host")])
+    assert _names(page) == ["vpp", TLS]                            # no row for the -host twin
+    row = _row(page, TLS)
+    assert row.locator("button:has-text('Deploy')").count() == 1
+    assert row.locator(".variant").inner_text() == "nginx"
+    assert row.locator(".modes").inner_text() == "DPU or host"
+    assert _row(page, "vpp").locator(".modes").count() == 0
+
+    row.locator("button:has-text('Deploy')").click()
+    assert page.is_visible("#rm-target")
+    assert page.inner_text("label[for=rm-target]") == "Run TLS on"
+    assert _options(page) == [[TLS, DPU_TEXT, False, ""], [TLS_HOST, HOST_TEXT, False, ""]]
+    assert page.input_value("#rm-target") == TLS                    # default: the DPU
+    assert page.inner_text("#rm-title") == f"Deploy {TLS}"
+    assert page.is_hidden("#rm-target-hint")
+    assert "as username lab" in page.inner_text("#rm-login")        # the DPU login line stays
+    page.select_option("#rm-target", TLS_HOST)
+    assert page.inner_text("#rm-title") == f"Deploy {TLS_HOST}"
+    assert page.inner_text("#rm-target-hint") == HOST_HINT
+    page.select_option("#rm-target", TLS)
+    assert page.inner_text("#rm-title") == f"Deploy {TLS}" and page.is_hidden("#rm-target-hint")
+    page.select_option("#rm-target", TLS_HOST)
+    page.click("#rm-submit")
+    page.wait_for_selector("#banner.ok")
+    assert seen.posted == [{"usecase": TLS_HOST, "start_at": "now", "hours": 1, "ssh_pubkey": KEY}]
+    assert f"deploying {TLS_HOST} as #7" in page.inner_text("#banner-msg")
+
+    _row(page, TLS).locator("button:has-text('Deploy')").click()     # reopened: back to the DPU
+    assert page.input_value("#rm-target") == TLS
+    page.click("#rm-submit")
+    page.wait_for_selector("#reserve-modal", state="hidden")         # closed once POST answered
+    assert seen.posted[-1]["usecase"] == TLS
+
+    _row(page, "vpp").locator("button:has-text('Deploy')").click()   # other use cases: no choice
+    assert page.is_hidden("#rm-target-box") and page.inner_text("#rm-title") == "Deploy vpp"
+    page.click("[data-action=close-reserve]")
+
+    _row(page, TLS).locator("button.info").click()                  # "i" still shows X
+    assert page.inner_text("#im-title code") == TLS
+    assert seen.errors == [] and seen.dialogs == []
+
+
+def test_an_unavailable_mode_is_disabled_and_both_unavailable_hides_deploy(stack, browser):
+    page, seen = _picker_page(stack, browser, [
+        _uc(TLS, available=False, reason="no_free_slot"), _uc(TLS_HOST)])
+    row = _row(page, TLS)
+    assert _names(page) == [TLS]
+    assert row.locator("td").nth(3).inner_text() == "available"     # the host mode is free
+    row.locator("button:has-text('Deploy')").click()
+    assert _options(page) == [[TLS, DPU_TEXT, True, "no free slot within horizon"],
+                              [TLS_HOST, HOST_TEXT, False, ""]]
+    assert page.input_value("#rm-target") == TLS_HOST
+    assert page.inner_text("#rm-title") == f"Deploy {TLS_HOST}"
+    assert page.inner_text("#rm-target-hint") == HOST_HINT
+    page.click("#rm-submit")
+    page.wait_for_selector("#banner.ok")
+    assert seen.posted[-1]["usecase"] == TLS_HOST
+
+    _reload_catalog(page, seen, [_uc(TLS, available=True), _uc(TLS_HOST, available=False,
+                                                                reason="not_enabled")])
+    _row(page, TLS).locator("button:has-text('Deploy')").click()
+    assert _options(page)[1] == [TLS_HOST, HOST_TEXT, True, "not enabled on this lab yet"]
+    assert page.input_value("#rm-target") == TLS
+    page.click("[data-action=close-reserve]")
+
+    _reload_catalog(page, seen, [
+        _uc(TLS, available=False, reason="not_enabled"),
+        _uc(TLS_HOST, available=False, reason="unmet_capability", missing=["x86_vm"])])
+    row = _row(page, TLS)
+    assert _names(page) == [TLS]
+    assert row.locator("button:has-text('Deploy')").count() == 0
+    assert row.locator("td").nth(3).inner_text() == "not enabled on this lab yet"
+    assert seen.errors == []
+
+
+def test_a_catalog_without_host_siblings_is_unchanged(stack, browser):
+    page, seen = _picker_page(stack, browser, [
+        _uc("vpp"), _uc("smartnic"), _uc("ml-tvm"), _uc("lonely-host"), _uc("diy")])
+    assert _names(page) == ["vpp", "smartnic", "ml-tvm", "lonely-host", "diy"]
+    assert page.locator("#catalog .modes").count() == 0
+    for name in ("vpp", "lonely-host"):
+        _row(page, name).locator("button:has-text('Deploy')").click()
+        assert page.is_hidden("#rm-target-box") and page.inner_text("#rm-title") == f"Deploy {name}"
+        page.click("#rm-submit")
+        page.wait_for_selector("#banner.ok")
+        assert seen.posted[-1]["usecase"] == name
+    _row(page, "diy").locator("button:has-text('Deploy')").click()
+    assert page.is_hidden("#rm-target-box") and page.is_visible("#rm-diy")
+    assert seen.errors == []
+
+
+def test_hostile_names_in_a_host_pair_stay_inert_text(stack, browser):
+    from tests.test_dashboard_xss import HOSTILE
+    name, host = HOSTILE["usecase"], HOSTILE["usecase"] + "-host"
+    page, seen = _picker_page(stack, browser, [
+        _uc(name, available=False, reason="unmet_capability", missing=[HOSTILE["username"]],
+            variant=HOSTILE["setup"], description=HOSTILE["residue"]),
+        _uc(host, variant=HOSTILE["setup"], description=HOSTILE["residue"])])
+    assert _names(page) == [name]
+    row = page.locator("#catalog tbody tr")
+    assert row.locator(".variant").inner_text() == HOSTILE["setup"]
+    assert row.locator("td").nth(1).inner_text() == HOSTILE["residue"]
+    deploy = row.locator("button:has-text('Deploy')")
+    assert deploy.get_attribute("data-name") == name
+    deploy.click()
+    assert _options(page) == [[name, DPU_TEXT, True, "missing: " + HOSTILE["username"]],
+                              [host, HOST_TEXT, False, ""]]
+    assert page.inner_text("#rm-title") == f"Deploy {host}"
+    assert page.locator("#catalog img, #catalog svg, #reserve-modal img, #reserve-modal svg") \
+        .count() == 0
+    page.click("#rm-submit")
+    page.wait_for_selector("#banner.ok")
+    assert seen.posted[-1]["usecase"] == host
+    assert seen.errors == [] and seen.dialogs == []
