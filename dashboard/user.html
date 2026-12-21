@@ -33,6 +33,8 @@
   .b-amber { background:#fff8c5; color:var(--amber); }  .b-red { background:#ffebe9; color:var(--red); }
   .b-muted { background:#f0f2f4; color:#8c959f; }
   .variant { color:var(--muted); font-size:12px; margin-left:6px; }
+  .modes { color:var(--muted); font-size:11px; margin-left:6px; padding:0 6px;
+           border:1px solid var(--line); border-radius:8px; white-space:nowrap; }
   button.act { background:var(--accent); color:#fff; border:0; border-radius:6px; padding:4px 12px; cursor:pointer; }
   button.act:hover { filter:brightness(1.1); }
   button.cancel { background:#fff; color:var(--red); border:1px solid var(--line); border-radius:6px;
@@ -175,6 +177,12 @@
 <div class="overlay" id="reserve-modal">
   <div class="modal">
     <h3 id="rm-title">Deploy</h3>
+    <div id="rm-target-box" hidden>
+      <label for="rm-target">Run TLS on</label>
+      <select id="rm-target"></select>
+      <div class="hint" id="rm-target-hint" hidden>The proxy runs in its own VM; its ssh line appears on
+        the reservation card once it is up.</div>
+    </div>
     <label>start (blank = as soon as the testbed is free)</label>
     <input type="datetime-local" id="rm-start">
     <label>hours</label>
@@ -344,21 +352,42 @@ function availabilityCell(r) {
   return frag;
 }
 
+// the reason an unavailable use case gives, as plain text (a disabled "Run on" option's title)
+const REASON_TEXT = new Map([["no_yaml", "planned — no YAML yet"],
+                             ["not_enabled", "not enabled on this lab yet"],
+                             ["no_free_slot", "no free slot within horizon"]]);
+function reasonText(r) {
+  if (r.reason === "unmet_capability") return "missing: " + (r.missing || []).join(", ");
+  return REASON_TEXT.get(r.reason) || "not available";
+}
+
+// A use case X whose sibling X + "-host" is also in the catalog is one row: its Deploy dialog
+// picks which of the two to run. X-host is folded into X's row only when X's row is shown itself.
+const hostTwin = (rows, name) => rows.find(c => c.name === name + "-host");
+function folded(rows, name) {
+  if (!name.endsWith("-host")) return false;
+  const base = name.slice(0, -"-host".length);
+  return rows.some(c => c.name === base) && !folded(rows, base);
+}
+
 let CATALOG = [];
 async function loadCatalog() {
   const rank = r => r.deployable ? 0 : r.status === "active" ? 1 : 2;
   const rows = (await api("/usecases")).map((r, i) => ({...r, i}))
                                        .sort((a, b) => rank(a) - rank(b) || a.i - b.i);
   CATALOG = rows;
+  const shown = rows.filter(r => !folded(rows, r.name));
   const tbody = document.querySelector("#catalog tbody");
   tbody.replaceChildren();
-  document.getElementById("catalog-empty").hidden = rows.length > 0;
-  rows.forEach(r => {
+  document.getElementById("catalog-empty").hidden = shown.length > 0;
+  shown.forEach(r => {
+    const twin = hostTwin(rows, r.name);
     const tr = document.createElement("tr");
     if (r.deployable) tr.className = "ready";
     const name = document.createElement("td");
     name.append(text("code", r.name));
     if (r.variant) name.append(text("span", r.variant, "variant"));
+    if (twin) name.append(text("span", "DPU or host", "modes"));
     tr.append(name, text("td", r.description));
     const status = document.createElement("td");
     if (r.deployable) status.append(badge("ready to deploy", "b-green"));
@@ -366,14 +395,16 @@ async function loadCatalog() {
     else status.append(badge(r.status, "b-grey"));
     tr.append(status);
     const avail = document.createElement("td");
-    avail.append(availabilityCell(r));
+    avail.append(availabilityCell(!r.available && twin && twin.available ? twin : r));
     tr.append(avail);
     const actions = document.createElement("td");
     actions.style.whiteSpace = "nowrap";
     const info = button("i", "info", "info", {name: r.name});
     info.title = "about this use case";
     actions.append(info);
-    if (r.available) actions.append(button("Deploy", "act", "reserve", {name: r.name}));
+    if (r.available || (twin && twin.available)) {
+      actions.append(button("Deploy", "act", "reserve", {name: r.name}));
+    }
     tr.append(actions);
     tbody.append(tr);
   });
@@ -731,10 +762,36 @@ function authPick() {
   document.getElementById("rm-pwbox").hidden = !pw;
 }
 
+// the "Run on" choice: RM_USECASE, the title and the host hint follow the selected option
+function pickTarget() {
+  const box = document.getElementById("rm-target-box");
+  const target = document.getElementById("rm-target");
+  if (!box.hidden) RM_USECASE = target.value;
+  document.getElementById("rm-title").textContent = `Deploy ${RM_USECASE}`;
+  document.getElementById("rm-target-hint").hidden = box.hidden || target.selectedIndex !== 1;
+}
+
+function targetOption(uc, label) {
+  const option = text("option", label);
+  option.value = uc.name;
+  option.disabled = !uc.available;
+  if (!uc.available) option.title = reasonText(uc);
+  return option;
+}
+
 async function openReserve(name) {
   RM_USECASE = name;
-  document.getElementById("rm-title").textContent = `Deploy ${name}`;
   const uc = CATALOG.find(c => c.name === name);
+  const twin = uc && hostTwin(CATALOG, name);
+  const target = document.getElementById("rm-target");
+  target.replaceChildren();
+  document.getElementById("rm-target-box").hidden = !twin;
+  if (twin) {
+    target.append(targetOption(uc, "DPU — TLS offloaded to the OCTEON's crypto engine (CPT)"),
+                  targetOption(twin, "Host only — software TLS in a VM on the x86 host, no DPU"));
+    target.value = uc.available ? uc.name : twin.name;
+  }
+  pickTarget();
   const dpu = uc && (uc.setups || []).flatMap(st => st.members).find(m => m.kind === "dpu" && m.address);
   const line = document.getElementById("rm-login");
   line.hidden = !(uc && uc.dpu_login);
@@ -843,6 +900,7 @@ function wireActions() {
   });
   document.querySelectorAll('input[name="rm-auth"]').forEach(radio =>
     radio.addEventListener("change", authPick));
+  document.getElementById("rm-target").addEventListener("change", pickTarget);
   document.getElementById("rm-setup").addEventListener("change", () => {
     const chosen = document.getElementById("rm-setup").value;
     const s = (SETUPS || []).find(x => x.name === chosen);
