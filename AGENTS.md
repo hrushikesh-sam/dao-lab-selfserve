@@ -6,5 +6,8 @@
 - Write the failing test first, then the code. Run `make test` after every change; never claim success without showing the output.
 - Do not add new frameworks, queues, or dependencies unless the plan says so.
 - All timestamps are UTC ISO-8601 `YYYY-MM-DDTHH:MM:SSZ`. JSON columns are touched only through models.py.
-- Never commit .env, tokens or secrets. Never push; I will review and push.
+- Never commit .env, tokens or secrets. You may commit and push task branches / PR heads as part of the assigned work.
+- If a rebase or merge conflict arises, learn the newer base changes and resolve it without disturbing other tasks, rows, or dependencies; verify the final diff against the base branch.
+- Tell me about every mistake, missed step, correction, or item you forget.
+- Do not merge branches or PRs unless I explicitly authorize that specific merge at that time.
 - If the plan docs contradict each other or the code, stop and tell me instead of guessing.
