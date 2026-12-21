@@ -38,6 +38,14 @@ SEED_USECASES = [
                     "guide documents three deployment models: TLS termination/Reverse Proxy (server "
                     "side), TLS forwarding Proxy (client side), and Intercepting Proxy. daolab "
                     "implements the TLS termination proxy with a separate backend web server."},
+    {"name": "tls-proxy-nginx-host",
+     "description": "NGINX TLS termination proxy in a host VM, software TLS (no DPU), "
+                    "the baseline for tls-proxy-nginx",
+     "doc_url": DOC_BASE + "tls-proxy-nginx.html",
+     "doc_summary": "The same TLS termination proxy with a separate backend web server as "
+                    "tls-proxy-nginx, but NGINX runs in a VM on the traffic generator's host and "
+                    "terminates TLS in software (OpenSSL), with no DPU: the baseline to compare "
+                    "the CPT-offloaded DPU mode against."},
     {"name": "virtio-l2fwd",
      "description": "L2 forwarding between host virtio devices and wire",
      "doc_url": DOC_BASE + "virtio-l2fwd.html",

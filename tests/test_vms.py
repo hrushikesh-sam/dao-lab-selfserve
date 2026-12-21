@@ -119,3 +119,21 @@ def test_the_runner_receives_the_context_and_the_job(real):
     [ctx] = seen
     assert ctx["id"] == rid and ctx["usecase"] == "vpp" and ctx["job_kind"] == "deploy"
     assert ctx["attempt"] == 1 and ctx["job_id"] == models.jobs_for_reservation(db, rid)[0]["id"]
+
+
+def test_host_mode_tls_roles_all_resolve_to_the_tg_host(real):
+    """tls-proxy-nginx-host: proxy, backend and client are VMs on tg-01-xcp; no `on: dpu` role,
+    so no DPU row and no DPU app (the runner passes daolab_app=none)."""
+    from service.runner import dpu_app
+    db = real[0]
+    rid = book(real, usecase="tls-proxy-nginx-host")
+    assert models.create_vms(db, rid) == 3
+    assert sorted(rows(db, rid)) == [
+        ("backend", "tg-01-xcp", "tpl-ubuntu2204-dao", f"daolab-r{rid}-backend", None),
+        ("client", "tg-01-xcp", "tpl-ubuntu2204-dao", f"daolab-r{rid}-client", None),
+        ("proxy", "tg-01-xcp", "tpl-ubuntu2204-dao", f"daolab-r{rid}-proxy", None),
+    ]
+    ctx = models.reservation_context(db, rid)
+    assert not any(spec.get("on") == "dpu" for spec in ctx["roles"].values())
+    assert dpu_app(ctx["roles"]) == "none"
+    assert ctx["hw_class"] == "sdp-pf1-vf8"              # same personality: no reflash

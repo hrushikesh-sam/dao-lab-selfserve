@@ -1489,3 +1489,286 @@ def test_httpcheck_urls_reach_the_vm_agent_with_data_plane_addresses(lab, api, b
     assert "httpcheck" in tgen["service"]["pipelines"]["metrics"]["receivers"]
     sink = yaml.safe_load((lab.dir / "daolab-r12-sink.yaml").read_text())
     assert "httpcheck" not in sink["receivers"]                     # only the role that asks
+
+
+# ---- tls-proxy-nginx-host: nginx terminates TLS in software in a VM (roles/vm_tls_proxy) ------
+
+from service import catalog as _catalog                          # noqa: E402
+
+KEY_CANARY = "DAOLAB-CANARY-PRIVATE-KEY-BYTES-5e1d"
+PAYLOAD_SIZES = {"100B": 100, "1KB": 1024, "100KB": 102400, "1MB": 1048576, "4MB": 4194304}
+
+# The proxy VM's tools, as one fake (the VM is the test machine: daolab_vm_connection=local).
+# Each call is logged to $FAKELAB_LOG like fakelab's, so the order of nginx -t, the restart
+# (fakelab's systemctl) and the readiness curl can be read back. openssl writes KEY_CANARY into
+# the key AND prints it, like a chatty tool: only no_log keeps it out of the playbook output.
+VM_TOOLS = r'''#!{python}
+import json, os, sys
+name, args = os.path.basename(sys.argv[0]), sys.argv[1:]
+with open(os.environ["FAKELAB_LOG"], "a") as fh:
+    fh.write(json.dumps([name] + args) + "\n")
+with open({cfg!r}) as fh:
+    cfg = json.load(fh)
+if name == "cloud-init":
+    sys.exit(cfg.get("cloud_init_rc", 0))
+if name == "nginx" and args == ["-v"]:
+    sys.stderr.write("nginx version: nginx/1.18.0 (Ubuntu)\n")
+    sys.exit(0)
+if name == "nginx" and args == ["-t"]:
+    sys.stderr.write("nginx: configuration file /etc/nginx/nginx.conf test is successful\n")
+    sys.exit(0)
+if name == "openssl" and args[:2] == ["req", "-x509"]:
+    pem = "-----BEGIN PRIVATE KEY-----\n{canary}\n-----END PRIVATE KEY-----\n"
+    with open(args[args.index("-keyout") + 1], "w") as fh:
+        fh.write(pem)
+    with open(args[args.index("-out") + 1], "w") as fh:
+        fh.write("-----BEGIN CERTIFICATE-----\nfake\n-----END CERTIFICATE-----\n")
+    sys.stderr.write(pem)
+    sys.exit(0)
+if name == "curl":
+    fmt, url = args[args.index("-w") + 1], args[-1]
+    if "/test/" in url:                          # verify, from the client VM, through the proxy
+        code, size = "200", {sizes!r}[url.rsplit("/", 1)[1].split(".")[0]]
+    else:                                        # the proxy's own readiness check
+        code, size = cfg.get("local_code", "200"), 24
+    out = fmt.replace("%{{http_code}}", code).replace("%{{size_download}}", str(size))
+    sys.stdout.write(out.replace("\\n", "\n"))
+    sys.exit(0)
+sys.exit(2)
+'''
+
+UBUNTU_NGINX_CONF = """user www-data;
+worker_processes auto;
+pid /run/nginx.pid;
+events {
+    worker_connections 768;
+}
+http {
+    include /etc/nginx/sites-enabled/*;
+}
+"""
+UBUNTU_DEFAULT_SITE = """server {
+    listen 80 default_server;
+    listen [::]:80 default_server;
+    # SSL configuration
+    # listen 443 ssl default_server;
+    # listen [::]:443 ssl default_server;
+    root /var/www/html;
+}
+"""
+
+
+def _shipped(name):
+    ucs, errors = _catalog.load_usecases(os.path.join(REPO, "usecases"))
+    assert errors == []
+    return {u["name"]: u for u in ucs}[name]
+
+
+def _proxy_vm(lab, **cfg):
+    """The proxy VM's side of the fake lab: its tools (on PATH too, for verify's bare `curl`),
+    the distro's nginx.conf and default site, and nginx already running (apt starts it)."""
+    (lab.dir / "vm-tools.json").write_text(json.dumps(cfg))
+    tool = VM_TOOLS.format(python=sys.executable, cfg=str(lab.dir / "vm-tools.json"),
+                           canary=KEY_CANARY, sizes=PAYLOAD_SIZES)
+    for name in ("cloud-init", "nginx", "openssl", "curl"):
+        path = lab.bindir / name
+        path.write_text(tool)
+        path.chmod(0o755)
+    etc = lab.dir / "vm-nginx"
+    (etc / "sites-enabled").mkdir(parents=True, exist_ok=True)
+    (etc / "nginx.conf").write_text(UBUNTU_NGINX_CONF)
+    (etc / "sites-enabled" / "default").write_text(UBUNTU_DEFAULT_SITE)
+    (lab.dir / "nginx-error.log").write_text("2026/12/21 10:00:00 [emerg] 1#1: bind() to 0.0.0.0:443 failed\n")
+    st = lab.state()
+    st["units"]["nginx.service"] = "active"
+    lab.set(st)
+    return etc
+
+
+def _proxy_vars(lab, **over):
+    """Every path and tool of roles/vm_tls_proxy, pointed into tmp_path and at the fakes."""
+    etc = lab.dir / "vm-nginx"
+    v = {"vm_tls_proxy_wait_cmd": f"{lab.bindir / 'cloud-init'} status --wait",
+         "vm_tls_proxy_nginx": str(lab.bindir / "nginx"),
+         "vm_tls_proxy_openssl": str(lab.bindir / "openssl"),
+         "vm_tls_proxy_curl": str(lab.bindir / "curl"),
+         "vm_tls_proxy_dir": str(etc),
+         "vm_tls_proxy_nginx_conf": str(etc / "nginx.conf"),
+         "vm_tls_proxy_site": str(etc / "sites-enabled" / "daolab-tls.conf"),
+         "vm_tls_proxy_default_site": str(etc / "sites-enabled" / "default"),
+         "vm_tls_proxy_cert": str(etc / "daolab-tls.crt"),
+         "vm_tls_proxy_key": str(etc / "daolab-tls.key"),
+         "vm_tls_proxy_error_log": str(lab.dir / "nginx-error.log"),
+         "vm_tls_proxy_ready_delay": 0}
+    v.update(over)
+    return v
+
+
+def host_deploy(lab, api, books, **over):
+    """deploy.yml for tls-proxy-nginx-host, the shipped YAML's roles and verify, VMs on."""
+    uc = _shipped("tls-proxy-nginx-host")
+    return deploy(lab, api, books, usecase="tls-proxy-nginx-host", daolab_app="none",
+                  daolab_roles=uc["roles"], daolab_verify=uc["verify"],
+                  **{**_proxy_vars(lab), **over})
+
+
+def _with_collector(lab):
+    (lab.dir / "otelcol-contrib").write_text("#!/bin/sh\n")         # "installed" already
+    return {"daolab_otel_collector": "10.10.1.111:4317",
+            "otel_agent_bin": str(lab.dir / "otelcol-contrib"),
+            "otel_agent_config": str(lab.dir / "{{ inventory_hostname }}.yaml"),
+            "otel_agent_unit_dir": str(lab.dir)}
+
+
+def _curl_urls(lab):
+    return [c[-1] for c in lab.calls("curl")]
+
+
+def test_host_mode_deploy_runs_the_tls_proxy_in_its_vm(lab, api, books):
+    etc = _proxy_vm(lab)
+    assert host_deploy(lab, api, books, **_with_collector(lab)) == 0, lab.stdout[-3000:]
+    assert "step: tls_proxy_vm" in lab.stdout
+    st = lab.state()
+    assert sorted(st["vms"]) == ["daolab-r12-backend", "daolab-r12-client", "daolab-r12-proxy"]
+    proxy = st["vms"]["daolab-r12-proxy"]
+    assert yaml.safe_load(seed(proxy, "user-data"))["packages"] == ["nginx"]
+    assert yaml.safe_load(seed(proxy, "network-config"))["ethernets"]["data0"]["addresses"] == \
+        ["10.65.0.38/24"]
+    # the site: TLS on 443 with the certificate, /test/ to the backend VM's management lease
+    backend_ip = api["leases"][(12, "backend")]
+    site = (etc / "sites-enabled" / "daolab-tls.conf").read_text()
+    assert "listen 443 ssl default_server;" in site
+    assert f"ssl_certificate {etc / 'daolab-tls.crt'};" in site
+    assert f"ssl_certificate_key {etc / 'daolab-tls.key'};" in site
+    assert f"proxy_pass http://{backend_ip};" in site
+    assert 'return 200 "daolab tls proxy (host)\\n";' in site
+    assert "ssl_protocols" not in site and "ssl_ciphers" not in site       # nginx's defaults
+    conf = (etc / "nginx.conf").read_text()
+    assert "worker_processes 1;" in conf and "worker_processes auto;" not in conf
+    assert (etc / "sites-enabled" / "default").exists()                   # Ubuntu's: port 80 only
+    # the certificate: RSA-2048, self-signed for the proxy's data-plane address; the key private
+    [cert_call] = lab.calls("openssl")
+    assert cert_call[1:5] == ["req", "-x509", "-newkey", "rsa:2048"]
+    assert "-nodes" in cert_call and cert_call[cert_call.index("-days") + 1] == "30"
+    assert cert_call[cert_call.index("-subj") + 1] == "/CN=10.65.0.38"
+    assert stat.S_IMODE((etc / "daolab-tls.key").stat().st_mode) == 0o600
+    assert stat.S_IMODE((etc / "daolab-tls.crt").stat().st_mode) == 0o644
+    # nginx -t, then the restart, then readiness on the proxy's own `/`
+    log = [c for c in lab.calls() if c[0] in ("nginx", "systemctl", "curl")]
+    syntax = log.index(["nginx", "-t"])
+    restart = log.index(["systemctl", "restart", "nginx"])
+    ready = max(i for i, c in enumerate(log) if c[0] == "curl" and c[-1] == "https://127.0.0.1:443/")
+    assert syntax < restart < ready
+    assert ["systemctl", "enable", "nginx"] in lab.calls("systemctl")
+    # {proxy_ip} is the proxy VM's E810 VF: in verify (all five payloads) and in the httpcheck
+    assert sorted(u for u in _curl_urls(lab) if "/test/" in u) == \
+        sorted(f"https://10.65.0.38/test/{f}.html" for f in PAYLOAD_SIZES)
+    client = yaml.safe_load((lab.dir / "daolab-r12-client.yaml").read_text())
+    assert [x["endpoint"] for x in client["receivers"]["httpcheck"]["targets"]] == \
+        ["https://10.65.0.38/test/1KB.html"]
+    # no DPU app and no DPU role: nginx-tls is neither stopped nor started, the proxy's address
+    # is its own lease
+    assert not [c for c in lab.calls("systemctl") if "nginx-tls.service" in c]
+    posted = {b["role"]: b["ip"] for p, _, b in api["calls"] if p == "/internal/vm-ip"}
+    assert posted == {role: api["leases"][(12, role)] for role in ("backend", "client", "proxy")}
+
+
+def test_host_mode_deploy_twice_makes_the_certificate_once_and_restarts_nothing(lab, api, books):
+    _proxy_vm(lab)
+    assert host_deploy(lab, api, books) == 0, lab.stdout[-3000:]
+    restarts = lab.calls("systemctl").count(["systemctl", "restart", "nginx"])
+    assert restarts == 1
+    assert host_deploy(lab, api, books) == 0, lab.stdout[-3000:]
+    assert "step: tls_proxy_vm" in lab.stdout
+    assert len(lab.calls("openssl")) == 1                       # creates: the certificate
+    assert lab.calls("systemctl").count(["systemctl", "restart", "nginx"]) == restarts
+    [recap] = [l for l in lab.stdout.splitlines() if l.startswith("daolab-r12-proxy ") and " : ok=" in l]
+    assert "changed=0" in recap and "failed=0" in recap, recap
+
+
+def test_host_mode_deploy_never_prints_the_private_key(lab, api, books):
+    etc = _proxy_vm(lab)
+    assert host_deploy(lab, api, books) == 0, lab.stdout[-3000:]    # daolab_no_log is off here
+    assert KEY_CANARY in (etc / "daolab-tls.key").read_text()        # the fake really wrote it
+    assert KEY_CANARY not in lab.stdout
+    for path in lab.dir.rglob("*"):
+        if path.is_file() and path.suffix in (".json", ".log", ".yaml", ".yml"):
+            assert KEY_CANARY not in path.read_text(errors="replace"), path
+
+
+def test_host_mode_without_nginx_installed_names_the_install_id(lab, api, books):
+    _proxy_vm(lab)
+    assert host_deploy(lab, api, books, vm_tls_proxy_nginx=str(lab.dir / "no-nginx")) != 0
+    assert "nginx is not installed on daolab-r12-proxy" in lab.stdout
+    assert "install id 'tls-proxy'" in lab.stdout
+    assert not lab.calls("openssl")
+    assert "TASK [verify : step: verify]" not in lab.stdout           # the deploy stopped there
+
+
+def test_dpu_mode_deploy_never_reaches_the_host_mode_proxy_play(lab, api, books):
+    """tls-proxy-nginx (DPU, CPT offload) is unchanged: nginx-tls on the DPU, no proxy VM, and
+    {proxy_ip} is still the DPU's wire address in verify and in the client's httpcheck."""
+    _proxy_vm(lab)
+    board(lab)
+    _, tv = _tls(lab)
+    uc = _shipped("tls-proxy-nginx")
+    assert deploy(lab, api, books, usecase="tls-proxy-nginx", daolab_app="nginx-tls",
+                  daolab_roles=uc["roles"], daolab_verify=uc["verify"],
+                  **_with_collector(lab), **tv) == 0, lab.stdout[-3000:]
+    assert "step: tls_proxy_vm" not in lab.stdout
+    assert not [l for l in lab.stdout.splitlines() if l.startswith("daolab-r12-proxy ")]
+    assert sorted(lab.state()["vms"]) == ["daolab-r12-backend", "daolab-r12-client"]
+    assert not lab.calls("openssl") and not lab.calls("nginx")
+    assert ["systemctl", "start", "nginx-tls.service"] in lab.calls("systemctl")
+    assert sorted(u for u in _curl_urls(lab) if "/test/" in u) == \
+        sorted(f"https://10.65.0.190/test/{f}.html" for f in PAYLOAD_SIZES)
+    client = yaml.safe_load((lab.dir / "daolab-r12-client.yaml").read_text())
+    assert [x["endpoint"] for x in client["receivers"]["httpcheck"]["targets"]] == \
+        ["https://10.65.0.190/test/1KB.html"]
+
+
+def _proxy_role_play(lab, ips=None, roles=None):
+    """roles/vm_tls_proxy alone, on dpu-01 (a local host here), with the facts play 0 leaves on
+    localhost: the use case's roles, the leases, the data-plane addresses."""
+    facts = {"daolab_roles": roles or _shipped("tls-proxy-nginx-host")["roles"],
+             "daolab_ips": {"backend": "10.30.0.100", "client": "10.30.0.101",
+                            "proxy": "10.30.0.102"} if ips is None else ips,
+             "daolab_role_data_ips": {"backend": "", "client": "10.65.0.36", "proxy": "10.65.0.38"}}
+    play = [{"hosts": "localhost", "gather_facts": False,
+             "tasks": [{"ansible.builtin.set_fact": facts}]},
+            {"hosts": "dpu-01", "gather_facts": False, "tasks": [
+                {"ansible.builtin.include_role": {"name": "vm_tls_proxy"},
+                 "vars": {"vm_tls_proxy_role": "proxy"}}]}]
+    path = lab.dir / "proxy-wrapper.yml"
+    path.write_text(yaml.safe_dump(play, sort_keys=False))
+    return str(path)
+
+
+def test_the_tls_proxy_without_an_upstream_address_says_so(lab):
+    _proxy_vm(lab)
+    assert lab.run(_proxy_role_play(lab, ips={"client": "10.30.0.101", "proxy": "10.30.0.102"}),
+                   **_proxy_vars(lab)) != 0
+    assert "role 'proxy' needs an upstream with a management address" in lab.stdout
+    assert "backend has none" in lab.stdout
+    assert not lab.calls("openssl") and not lab.calls("systemctl")
+
+
+def test_the_tls_proxy_accepts_cloud_init_done_with_recoverable_errors(lab):
+    _proxy_vm(lab, cloud_init_rc=2)
+    assert lab.run(_proxy_role_play(lab), **_proxy_vars(lab)) == 0, lab.stdout[-3000:]
+    assert "step: tls_proxy_vm" in lab.stdout
+
+
+def test_the_tls_proxy_removes_a_default_site_that_also_listens_on_443(lab):
+    etc = _proxy_vm(lab)
+    (etc / "sites-enabled" / "default").write_text("server {\n    listen 443 ssl;\n}\n")
+    assert lab.run(_proxy_role_play(lab), **_proxy_vars(lab)) == 0, lab.stdout[-3000:]
+    assert not (etc / "sites-enabled" / "default").exists()
+
+
+def test_the_tls_proxy_that_does_not_answer_shows_nginx_errors(lab):
+    _proxy_vm(lab, local_code="000")
+    assert lab.run(_proxy_role_play(lab), **_proxy_vars(lab, vm_tls_proxy_ready_retries=2)) != 0
+    assert "does not answer 200 on https://127.0.0.1:443/" in lab.stdout
+    assert "bind() to 0.0.0.0:443 failed" in lab.stdout                # the error log's tail
+    assert lab.stdout.count("FAILED - RETRYING") == 2
