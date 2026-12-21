@@ -1,3 +1,22 @@
+# A password booking's VMs get the owner's password only as a SHA-512 crypt hash (cloud-init
+# `passwd`): the seed travels base64 through xenstore, readable from the dom0, and stays on the
+# VM in /var/lib/cloud/instance/. One hash per deploy, made on the controller, the password on
+# stdin (never on a command line). openssl, not the password_hash filter: Python 3.13 has no
+# crypt module and passlib is not a dependency. The DPU's `lab` login keeps chpasswd (dpu_access).
+- name: the owner's password as a SHA-512 crypt hash, made on the controller
+  ansible.builtin.command:
+    argv: [openssl, passwd, "-6", "-stdin"]
+    stdin: "{{ daolab_access_password }}"
+  register: _host_vm_pw_hash
+  delegate_to: localhost
+  run_once: true
+  changed_when: false
+  failed_when: >-
+    _host_vm_pw_hash.rc != 0 or
+    _host_vm_pw_hash.stdout is not match('^[$]6[$][./0-9A-Za-z]{1,16}[$][./0-9A-Za-z]{86}$')
+  when: daolab_access_password | default('') | length > 0
+  no_log: true          # its args hold the password, its result the hash: whatever daolab_no_log says
+
 # Every VM of the plan that lives on this XCP-ng host.
 - name: create this host's VMs
   ansible.builtin.include_tasks: vm.yml

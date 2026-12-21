@@ -1249,7 +1249,10 @@ def test_a_password_deploy_reaches_the_vms_too(lab, api, books):
     assert lab_user(lab)["password"] == "Pw0rdPw0rdPw0rd1"
     ud = yaml.safe_load(seed(lab.state()["vms"]["daolab-r12-sink"], "user-data"))
     owner = next(u for u in ud["users"] if u["name"] == "alice")
-    assert owner["plain_text_passwd"] == "Pw0rdPw0rdPw0rd1" and owner["lock_passwd"] is False
+    m = SHA512_CRYPT.fullmatch(owner["passwd"])
+    assert m and _rehash("Pw0rdPw0rdPw0rd1", m.group(1)) == owner["passwd"], \
+        "passwd is not the SHA-512 crypt hash of the password"
+    assert "plain_text_passwd" not in owner and owner["lock_passwd"] is False
     assert owner["ssh_authorized_keys"] == [] and ud["ssh_pwauth"] is True
 
 
@@ -1287,11 +1290,149 @@ def test_a_password_deploy_puts_no_trace_of_the_password_in_task_results(lab, ap
     assert deploy(lab, api, books, ssh_pubkey="", daolab_access_password=pw,
                   dpu_access_root=str(lab.dir / "root"), daolab_no_log=True) == 0, lab.stdout[-3000:]
     b64 = lab.state()["vms"]["daolab-r12-sink"]["xenstore"]["vm-data/daolab/user-data"]
-    assert pw in base64.b64decode(b64).decode(), "the password did not reach the VM seed"
+    decoded = base64.b64decode(b64).decode()
+    assert SHA512_CRYPT.search(decoded) and pw not in decoded, \
+        "the seed must carry the password's hash, not the password"
     results = [l for l in lab.stdout.splitlines() if l.startswith("RESULT ")]
     assert any('"task": "host_vm : render the seed"' in l for l in results), "the callback did not run"
     assert pw not in lab.stdout
     assert b64 not in lab.stdout, "the base64 user-data (with the password) is in a task result"
+
+
+# ---- a password booking's VMs get a SHA-512 crypt hash, never the password ----------------
+# The seed travels base64 through xenstore (readable from the dom0) and stays on the VM in
+# /var/lib/cloud/instance/, so it carries `passwd: "$6$..."` (cloud-init's users module), made
+# on the controller with `openssl passwd -6 -stdin`. The DPU's chpasswd is unchanged.
+
+import re                                                         # noqa: E402
+
+SHA512_CRYPT = re.compile(r"\$6\$([./0-9A-Za-z]{1,16})\$[./0-9A-Za-z]{86}")
+HASH_TASK = "host_vm : the owner's password as a SHA-512 crypt hash, made on the controller"
+# BASE (d026ee6)'s rendering of the sink's user-data for test_deploy_vpp_end_to_end's key booking
+KEY_BOOKING_SINK_USER_DATA = (
+    '#cloud-config\n'
+    '# daolab-r12-sink \u2014 rendered by playbooks/roles/host_vm (B-80)\n'
+    'hostname: daolab-r12-sink\n'
+    'ssh_pwauth: false\n'
+    'users:\n'
+    '  - name: alice\n'
+    '    shell: /bin/bash\n'
+    '    sudo: ALL=(ALL) NOPASSWD:ALL\n'
+    '    ssh_authorized_keys: ["ssh-ed25519 AAAAalice alice@laptop"]\n'
+    '  - name: daolab\n'
+    '    shell: /bin/bash\n'
+    '    sudo: ALL=(ALL) NOPASSWD:ALL\n'
+    '    ssh_authorized_keys: ["ssh-ed25519 AAAAdaolab daolab@engine"]\n'
+    'packages: ["iperf3"]\n'
+    'runcmd:\n'
+    '  - [sh, -c, "test -s /etc/daolab/otelcol.yaml && systemctl enable --now daolab-otel || true"]\n')
+
+
+def _rehash(pw, salt):
+    """openssl's SHA-512 crypt of `pw` with `salt` (the password on stdin, as the role does)."""
+    return subprocess.run(["openssl", "passwd", "-6", "-salt", salt, "-stdin"], input=pw + "\n",
+                          capture_output=True, text=True, check=True).stdout.strip()
+
+
+def _ed25519_pub(seed_byte, comment):
+    """A real-shaped ed25519 public key line (68 base64 characters, as ssh-keygen writes)."""
+    blob = b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20" + bytes([seed_byte] * 32)
+    return f"ssh-ed25519 {base64.b64encode(blob).decode()} {comment}"
+
+
+def _dump_results(lab, monkeypatch):
+    """Print every task result as a RESULT line: what ansible-runner keeps in job_events."""
+    plugins = lab.dir / "callback_plugins"
+    plugins.mkdir()
+    (plugins / "resultdump.py").write_text(RESULT_DUMP_CALLBACK)
+    monkeypatch.setenv("ANSIBLE_CALLBACK_PLUGINS", str(plugins))
+    monkeypatch.setenv("ANSIBLE_STDOUT_CALLBACK", "resultdump")
+
+
+def test_a_password_deploy_gives_the_vms_a_sha512_hash_and_never_the_password(lab, api, books,
+                                                                             monkeypatch):
+    _dump_results(lab, monkeypatch)
+    with_traffic(lab, pktgen="rx == tx")
+    pw = "VmPwCanary7Qx2Zt"
+    # daolab_no_log off (deploy()'s default here): the most a run can ever print
+    assert deploy(lab, api, books, ssh_pubkey="", daolab_access_password=pw,
+                  dpu_access_root=str(lab.dir / "root")) == 0, lab.stdout[-3000:]
+    assert lab_user(lab)["password"] == pw                       # the DPU side: chpasswd, as before
+    vms = lab.state()["vms"]
+    hashes = set()
+    for name, vm in vms.items():
+        text = seed(vm, "user-data")
+        assert "plain_text_passwd" not in text, name
+        owner = next(u for u in yaml.safe_load(text)["users"] if u["name"] == "alice")
+        assert owner["lock_passwd"] is False, name
+        m = SHA512_CRYPT.fullmatch(owner["passwd"])
+        assert m, f"{name}: passwd is not a SHA-512 crypt hash"
+        assert f"    passwd: {json.dumps(owner['passwd'])}\n" in text, "the hash is not JSON-quoted"
+        assert _rehash(pw, m.group(1)) == owner["passwd"], f"{name}: not a hash of the password"
+        hashes.add(owner["passwd"])
+        for key, value in vm["xenstore"].items():
+            assert pw not in value, (name, key)
+            if key.startswith("vm-data/daolab/"):
+                assert pw not in base64.b64decode(value).decode(), (name, key)
+    assert sorted(vms) == ["daolab-r12-sink", "daolab-r12-tgen"] and len(hashes) == 1, \
+        "one hash per deploy, shared by every VM"
+    assert pw not in lab.stdout
+    # nothing the run left on disk has it, but the run's input (extravars.json, the runner's 0600
+    # password file in production) and the fake DPU, whose chpasswd records the `lab` login
+    st = lab.state()
+    st["users"]["lab"]["password"] = None
+    assert pw not in json.dumps(st)
+    by_design = {lab.dir / "extravars.json", lab.state_path}
+    hits = [str(p) for p in lab.dir.rglob("*")
+            if p.is_file() and p not in by_design and pw.encode() in p.read_bytes()]
+    assert hits == [], f"the password was left in: {hits}"
+
+
+def test_a_key_booking_renders_the_same_user_data_as_before(lab, api, books):
+    with_traffic(lab, pktgen="tx 1000 rx 1000: rx == tx")
+    assert deploy(lab, api, books) == 0, lab.stdout[-3000:]
+    text = seed(lab.state()["vms"]["daolab-r12-sink"], "user-data")
+    assert text == KEY_BOOKING_SINK_USER_DATA
+    assert "passwd" not in text
+
+
+def test_the_hash_task_hides_its_result_even_with_daolab_no_log_off(lab, api, books, monkeypatch):
+    _dump_results(lab, monkeypatch)
+    with_traffic(lab, pktgen="rx == tx")
+    pw = "VmPwCanary8Rk3Wn"
+    assert deploy(lab, api, books, ssh_pubkey="", daolab_access_password=pw,
+                  dpu_access_root=str(lab.dir / "root"), daolab_no_log=False) == 0, lab.stdout[-3000:]
+    lines = [l for l in lab.stdout.splitlines()
+             if l.startswith("RESULT ") and json.loads(l[len("RESULT "):])["task"] == HASH_TASK]
+    assert len(lines) == 1, "the hash task did not run exactly once"
+    res = json.loads(lines[0][len("RESULT "):])["res"]
+    assert res.get("censored") and "stdout" not in res and "$6$" not in lines[0]
+    the_hash = yaml.safe_load(seed(lab.state()["vms"]["daolab-r12-sink"], "user-data"))
+    the_hash = next(u for u in the_hash["users"] if u["name"] == "alice")["passwd"]
+    assert the_hash not in lab.stdout and pw not in lab.stdout
+
+
+def test_the_largest_hashed_seed_fits_xenstore_with_room_to_spare(lab, api, books):
+    """The TLS host mode's backend (http-server: the longest runcmd), a password booking whose
+    owner also has a key, the service key, a 5-digit reservation: still >= 150 bytes under the
+    2048-byte xenstore value limit (host_vm_xenstore_max)."""
+    with_traffic(lab, pktgen="rx == tx")
+    roles = {"backend": {"on": "tg_host", "vm": "tpl-ubuntu2204-dao", "install": ["http-server"],
+                         "connect": "mgmt"}}
+    assert deploy(lab, api, books, reservation_id=12345, usecase="tls-proxy-nginx-host",
+                  daolab_app="none", daolab_roles=roles,
+                  daolab_verify={"from": "backend", "cmd": "pktgen -t {backend_ip}",
+                                 "expect": "rx == tx"},
+                  ssh_pubkey=_ed25519_pub(0x5A, "alice@alice-thinkpad-x1-carbon"),
+                  host_vm_control_pubkey=_ed25519_pub(0xC3, "daolab@daolab-engine-01"),
+                  daolab_access_password="VmPwCanary9Lm4Ys",
+                  dpu_access_root=str(lab.dir / "root")) == 0, lab.stdout[-3000:]
+    vm = lab.state()["vms"]["daolab-r12345-backend"]
+    text = seed(vm, "user-data")
+    assert '    passwd: "$6$' in text and "/var/www/html/test" in text
+    sizes = {k: len(v) for k, v in vm["xenstore"].items()}
+    assert max(sizes.values()) == sizes["vm-data/daolab/user-data"]
+    assert 2048 - sizes["vm-data/daolab/user-data"] >= 150, sizes
 
 
 # ---- DAOLAB_DEPLOY_VMS off: nothing reaches the XCP-ng host -------------------------------

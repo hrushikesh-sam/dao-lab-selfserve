@@ -126,8 +126,8 @@
       # per-value quota, so the VM failed to start with Xs_protocol.Error("E2BIG"); the deploy's
       # VM play writes it over SSH instead (otel_agent vm.yml). The key stays for daolab-seed.
       otel: ""
-  # AUD-06: the user-data holds the owner's password (base64), and ansible-runner keeps every
-  # task result (artifacts/<run>/job_events)
+  # AUD-06: the user-data holds the owner's password hash (base64; still sensitive), and
+  # ansible-runner keeps every task result (artifacts/<run>/job_events)
   no_log: "{{ daolab_no_log | default(true) }}"
 
 - name: the agent config the VM play writes for {{ vm.role }} (B-86)
