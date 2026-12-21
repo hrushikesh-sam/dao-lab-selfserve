@@ -27,6 +27,7 @@ host_vm_install_map:
   trex: []                 # TRex is not packaged; it ships in tpl-ubuntu2204-dao (B-85)
   sink: [iperf3]
   offload-client: [ethtool]
+  tls-proxy: [nginx]       # tls-proxy-nginx-host: roles/vm_tls_proxy configures it (deploy.yml)
 
 # guest driver of each passthrough family, matched by netplan to configure the data NIC
 host_vm_data_drivers:

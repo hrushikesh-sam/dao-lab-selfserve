@@ -1,0 +1,30 @@
+# playbooks/roles/vm_tls_proxy — tls-proxy-nginx-host: nginx terminates TLS in SOFTWARE
+# (OpenSSL) in the proxy VM on the traffic generator's XCP-ng host, the software baseline for
+# the DPU mode (tls-proxy-nginx, CPT offload). deploy.yml runs it on every VM role whose install
+# list has `tls-proxy` (host_vm_install_map: nginx, installed by cloud-init at first boot), over
+# SSH as the service login with become, the way otel_agent's vm.yml is reached.
+#
+# As on the DPU (/opt/async_nginx.conf, checked on the board 2026-12-21): one worker, an
+# RSA-2048 sha256 self-signed certificate, and no ssl_protocols / ssl_ciphers lines, so both
+# sides run nginx's defaults. Every value can be overridden (the tests point them at tmp_path).
+vm_tls_proxy_role: ""                       # this VM's role; deploy.yml's add_host sets it
+vm_tls_proxy_wait_cmd: "cloud-init status --wait"
+vm_tls_proxy_nginx: nginx
+vm_tls_proxy_openssl: openssl
+vm_tls_proxy_curl: curl
+vm_tls_proxy_dir: /etc/nginx
+vm_tls_proxy_nginx_conf: "{{ vm_tls_proxy_dir }}/nginx.conf"
+vm_tls_proxy_site: "{{ vm_tls_proxy_dir }}/sites-enabled/daolab-tls.conf"
+vm_tls_proxy_default_site: "{{ vm_tls_proxy_dir }}/sites-enabled/default"
+vm_tls_proxy_cert: "{{ vm_tls_proxy_dir }}/daolab-tls.crt"     # 0644
+vm_tls_proxy_key: "{{ vm_tls_proxy_dir }}/daolab-tls.key"      # 0600
+vm_tls_proxy_cert_days: 30
+# the certificate's name: the proxy's data-plane address (what {proxy_ip} is), else its mgmt one
+vm_tls_proxy_cn: >-
+  {{ (hostvars['localhost'].daolab_role_data_ips | default({}))[vm_tls_proxy_role] | default('', true)
+     or ansible_host }}
+vm_tls_proxy_workers: 1                     # the DPU's /opt/async_nginx.conf: worker_processes 1
+vm_tls_proxy_port: 443
+vm_tls_proxy_error_log: /var/log/nginx/error.log
+vm_tls_proxy_ready_retries: 15              # with the delay: about 30 s
+vm_tls_proxy_ready_delay: 2

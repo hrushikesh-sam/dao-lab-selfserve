@@ -10,8 +10,10 @@
 #                       password), telemetry (otel agent, the app's exporter), post its address
 #   play 3   dom0s      host_vm: the use case's VMs (clone, cloud-init seed, VF, boot, post IP),
 #                       when DAOLAB_DEPLOY_VMS is on (the XCP-ng host must be in the inventory)
-#   play 4   the VMs    the otel agent on each VM (B-86), when there is a collector
-#   play 5   localhost  verify: the use case's YAML verify block, from its `from` VM
+#   play 4   the VMs    vm_tls_proxy: nginx with software TLS on each VM role whose install list
+#                       has `tls-proxy` (tls-proxy-nginx-host; DPU-mode roles have none)
+#   play 5   the VMs    the otel agent on each VM (B-86), when there is a collector
+#   play 6   localhost  verify: the use case's YAML verify block, from its `from` VM
 #
 # Idempotent: the app wrappers read the board and only run the steps that move it forward, the
 # VM roles never clone twice, so the engine's retry is "run it again".
@@ -95,6 +97,34 @@
       ansible.builtin.include_role:
         name: host_vm
       when: daolab_deploy_vms | default(true) | bool
+
+- name: reach the TLS proxy VMs through the service login
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: one host per VM role that installs tls-proxy (host mode)
+      ansible.builtin.add_host:
+        name: "daolab-r{{ reservation_id | int }}-{{ item.role }}"
+        groups: r_tls_vms
+        ansible_host: "{{ daolab_ips[item.role] }}"
+        ansible_user: "{{ host_vm_service_login | default('daolab') }}"
+        ansible_connection: "{{ daolab_vm_connection | default('ssh') }}"
+        ansible_become: true
+        vm_tls_proxy_role: "{{ item.role }}"
+      loop: "{{ daolab_vm_plan | default([]) | selectattr('install', 'contains', 'tls-proxy') | list }}"
+      loop_control:
+        label: "{{ item.role }}"
+      changed_when: false
+      when: daolab_deploy_vms | default(true) | bool
+
+- name: the TLS proxy in its VM (software TLS)
+  hosts: r_tls_vms
+  gather_facts: false
+  any_errors_fatal: true          # a proxy that does not serve stops the deploy before verify
+  tasks:
+    - name: nginx with a self-signed certificate, /test/ to the upstream role
+      ansible.builtin.include_role:
+        name: vm_tls_proxy
 
 - name: reach the VMs through the service login
   hosts: localhost

@@ -1,0 +1,35 @@
+# usecases/tls-proxy-nginx-host.yml
+# Host mode of the TLS proxy: the same three roles and the same verify as tls-proxy-nginx, but
+# nginx terminates TLS in SOFTWARE (OpenSSL) in a VM on the traffic generator's XCP-ng host
+# (tg-01-xcp), instead of on the DPU with CPT offload. It is the software baseline for the DPU
+# mode: the same payloads through the same kind of proxy, one nginx worker on both sides.
+# The DPU is not used: no DPU app runs and nginx-tls on the DPU stays at rest (the board is
+# still part of the booked setup, tb-01).
+#   proxy    nginx in a VM (playbooks/roles/vm_tls_proxy), HTTPS on its E810 VF (10.65.0.38,
+#            vars/dataplane.yml), /test/ forwarded over the management network to the backend
+#   backend  the web server, management network only, as in DPU mode
+#   client   curl / ab on an E810 VF (10.65.0.36), as in DPU mode
+name: tls-proxy-nginx-host            # must equal the file stem
+variant: host-openssl
+requires: [e810]                      # capability match only; no DPU capability needed
+hw_class: sdp-pf1-vf8                 # the board is not touched; same personality, so the
+                                      # booking never asks for a reflash and the tripwire keeps its class
+roles:
+  proxy:   {on: tg_host, vm: tpl-ubuntu2204-dao, install: [tls-proxy], connect: e810-vf,
+            upstream: backend}
+  backend: {on: tg_host, vm: tpl-ubuntu2204-dao, install: [http-server], connect: mgmt}
+  client:  {on: tg_host, vm: tpl-ubuntu2204-dao, install: [ab], connect: e810-vf,
+            httpcheck: ["https://{proxy_ip}/test/1KB.html"]}   # the client's agent -> https_ok
+# exactly the DPU mode's check: every payload through the proxy from the backend, HTTP 200 and
+# its exact size, so the two modes are compared on the same test
+verify:
+  from: client
+  cmd: "for f in 100B 1KB 100KB 1MB 4MB; do curl -sk -o /dev/null -w '%{http_code} %{size_download}\\n' https://{proxy_ip}/test/$f.html; done"
+  match: '(?P<c1>\d+) (?P<s1>\d+)\s+(?P<c2>\d+) (?P<s2>\d+)\s+(?P<c3>\d+) (?P<s3>\d+)\s+(?P<c4>\d+) (?P<s4>\d+)\s+(?P<c5>\d+) (?P<s5>\d+)'
+  expect: {c1: "== 200", s1: "== 100", c2: "== 200", s2: "== 1024", c3: "== 200", s3: "== 102400",
+           c4: "== 200", s4: "== 1048576", c5: "== 200", s5: "== 4194304"}
+# as in DPU mode, minus backend_up: that rule reads the DPU's nginx exporter, which is not used here
+health:
+  - {name: vms_up,        promql: 'min(up{daolab_reservation="$RID"})',                                    expect: "== 1"}
+  - {name: ssh_reachable, promql: 'min(tcpcheck_status_ratio{daolab_reservation="$RID",port="22"})',       expect: "== 1"}
+  - {name: https_ok,      promql: 'httpcheck_status{daolab_reservation="$RID",http_status_class="2xx"}', expect: "== 1"}

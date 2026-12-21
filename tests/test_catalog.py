@@ -227,3 +227,44 @@ def test_shipped_usecases_use_parsed_verify_checks():
     tls = next(u for u in ucs if u["name"] == "tls-proxy-nginx")
     assert tls["roles"]["client"]["httpcheck"] == ["https://{proxy_ip}/test/1KB.html"]
     assert any('http_status_class="2xx"' in r["promql"] for r in tls["health"])
+
+
+# ---- tls-proxy-nginx-host: the TLS proxy in a VM, software TLS (no DPU app) ----------------
+
+def test_the_shipped_use_cases_load_with_the_host_mode_tls_proxy():
+    """Host mode: the same three roles and the same verify as the DPU mode, every role a VM on
+    the traffic generator's host, and no rule that reads the DPU's nginx exporter."""
+    ucs, errors = catalog.load_usecases(UC_DIR)
+    assert errors == []
+    by_name = {u["name"]: u for u in ucs}
+    host, dpu = by_name["tls-proxy-nginx-host"], by_name["tls-proxy-nginx"]
+    assert set(host["roles"]) == {"proxy", "backend", "client"}
+    assert all(spec["on"] == "tg_host" and spec["vm"] for spec in host["roles"].values())
+    assert host["roles"]["proxy"]["install"] == ["tls-proxy"]
+    assert host["roles"]["proxy"]["upstream"] == "backend"
+    assert host["roles"]["proxy"]["connect"] == "e810-vf"
+    assert host["roles"]["backend"] == dpu["roles"]["backend"]
+    assert host["roles"]["client"] == dpu["roles"]["client"]
+    assert host["verify"] == dpu["verify"]
+    assert (host["variant"], host["requires"], host["hw_class"]) == \
+        ("host-openssl", ["e810"], dpu["hw_class"])
+    rules = {r["name"]: r for r in host["health"]}
+    assert list(rules) == ["vms_up", "ssh_reachable", "https_ok"]
+    assert "backend_up" not in rules
+    dpu_rules = {r["name"]: r for r in dpu["health"]}
+    assert all(rules[n] == dpu_rules[n] for n in rules)
+    assert 'http_status_class="2xx"' in rules["https_ok"]["promql"]
+
+
+def test_sync_seeds_the_host_mode_tls_proxy_with_its_doc_page(conn):
+    catalog.sync(conn, UC_DIR, ST_DIR, INV)
+    uc = models.usecase_by_name(conn, "tls-proxy-nginx-host")
+    assert uc["yaml_path"] and uc["variant"] == "host-openssl"
+    assert uc["description"] == ("NGINX TLS termination proxy in a host VM, software TLS (no DPU), "
+                                 "the baseline for tls-proxy-nginx")
+    assert uc["doc_url"] == models.usecase_by_name(conn, "tls-proxy-nginx")["doc_url"]
+    assert uc["doc_summary"]
+    # the seed list mirrors the root README's use-case table
+    with open(os.path.join(REPO, "README.md"), encoding="utf-8") as fh:
+        readme = fh.read()
+    assert "| **tls-proxy-nginx-host** |" in readme

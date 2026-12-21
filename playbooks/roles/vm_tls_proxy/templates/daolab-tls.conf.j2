@@ -1,0 +1,21 @@
+# daolab tls-proxy-nginx-host, reservation {{ reservation_id | int }}: TLS terminated in software
+# (OpenSSL) on this VM, the baseline for the DPU's nginx-tls (CPT offload). Written by
+# playbooks/roles/vm_tls_proxy; every deploy rewrites it. As on the DPU, the TLS protocols and
+# ciphers are nginx's defaults (none are set here).
+server {
+    listen {{ vm_tls_proxy_port | int }} ssl default_server;
+    server_name _;
+
+    ssl_certificate {{ vm_tls_proxy_cert }};
+    ssl_certificate_key {{ vm_tls_proxy_key }};
+
+    # the payloads, from the {{ _tls_upstream_role }} VM over the management network
+    location /test/ {
+        proxy_pass http://{{ _tls_upstream_ip }};
+    }
+
+    # answered by nginx itself: the readiness check does not wait for the backend
+    location / {
+        return 200 "daolab tls proxy (host)\n";
+    }
+}

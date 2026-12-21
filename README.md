@@ -30,7 +30,7 @@ daolab add-user <name> ~/.ssh/<their key>.pub     # one per user; prints their d
 For a demo on the real board, `scripts/run/showcase.sh` does all of the above in one go: the
 ansible runner, DPU only unless the caller sets `DAOLAB_DEPLOY_VMS=true` (the script keeps an
 explicit `false` demo override of the canonical `.env` default), VPP, SmartNIC, the TLS proxy and ML as the
-deployable use cases (`DAOLAB_DEPLOYABLE=vpp,smartnic,tls-proxy-nginx,ml-tvm`), one-minute slots so a click deploys
+deployable use cases (`DAOLAB_DEPLOYABLE=vpp,smartnic,tls-proxy-nginx,tls-proxy-nginx-host,ml-tvm`), one-minute slots so a click deploys
 within seconds, its own DB in `var/showcase.db`. It needs SSH as `dao-test` to the board and, for its sudo, a file holding only
 that password (`~/.daolab-become-dao-test`, chmod 600). `scripts/run/xo.sh` runs Xen Orchestra in
 a container on `https://127.0.0.1:8443/` for the XCP-ng pools (add them in its UI).
@@ -134,6 +134,7 @@ daolab/
 | **vpp** | FD.io VPP with crypto/IO acceleration | **deployable on tb-01** (DPU + VMs) |
 | **smartnic** | DAO SmartNIC offload app | **deployable on tb-01** (DPU; host VM needs SDP VFs) |
 | **tls-proxy-nginx** | NGINX TLS termination proxy, RSA/ECDSA offloaded to CPT | **deployable on tb-01** (DPU + VMs; backend over the management network, no SDP) |
+| **tls-proxy-nginx-host** | NGINX TLS termination proxy in a host VM, software TLS (no DPU), the baseline for tls-proxy-nginx | **deployable on tb-01** (VMs only, needs `DAOLAB_DEPLOY_VMS=true`) |
 | virtio-l2fwd | L2 forwarding between host virtio devices and wire | planned |
 | ovs-offload | OVS packet-processing offload for wire↔VM | planned |
 | crypto-agent | standalone crypto service with host interaction | planned |
@@ -163,6 +164,14 @@ client VM (curl / ab)       ──HTTPS:443──►   NGINX on OCTEON CN106    
 on tg-01 XCP-ng host,          25G wire      TLS termination; RSA/ECDSA    management  on tg-01 XCP-ng host,
 E810 VF 10.65.0.36           to 10.65.0.190  → CPT VFs (DPDK engine)      network     serves /test/*.html
 ```
+
+**Host mode** (`tls-proxy-nginx-host`, "Host only" in the TLS Deploy dialog, next to "DPU"): the
+same three roles and the same verify, but the proxy is a third VM on tg-01-xcp, where nginx
+terminates TLS in software (OpenSSL; one worker and nginx's default protocols and ciphers, as on
+the DPU). It serves HTTPS on its own E810 VF, 10.65.0.38, and forwards /test/ to the backend
+over the management network; no DPU app runs. Every role is a VM, so it needs
+`DAOLAB_DEPLOY_VMS=true`. If VF-to-VF traffic on the E810 fails, the fallback is the proxy's
+management address (see the comment in `playbooks/vars/dataplane.yml`).
 
 ```yaml
 # usecases/tls-proxy-nginx.yml — the shape every use case follows (abridged)

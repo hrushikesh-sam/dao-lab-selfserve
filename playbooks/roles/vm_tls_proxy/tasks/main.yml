@@ -1,0 +1,170 @@
+# The TLS proxy in its VM (see defaults/main.yml). Every task is idempotent: the engine's retry
+# is "run it again".
+- name: the proxy's upstream (the role its `upstream:` names) and that role's management address
+  ansible.builtin.set_fact:
+    _tls_upstream_role: >-
+      {{ ((hostvars['localhost'].daolab_roles | default({}))[vm_tls_proxy_role]
+          | default({})).upstream | default('') }}
+
+- name: the upstream's address
+  ansible.builtin.set_fact:
+    _tls_upstream_ip: >-
+      {{ (hostvars['localhost'].daolab_ips | default({}))[_tls_upstream_role] | default('')
+         if _tls_upstream_role | length > 0 else '' }}
+
+- name: the proxy needs an upstream with an address
+  ansible.builtin.assert:
+    that: _tls_upstream_ip | length > 0
+    fail_msg: >-
+      {{ inventory_hostname }}: the TLS proxy role '{{ vm_tls_proxy_role }}' needs an upstream with
+      a management address, and
+      {{ ('role ' ~ _tls_upstream_role ~ ' has none (daolab_ips)') if _tls_upstream_role
+         else 'it names none (upstream: in the use-case YAML)' }}
+    quiet: true
+
+# 1. cloud-init's apt run installs nginx (host_vm_install_map `tls-proxy`); wait for it
+- name: wait for cloud-init to finish (2 = done with recoverable errors)
+  ansible.builtin.command: "{{ vm_tls_proxy_wait_cmd }}"
+  register: _tls_cloud_init
+  changed_when: false
+  failed_when: _tls_cloud_init.rc not in [0, 2]
+
+- name: is nginx installed
+  ansible.builtin.command: "{{ vm_tls_proxy_nginx }} -v"
+  register: _tls_nginx_v
+  changed_when: false
+  failed_when: false
+
+- name: nginx must be installed
+  ansible.builtin.assert:
+    that: _tls_nginx_v.rc | default(1) == 0
+    fail_msg: >-
+      nginx is not installed on {{ inventory_hostname }}: the install id 'tls-proxy'
+      (host_vm_install_map: nginx) did not install it; see /var/log/cloud-init-output.log there
+    quiet: true
+
+# 2. the certificate, made once
+- name: the certificate's and the site's directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop: "{{ [vm_tls_proxy_cert, vm_tls_proxy_key, vm_tls_proxy_site] | map('dirname') | unique | list }}"
+
+# no_log is hard-wired (never daolab_no_log): openssl's output can hold the private key, and so
+# can the registered result. umask 077: the key is never readable by others, not even briefly.
+- name: a self-signed certificate (RSA-2048, sha256) for the proxy's address
+  ansible.builtin.shell: >-
+    umask 077 && {{ vm_tls_proxy_openssl | quote }} req -x509 -newkey rsa:2048 -sha256 -nodes
+    -days {{ vm_tls_proxy_cert_days | int }} -subj {{ ('/CN=' ~ vm_tls_proxy_cn | trim) | quote }}
+    -keyout {{ vm_tls_proxy_key | quote }} -out {{ vm_tls_proxy_cert | quote }}
+  args:
+    creates: "{{ vm_tls_proxy_cert }}"
+  register: _tls_cert
+  failed_when: false
+  no_log: true
+
+- name: openssl made the certificate
+  ansible.builtin.assert:
+    that: _tls_cert.rc | default(0) == 0
+    fail_msg: >-
+      openssl could not make the certificate on {{ inventory_hostname }}
+      (rc {{ _tls_cert.rc | default('?') }}); its output is hidden: it can hold the private key
+    quiet: true
+
+- name: the key is private
+  ansible.builtin.file:
+    path: "{{ vm_tls_proxy_key }}"
+    mode: "0600"
+
+- name: the certificate is public
+  ansible.builtin.file:
+    path: "{{ vm_tls_proxy_cert }}"
+    mode: "0644"
+
+# 3. the config: one worker, the site, and port 443 free of the distro's default site
+- name: "nginx.conf: {{ vm_tls_proxy_workers }} worker(s), as on the DPU"
+  ansible.builtin.lineinfile:
+    path: "{{ vm_tls_proxy_nginx_conf }}"
+    regexp: '^\s*worker_processes\s'
+    line: "worker_processes {{ vm_tls_proxy_workers | int }};"
+    insertbefore: BOF
+  register: _tls_workers
+
+# Ubuntu's default site listens on 80 only (its 443 lines are comments): it stays, and port 80
+# is never touched. A default site that does listen on 443 would take the proxy's port.
+- name: does the distro's default site listen on 443 too
+  ansible.builtin.command:
+    argv: [grep, -Eqs, '^[[:space:]]*listen[[:space:]]+([^;#]*:)?443([^0-9]|$)',
+           "{{ vm_tls_proxy_default_site }}"]
+  register: _tls_default_443
+  changed_when: false
+  failed_when: false
+
+- name: remove the default site that takes port 443
+  ansible.builtin.file:
+    path: "{{ vm_tls_proxy_default_site }}"
+    state: absent
+  register: _tls_default_gone
+  when: _tls_default_443.rc == 0
+
+- name: the proxy's site (TLS on {{ vm_tls_proxy_port }}, /test/ to {{ _tls_upstream_role }})
+  ansible.builtin.template:
+    src: daolab-tls.conf.j2
+    dest: "{{ vm_tls_proxy_site }}"
+    mode: "0644"
+  register: _tls_site
+
+# 4. check, then restart only when something changed (or nginx does not serve it yet: a run
+# that died between the config and the restart), and start at boot
+- name: nginx -t
+  ansible.builtin.command: "{{ vm_tls_proxy_nginx }} -t"
+  changed_when: false
+
+- name: does nginx already serve the proxy
+  ansible.builtin.command:
+    argv: ["{{ vm_tls_proxy_curl }}", -sk, -o, /dev/null, -w, "%{http_code}",
+           "https://127.0.0.1:{{ vm_tls_proxy_port | int }}/"]
+  register: _tls_before
+  changed_when: false
+  failed_when: false
+
+- name: restart nginx
+  ansible.builtin.command: systemctl restart nginx
+  changed_when: true
+  when: >-
+    _tls_cert.changed or _tls_workers.changed or _tls_site.changed
+    or (_tls_default_gone.changed | default(false)) or (_tls_before.stdout | default('')) != '200'
+
+- name: nginx starts at boot
+  ansible.builtin.command: systemctl enable nginx
+  register: _tls_enable
+  changed_when: "'Created symlink' in _tls_enable.stderr"
+
+# 5. readiness: nginx's own `/`, not /test/ (the backend VM may still be installing apache2;
+# verify checks /test/ end to end afterwards)
+- name: nginx answers on its own address
+  block:
+    - name: "step: tls_proxy_vm"
+      ansible.builtin.command:
+        argv: ["{{ vm_tls_proxy_curl }}", -sk, -o, /dev/null, -w, "%{http_code}",
+               "https://127.0.0.1:{{ vm_tls_proxy_port | int }}/"]
+      register: _tls_ready
+      until: (_tls_ready.stdout | default('')) == '200'
+      retries: "{{ vm_tls_proxy_ready_retries | int }}"
+      delay: "{{ vm_tls_proxy_ready_delay | int }}"
+      changed_when: false
+  rescue:
+    - name: the end of nginx's error log
+      ansible.builtin.command:
+        argv: [tail, -n, "20", "{{ vm_tls_proxy_error_log }}"]
+      register: _tls_error_log
+      changed_when: false
+      failed_when: false
+
+    - name: nginx does not answer
+      ansible.builtin.fail:
+        msg: >-
+          nginx on {{ inventory_hostname }} does not answer 200 on
+          https://127.0.0.1:{{ vm_tls_proxy_port | int }}/ (last: {{ _tls_ready.stdout | default('none') }});
+          {{ vm_tls_proxy_error_log }}: {{ _tls_error_log.stdout_lines | default([]) | join(' | ') }}

@@ -16,6 +16,13 @@ daolab_dataplane:
   tls-proxy-nginx:                   # DAO_Setups TLS_Proxy_ansible config/env_all.yml
     proxy: {wire0: 10.65.0.190/24}   # the DPU's enP2p4s0, where nginx-tls listens
     client: 10.65.0.36/24            # the client's E810 VF (vm_vf_ip); backend: mgmt only
+  tls-proxy-nginx-host:              # host mode: the proxy is a VM, software TLS, no DPU app
+    proxy: 10.65.0.38/24             # the proxy VM's E810 VF (host mode); free per the 2026-12-21 check
+    client: 10.65.0.36/24            # same client address as DPU mode; backend: mgmt only
+    # Fallback if E810 VF-to-VF traffic fails: remove the proxy line, and {proxy_ip} in verify
+    # falls back to the proxy's management address. host_vm resolves httpcheck URLs from
+    # data-plane addresses only, so the client's httpcheck in the use-case YAML (and with it
+    # the https_ok rule) has to go too, or every deploy stops at host_vm.
   vpp:
     vpp: {wire0: 10.65.0.192/24}     # VPP_ansible/group_vars: vpp_data_ip (peer 10.65.0.36)
     tgen: 10.65.0.36/24              # the runbook's ping peer; confirm at bring-up (B-85)
