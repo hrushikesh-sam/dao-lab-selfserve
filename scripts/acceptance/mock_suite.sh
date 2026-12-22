@@ -92,6 +92,7 @@ files_of() {
       tests/test_runner_path_fakes.py
       tests/test_ml_tvm.py
       tests/test_docs_references.py
+      tests/test_docs_parity.py
       tests/test_acceptance_tools.py" ;;
   esac
 }

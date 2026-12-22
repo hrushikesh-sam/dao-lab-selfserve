@@ -3,15 +3,54 @@
 What has been finished, newest first, with the evidence for each. The task list is
 [plan/10](plan/10-backend-tasksheet.md); open findings are in [mistakes.md](mistakes.md).
 
-## Where things stand (2026-11-17)
+## Where things stand (2026-12-22)
 
 | | |
 |---|---|
-| Backend tasksheet | 71 of 72 tasks `done` (code + tests on `b93-xo`); B-85 `blocked` on SDP VFs |
-| Pending | B-85: SDP VFs on `dpu-01-xcp` ([docs/sdp-blocker.md](docs/sdp-blocker.md)) |
+| Backend tasksheet | 86 of 92 tasks `done` (code + tests on `rama`); B-85 `blocked` on SDP VFs; AUD-10 `decided` (no code change); AUD-02, AUD-03, AUD-07, AUD-08 open (Rama) |
+| Phase 8 (snapshots) | tracked in [snapshot-design.md §8](plan/design/p8-gate-review/snapshot-design.md), not in plan/10 |
+| Pending | B-85: SDP VFs on `dpu-01-xcp` ([docs/sdp-blocker.md](docs/sdp-blocker.md)); the four open audit follow-ups |
 | Tests | CI runs the whole suite on every push (B-101) |
-| Real hardware | VPP with its VMs end to end (DPU + tgen/sink through XO), healthy, released, traced in Jaeger; the TLS proxy with its backend and client VMs end to end (B-102); SmartNIC on the DPU; password-mode access |
+| Real hardware | VPP with its VMs end to end (DPU + tgen/sink through XO), healthy, released, traced in Jaeger; the TLS proxy with its backend and client VMs end to end (B-102), and in host mode with software TLS in a VM (2026-12-21); SmartNIC on the DPU; ML on the MLIP (2026-11-20); password-mode access |
 | Not yet on hardware | SmartNIC's host VM (SDP VFs) |
+
+## 2026-12-22 — PR #39 audit follow-ups, the TLS proxy's host mode, VM password hash
+
+Merged into `rama` from 19 to 22 Dec, each with a merge commit (its hash first, then the PR's
+own commits).
+
+- **PR #39** (`1783cac`, 19 Dec): the end-to-end audit (`AUDIT_REPORT.md`) and its follow-up
+  rows (plan/10 P9). The failed-save cleanup: a `failed` snapshot row is kept only while its
+  reservation can still retry the save, and deleted once the reservation is released or gone
+  (`efe21db`, `e0ef090`). AUD-01: the reset test keeps its `failed` row (`12c2a0d`).
+- **PR #40** (`752f7c3`, 19 Dec), AUD-04: `_start_due` re-checks the setup's availability
+  inside the provisioning transaction (`a19791d`).
+- **PR #41** (`48df77a`, 20 Dec), AUD-05: an unexpected exception after a job is claimed fails
+  that job with a fixed code and the tick goes on. A mutating job's code is
+  `engine_error:<kind>`; its setup is quarantined, and a crashed cleanup or deploy moves its
+  reservation to `quarantined` or `failed` (`5557cde`, `728b5ba`, `bccd84f`).
+- **PR #42** (`d02e439`, 19 Dec), AUD-18: a health sample from the future (beyond a small slack)
+  gives `unknown`; XO path ids are URL-encoded, so `/?#` stay in one segment (`fad1fc3`).
+- **PR #44** (`bcca590`, 20 Dec), AUD-06: the access password reaches the playbooks only through
+  a 0600 runtime file for that run, never in extravars or the job folder (`8395169`).
+- **PR #45** (`288210a`, 21 Dec) and **PR #46** (`d026ee6`, 21 Dec), TLS-HOST-01: the
+  `tls-proxy-nginx-host` use case, nginx terminating TLS in software in a VM on tg-01-xcp as the
+  baseline for the DPU's CPT offload (`9a9b911`); the user dashboard shows it and
+  `tls-proxy-nginx` as one row whose Deploy dialog asks "Run on: DPU / Host only" (`cabc5c5`).
+  Both modes deployed, verified and cleaned up on the real board on 21 Dec.
+- **PR #48** (`37582af`, 22 Dec), AUD-06b: a password booking's VMs get a SHA-512 crypt hash of
+  the password in cloud-init (`passwd`), never the password (`131bf52`). This closes what AUD-06
+  left open: the seed travels through xenstore and stays on the VM.
+- **PR #47** (`8d1ec61`, 22 Dec), AUD-11/12/13/16/17: catalog app names allowlisted and their
+  playbook directory required; `daolab snapshot download` checks the id and writes 0600 files in
+  a private directory, never through a symlink; settings out of range fail at startup with the
+  variable's name; SSE uses a short-lived DB connection per poll with a heartbeat; the dashboard's
+  diagram fallback uses `textContent` and the key rewrap creates its directory 0700 (`18a0287`).
+- **This docs PR**, AUD-09 and AUD-14: plan/09 documents the lost-key reset's deletion order
+  and its retry, and names every table, reservation state and job kind of schema v14; plan/01 is
+  marked historical; README lists every `daolab` command; these counts are recomputed; a new
+  `tests/test_docs_parity.py` keeps all of that in step with the code; `deploy/tripwire/README.md`
+  no longer presents the board's first baseline version as its current one.
 
 ## 2026-11-20 — ML on the MLIP (`ml-tvm`), end to end through the dashboard
 

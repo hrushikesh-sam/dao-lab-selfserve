@@ -185,14 +185,19 @@ elsewhere that the engine can write.
   owned by the engine's user (directory 0700, files 0600; a re-baseline writes there). They are
   never committed: they hold the board's fingerprints, and the repository is public
   (`tests/test_engine_tripwire.py` fails if any non-synthetic baseline appears in `deploy/tripwire/`).
-  `sdp-pf1-vf8.json` version 1 was taken on xeon3-oct-112 at `rama` 361178f: after one booking and
-  cleanup of each use case (`tls-proxy-nginx` last, so `lab`, its sudoers drop-in and the installed
-  tools exist), with snapshots off and **no ignore globs** (the B-112b-1 cleanups remove the noise
-  sources above). It was collected with the engine's own staging play (`tripwire_stage.yml`) and ssh
-  transport, because collect and check must run the same way: the transport's own processes and
-  sessions appear in `proc` and `mount`. Two later check runs (about 45 hours apart) and a full
-  booking + cleanup all gave `tripwire:ok`. Retake it as version 2 if dao-test's `authorized_keys`
-  or the board's host keys change (the `ssh` class covers both).
+  The board's baseline, `sdp-pf1-vf8.json`, lives only on the controller, and so does its current
+  version number: the repository does not track either. How it is taken: on xeon3-oct-112, after
+  one booking and cleanup of each use case (`tls-proxy-nginx` last, so `lab`, its sudoers drop-in
+  and the installed tools exist), with snapshots off and **no ignore globs** (the B-112b-1 cleanups
+  remove the noise sources above), collected with the engine's own staging play
+  (`tripwire_stage.yml`) and ssh transport, because collect and check must run the same way: the
+  transport's own processes and sessions appear in `proc` and `mount`. Version 1 was taken that way
+  at `rama` 361178f, and two later check runs (about 45 hours apart) and a full booking + cleanup
+  all gave `tripwire:ok`. **Version 1 is no longer the board's baseline:** installing software on
+  the board afterwards (age, for the snapshots) changed a class, so it was retaken as a later
+  version the same way. Retake it again, as the next version, whenever something a class covers
+  changes on purpose, e.g. software installed on the board, dao-test's `authorized_keys` or the
+  board's host keys (the `ssh` class covers both).
 
 ### How a synthetic baseline is built
 
