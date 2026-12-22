@@ -37,8 +37,10 @@ a container on `https://127.0.0.1:8443/` for the XCP-ng pools (add them in its U
 
 ## Status and pending work
 
-Done: 71 of 72 tasks of the backend tasksheet ([plan/10](plan/10-backend-tasksheet.md)); CI runs
-the whole suite on every push. On the real lab, from the dashboard:
+Done: 86 of 92 tasks of the backend tasksheet ([plan/10](plan/10-backend-tasksheet.md)); B-85 is
+blocked, AUD-10 is decided (no code change) and AUD-02/03/07/08 are open. The Phase 8 snapshot
+tasks are tracked in [snapshot-design.md §8](plan/design/p8-gate-review/snapshot-design.md). CI
+runs the whole suite on every push. On the real lab, from the dashboard:
 
 - **VPP** end to end, DPU only and with its VMs (tgen + sink created through Xen Orchestra on
   E810 VFs, leased addresses, ping to VPP with 0% loss), cleaned up to an empty testbed.
@@ -50,6 +52,10 @@ the whole suite on every push. On the real lab, from the dashboard:
   a backend VM over the management network and a client VM on an E810 VF; `verify` fetches five
   payloads through the proxy, the reservation goes **healthy** with telemetry on, and cleanup puts
   nginx-tls back on its resting config.
+- **TLS proxy, host mode** (`tls-proxy-nginx-host`, 2026-12-21): the same roles and verify with
+  nginx terminating TLS in software in a VM on tg-01-xcp, the baseline for the DPU's CPT offload;
+  the TLS Deploy dialog's "Run on: DPU / Host only" picks the mode. Both modes deployed, verified
+  and cleaned up on the board.
 - **ML on the MLIP** (2026-11-20): `ml-tvm` booked from the user dashboard; deploy binds the ML
   device and adds two 512 MB hugepages beside nginx-tls's, the smoke inference verifies from the
   DPU, the user ran ResNet50 INT8 as `lab` (2.45 ms, 408 inf/s, `Result: Success`), and End now
@@ -61,6 +67,8 @@ Pending:
 - **B-85** — SDP VFs on `dpu-01-xcp` (`mistakes.md` F2, [docs/sdp-blocker.md](docs/sdp-blocker.md)):
   SmartNIC's host VM needs them (the TLS proxy does not: its backend uses the management network,
   `mistakes.md` Q10); the board owner's approval and a dom0 reboot.
+- **AUD-02, AUD-03, AUD-07, AUD-08** (Rama): open follow-ups from the PR #39 audit
+  ([plan/10](plan/10-backend-tasksheet.md) P9).
 - Known gaps: SmartNIC's `verify` is a
   placeholder until its host VM can be wired.
 
@@ -106,14 +114,33 @@ daolab/
 │   ├── engine.py        lifecycle loop: queued→provisioning→ready→active→cleaning→released/quarantined/failed
 │   ├── xo.py            Xen Orchestra REST client the VM tasks call (B-93)
 │   ├── api.py           FastAPI: catalog / setups / reservations / jobs / health / internal/* + dashboard
-│   └── cli.py           `daolab init | sync | add-user | revoke-token | reserve | status`
+│   └── cli.py           `daolab` init, sync, add-user, revoke-token, reserve, status, key,
+│                        approvals, snapshots, snapshot, restore (table below)
 ├── scripts/run/         dev.sh (venv + DB + tokens + serve), showcase.sh (the real board), xo.sh
 ├── deploy/              otel/ (collector, Prometheus, Jaeger), backup/ (nightly DB backup)
 ├── dashboard/
 │   ├── user.html        use-case catalog, Deploy (auto-match or DIY), my reservations, End now
 │   └── admin.html       pools → setups → resources, topology, holds, quarantine, jobs, users
-└── tests/               ~900 tests, no hardware (the playbooks run against tests/fakelab.py)
+└── tests/               ~3,300 tests, no hardware (the playbooks run against tests/fakelab.py)
 ```
+
+Every `daolab` command (`service/cli.py`; `daolab <command> -h` gives the flags). The first four
+work on the DB directly; the rest call the API with `DAOLAB_TOKEN`.
+
+| Command | What it does |
+|---|---|
+| `daolab init` | create the DB or bring it to the latest schema, and seed the use-case catalog |
+| `daolab sync` | mirror `usecases/` + `setups/` YAML into the DB |
+| `daolab add-user <name> <key.pub> [--role admin] [--rotate]` | create a user and print their token once |
+| `daolab revoke-token <name>` | make a user's token stop working now |
+| `daolab reserve <usecase> <start or now> [--hours N]` | book a use case (or `diy` with `--setup`, `--template`); `--ssh-key` or `--password` for the login |
+| `daolab status [--all]` | list reservations |
+| `daolab key init`, `daolab key status`, `daolab key rotate [--complete or --confirm]` | your age recovery key: create it locally and enroll it, list your keys, rotate it |
+| `daolab approvals cancel <approval_id>` | cancel an approved hold on your snapshots, with your key |
+| `daolab snapshots` | list your snapshots |
+| `daolab snapshot delete <public_id>`, `daolab snapshot cancel-delete <public_id>` | place or cancel a 24 h delete hold on one of yours |
+| `daolab snapshot download <public_id> <dir>` | download a snapshot's files into a private directory |
+| `daolab restore <reservation_id> <public_id>` | restore a saved snapshot into your active reservation |
 
 ## Frontend — two pages, both dumb views over the API
 

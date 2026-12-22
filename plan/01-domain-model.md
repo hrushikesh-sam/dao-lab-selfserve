@@ -1,5 +1,17 @@
 ﻿# Domain model and data layer
 
+> **Historical design document.** This is the data layer as first designed; it is not kept in
+> step with the code. The current schema (v14: 16 tables), the reservation states and the job
+> kinds are in [09-backend-system-design.md](09-backend-system-design.md) sections 10, 11 and 14,
+> and the DDL itself is `service/schema.sql` (the frozen baseline) plus the numbered migrations in
+> `service/migrations.py`. Where this file differs from those, they win. Known differences:
+> it lists 11 of the 16 tables (not `health_snapshots`, `keys`, `key_challenges`,
+> `admin_approvals`, `snapshots`); job states are `pending`/`running`/`succeeded`/`failed` (no
+> `queued` or `timeout`) and the job kinds include `restore`; lease states are
+> `leased`/`released`/`quarantined` (no `reserved`); the DDL below is neither the baseline nor
+> the current schema (e.g. its `reservations.state` CHECK lacks `quarantined`), and
+> `init_db` also applies the migrations.
+
 Part of the daolab implementation plan â€” see [README.md](README.md) for the doc map.
 
 Defines the entities, the full sqlite schema (`service/schema.sql`), the YAML contracts, the `daolab sync` mirroring rules, and the `hw_class`/EBF semantics. The schema includes `jobs`, `ip_pools`, `ip_leases`, and supports states `cleaning`, `quarantined`, `failed` per plan/09. Everything downstream â€” API ([02-backend-api.md](02-backend-api.md)), scheduler ([03-scheduler.md](03-scheduler.md)), engine ([04-lifecycle-engine.md](04-lifecycle-engine.md)) â€” reads and writes only what is defined here.

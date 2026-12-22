@@ -9,24 +9,38 @@ operations: backups, token hygiene, troubleshooting. The API semantics behind th
 [04-lifecycle-engine.md](04-lifecycle-engine.md); playbooks and inventory in
 [05-provisioning.md](05-provisioning.md).
 
-## CLI reference — `daolab init | sync | add-user | revoke-token | reserve | status`
+## CLI reference — `daolab init | sync | add-user | revoke-token | reserve | status | key | approvals | snapshots | snapshot | restore`
 
 Installed by `pyproject.toml` as console script `daolab = "service.cli:main"` (`make setup`).
-`init` and `sync` open the DB directly at `DAOLAB_DB_PATH`; `reserve` and `status` are thin
-HTTP clients over `DAOLAB_API_URL` authenticating with `DAOLAB_TOKEN`. **Exit codes, all
-verbs: `0` success, `1` any error** (validation failure, API error response, duplicate user).
-Errors print to stderr as `error: <code>: <message>` using the API error model's `code` when
-the error came from the API. All timestamps are UTC ISO-8601 `YYYY-MM-DDTHH:MM:SSZ`; `reserve`
-additionally accepts `YYYY-MM-DDTHH:MM` (interpreted as UTC) and the literal `now`.
+`init`, `sync`, `add-user` and `revoke-token` open the DB directly at `DAOLAB_DB_PATH`; every
+other command is a thin HTTP client over `DAOLAB_API_URL` authenticating with `DAOLAB_TOKEN`.
+The user's age identity stays on their own machine at `DAOLAB_IDENTITY_FILE` (default
+`~/.config/daolab/age-identity.txt`) and never goes to the API: `key init` and `key rotate`
+write it, and `approvals cancel`, `snapshot delete`, `snapshot cancel-delete` and `restore` use
+it to answer a challenge or unwrap a snapshot's key. **Exit codes, all commands: `0` success,
+`1` any error** (validation failure, API error response, duplicate user, a restore job that
+failed); argparse's own usage errors exit `2`. Errors print to stderr as
+`error: <code>: <message>` using the API error model's `code` when the error came from the API.
+All timestamps are UTC ISO-8601 `YYYY-MM-DDTHH:MM:SSZ`; `reserve` additionally accepts
+`YYYY-MM-DDTHH:MM` (interpreted as UTC) and the literal `now`.
 
-| Verb | Arguments | Flags | Talks to |
+| Command | Arguments | Flags | Talks to |
 |---|---|---|---|
 | `init` | — | — | DB |
 | `sync` | — | — | DB |
 | `add-user` | `USERNAME PUBKEY_PATH` | `--role {admin,user}` (default `user`), `--rotate` | DB |
 | `revoke-token` | `USERNAME` | — | DB |
-| `reserve` | `USECASE START` | `--hours N` (default `1`), `--setup NAME`, `--template HOST=TEMPLATE` (repeatable) | API |
+| `reserve` | `USECASE START` | `--hours N` (default `1`), `--setup NAME`, `--template HOST=TEMPLATE` (repeatable), `--ssh-key PUBKEY_PATH`, `--password` | API |
 | `status` | — | `--all` (admin token required) | API |
+| `key init` | — | — | API, local identity |
+| `key status` | — | — | API |
+| `key rotate` | — | `--complete` or `--confirm` | API, local identity |
+| `approvals cancel` | `APPROVAL_ID` | — | API, local identity |
+| `snapshots` | — | — | API |
+| `snapshot delete` | `PUBLIC_ID` | — | API, local identity |
+| `snapshot cancel-delete` | `PUBLIC_ID` | — | API, local identity |
+| `snapshot download` | `PUBLIC_ID DIR` | — | API |
+| `restore` | `RESERVATION_ID PUBLIC_ID` | — | API, local identity |
 
 ### `daolab init`
 

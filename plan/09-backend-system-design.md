@@ -11,7 +11,9 @@ testbed, IP leasing, DPU access control, and OpenTelemetry-based health. It refi
 Where it differs from them, the differences are listed in
 [Changes to earlier plan docs](#changes-to-earlier-plan-docs).
 
-The database is only sketched here: entities and their key constraints, not DDL.
+The database is only sketched here: entities and their key constraints, not DDL. Section 11
+names every table of the current schema (v14); the DDL is `service/schema.sql` (the frozen
+baseline) plus the numbered migrations in `service/migrations.py`.
 
 ---
 
@@ -101,7 +103,7 @@ graph TD
         SCH["scheduler.py (pure)<br/>asap: earliest fit<br/>at: strict overlap check"]
         IPAM["ipam.py<br/>atomic lease / release / quarantine"]
         ACL["access.py<br/>who may log into which host, right now"]
-        ENG["engine.py (tick loop)<br/>jobs: deploy · cleanup · health-probe<br/>single-flight per setup"]
+        ENG["engine.py (tick loop)<br/>jobs: deploy · cleanup · health_probe<br/>reconcile · restore<br/>single-flight per setup"]
         RUN["runner.py<br/>ansible-runner | mock"]
         REC["reconciler<br/>verify-clean · orphan sweep"]
         HEV["health.py<br/>evaluates YAML rules against PromQL"]
@@ -455,25 +457,42 @@ stateDiagram-v2
     failed --> released: cleanup verified (slot stays visible as failed)
 ```
 
+The reservation states are exactly the eight of `models.RESERVATION_STATES` and the
+`reservations.state` CHECK: `queued`, `provisioning`, `ready`, `active`, `cleaning`,
+`quarantined`, `released` and `failed`. `released` and `failed` are terminal, and
+`models.RESERVATION_TRANSITIONS` is the diagram above, edge for edge.
+
 Jobs have their own small lifecycle (`pending → running → succeeded | failed`), with an
-`attempt` counter and `trace_id`. **Single-flight per setup:** the engine never runs two
-deploy or cleanup jobs against the same setup at once. Health-probe jobs are read-only and
-exempt.
+`attempt` counter and `trace_id`; a retry is a new job row. The job kinds are those of
+`models.JOB_KINDS` and the `jobs.kind` CHECK: `deploy`, `cleanup`, `health_probe`, `reconcile`
+and, since schema v14, `restore` (section 14). **Single-flight per setup:** the engine never
+runs two mutating jobs (`models.MUTATING_JOB_KINDS`: `deploy`, `cleanup`, `reconcile`,
+`restore`) against the same setup at once. `health_probe` jobs are read-only and exempt.
 
 ---
 
 ## 11. Data model hints (not a schema)
 
-| Entity | Holds | Key rule |
+Every table of schema v14, as `daolab init` leaves a new DB (`service/schema.sql` + migrations
+1-14; `sqlite_sequence` is SQLite's own). Every row also has `created_at` / `updated_at`.
+
+| Table | Holds | Key rule |
 |---|---|---|
-| users | username, role (user/admin), token hash, SSH public key, enabled | token stored hashed |
-| setups / members | testbed, its hosts (XCP host, DPU), capabilities, availability flag (available / quarantined / maintenance) | quarantine blocks placement |
-| reservations | user, use case, setup, window, state, mode (asap/at), turnaround | **no two live reservations on one setup overlap** (txn today, exclusion constraint on Postgres) |
-| jobs | reservation, kind (deploy/cleanup/health_probe/reconcile), state, attempt, trace_id, log path, steps | one running mutating job per setup |
-| vms | reservation, role, VM name/uuid, host, VF, IP | name `daolab-r<id>-<role>` |
-| ip_pools / ip_leases | range; lease (ip, reservation, role, state leased/released/quarantined) | **(pool, ip) unique among live leases**; `(reservation, role)` unique → idempotent |
-| health_snapshots | reservation, verdict, per-check results, evaluated_at | latest row only is needed |
-| audit_events | who did what (deploy, cleanup, force-clean, admin overrides) | append-only |
+| `users` | username, role (user/admin), token hash, SSH public key, enabled, `token_expires_at` | token stored hashed (SHA-256); a NULL expiry never expires |
+| `pools` | an XCP-ng pool's name | created by `daolab sync` from the setup YAML |
+| `setups` | testbed: capabilities, links, diagram; `availability` (`available` / `quarantined` / `maintenance`); `snapshot_enabled` (admin-set, never synced) | anything but `available` stops new deploys from starting; booking still places slots |
+| `resources` | a setup's members: kind (dpu/gpu/nic/compute), capabilities, XCP-ng host, the DPU's live `hw_class`, management `address` | unique per (setup, name); `hw_class` written only by the engine |
+| `usecases` | the catalog: requires, `hw_class`, roles, verify, `health` rules, YAML path (NULL = planned, `builtin` = diy) | exact mirror of the YAML, written by `daolab init` / `daolab sync` |
+| `reservations` | user, use case, setup, window, state (section 10), mode (asap/at), turnaround, `ssh_pubkey` / `access_password` (the owner's login), `save_snapshot` | **no two live reservations on one setup overlap** (txn today, exclusion constraint on Postgres) |
+| `vms` | reservation, role, host, template, VM name, IP | name `daolab-r<id>-<role>`; one row per (reservation, role) |
+| `jobs` | reservation, kind (`deploy` / `cleanup` / `health_probe` / `reconcile` / `restore`), state, attempt, trace_id, log path, steps, `snapshot_id` | one running mutating job per setup |
+| `ip_pools` / `ip_leases` | range; lease (ip, reservation, role, state `leased` / `released` / `quarantined`) | **(pool, ip) unique among live leases**; (reservation, role) unique among `leased` rows, so a re-lease is idempotent |
+| `health_snapshots` | reservation, verdict (`healthy` / `degraded` / `down` / `unknown`), per-check results, evaluated_at, changed_at | one row per reservation, overwritten in place |
+| `audit_events` | who did what (deploy, cleanup, force-clean, admin overrides, snapshot and key actions) | append-only |
+| `keys` | a user's age X25519 public recipient and its fingerprint; state `pending` → `active` (activated by an admin who is not the key's owner) → `retired` or `revoked` | at most one `active` and one `pending` key per user; never any private key |
+| `key_challenges` | single-use challenges sealed to a key, for `rotate`, `delete`, `cancel_delete` or `discard_home` | only the nonce's SHA-256 is stored; 10-minute expiry; consumed once (compare-and-set) |
+| `admin_approvals` | two-admin actions `lost_key_reset`, `tripwire_accept`, `tripwire_rebaseline`, `home_discard`; state `pending` / `approved` / `rejected` / `cancelled`; `execute_after` (end of a 24 h hold), `executed_at` | the deciding admin is not the requester; at most one open approval per (action, target) |
+| `snapshots` | one saved home: `public_id` (32 lowercase hex; the three file names derive from it), owner, setup, source reservation, the key its `key.age` is wrapped to; state `capturing` / `saved` / `failed`; hold columns `delete_after`, `delete_requested_by`, `hold_approval_id` | file paths are never stored; only `saved` rows can be held; held rows are never pruned (section 14) |
 
 DPU access grants are **derived** from reservations + time, not stored. That removes a whole
 class of "forgot to revoke" bugs.
@@ -539,6 +558,72 @@ the probe job only.
 | P4 | `/internal/authz/keys` + `daolab-keys` script | on a test VM acting as "DPU": alice's key works only in her slot |
 | P5 | OTel SDK + Collector + `health.py` + YAML `health:` | badge goes red when the mock agent stops |
 | P6 | real `deploy.yml` / `cleanup.yml` on tb-01, VPP first | one click → real VPP datapath, health green |
+
+---
+
+## 14. Snapshots, keys and two-admin approvals (schema v14)
+
+Phase 8 lets a user keep their DPU home between bookings. On a setup with
+`snapshot_enabled = 1`, the cleanup job first saves the home of a booking with
+`save_snapshot = 1` whose owner has an active key, as an age-encrypted snapshot whose `key.age`
+only the owner's key can unwrap. It wipes the home only once the snapshot is `saved` (or the
+home is still the skeleton). Otherwise the home is kept and the setup is quarantined
+(`home:lab`). A `restore` job puts a snapshot back into a later slot (`daolab restore`). With
+`snapshot_enabled = 0` none of this runs. The tables are in section 11; the signed-off DDL and its decisions are
+[design/p8-impl/B-104-DDL.md](design/p8-impl/B-104-DDL.md), the Phase 8 task table is
+[design/p8-gate-review/snapshot-design.md](design/p8-gate-review/snapshot-design.md) §8, and the
+tripwire that runs after every cleanup is described in
+[deploy/tripwire/README.md](../deploy/tripwire/README.md).
+
+- **Keys:** `daolab key init` makes the identity on the user's own machine and enrolls only its
+  public recipient (`pending`); an admin who is not the owner activates it. The identity never
+  reaches the controller.
+- **Approvals:** `lost_key_reset`, `tripwire_accept`, `tripwire_rebaseline` and `home_discard`
+  need two different admins. A `lost_key_reset` or `home_discard` approval then waits out a
+  24 h hold (`execute_after`) before the engine executes it, once (`executed_at`).
+- **Holds:** a snapshot is deleted after a 24 h hold, placed by its owner (`daolab snapshot
+  delete`, cancelled with `daolab snapshot cancel-delete`) or by an approved `lost_key_reset`
+  (`hold_approval_id`; the owner cancels it with `daolab approvals cancel`). The routine delete
+  sweep handles only holds with no approval; approval holds go only through that approval.
+
+### Lost-key reset: files first, then the row (AUD-09)
+
+When a user loses their key, two admins approve a `lost_key_reset` for `key:<id>`. The approval
+holds every `saved`, unheld snapshot of that key for 24 h (`service/approvals.py`
+`_lost_key_reset_effect`). When the hold is over, the engine deletes them:
+
+1. Every tick, after the jobs and the ticket sweep, the engine calls `keys.execute_due_resets`
+   (`service/engine.py` `_execute_due_resets`).
+2. **One transaction covers every reset due in that tick.** For each one: a compare-and-set
+   marks the approval executed; the key goes `active` → `revoked` (a key that is no longer
+   `active` is only audited as `key_reset_noop`, and nothing is deleted); then every snapshot of
+   that key, in any state and under any hold, goes through `snapshot_holds.delete_snapshot`:
+   **its three files first** (`<public_id>.age`, `<public_id>.key.age`, `<public_id>.hdr.json`),
+   **then its row**, then a `snapshot_delete` audit event. A `key_reset_execute` audit event and
+   the commit end it.
+3. **A missing file is fine:** `FileNotFoundError` counts as already deleted. Any other failure
+   to delete a file (permissions, a directory in its place, an I/O error) raises, and the whole
+   transaction rolls back: the key is still `active`, no approval of that tick is executed, and
+   every row is back. The engine logs `key reset step failed: <error class>` (no names or
+   paths) and the rest of the tick goes on.
+4. **The next tick converges.** Files deleted before the failure stay deleted, so their rows
+   point at missing files until the next tick runs the reset again; it skips what is gone and
+   deletes the rest. In the DB a reset is all or nothing: either the key is revoked and every
+   one of its snapshot rows is gone, or nothing changed.
+
+**Rejected: the reverse order** (commit the revoke and the row deletions, then delete the
+files). After a crash or a failed delete between the two steps, encrypted payloads would stay on
+disk with no row pointing at them, so nothing would ever find them to delete them. A retry that
+finds a file already gone is harmless; an encrypted file nobody can find is not (`AUDIT_REPORT.md`
+H-6b).
+
+The routine sweep (`service/engine.py` `_delete_due_snapshots`: expired own holds and failed
+captures) deletes in the same order, but gives each row its own savepoint, so one row that
+fails is rolled back alone and retried on the next tick.
+
+Tests: `tests/test_engine_wiring.py::test_a_reset_that_cannot_delete_a_file_is_rolled_back_and_retried`,
+`tests/test_keys.py::test_execute_due_resets_rolls_back_everything_if_a_callback_fails`,
+`tests/test_snapshots.py::test_delete_snapshot_removes_files_then_row_then_audits_inside_the_callers_txn`.
 
 ---
 
