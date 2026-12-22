@@ -10,7 +10,7 @@ users:
     ssh_authorized_keys: {{ (ssh_pubkey | default('')).splitlines() | map('trim') | select | list | to_json }}
 {% if _pw %}
     lock_passwd: false
-    plain_text_passwd: {{ _pw | to_json }}
+    passwd: {{ _host_vm_pw_hash.stdout | to_json }}
 {% endif %}
 {% if host_vm_control_pubkey | trim %}
   - name: {{ host_vm_service_login }}
