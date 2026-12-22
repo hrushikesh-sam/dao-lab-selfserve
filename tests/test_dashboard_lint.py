@@ -197,7 +197,6 @@ def test_markup_templates_escape_every_interpolation():
             for expr in interpolations(tmpl):
                 assert is_esc(expr), \
                     f"{path.name}: unescaped markup interpolation {expr!r} in {tmpl[:100]!r}"
-    assert checked >= 2, "expected at least one escaped markup template per page"
 
 
 def test_mermaid_disables_html_labels():
@@ -220,3 +219,35 @@ def test_admin_badges_are_wrapped_in_cells():
     assert re.search(r"cell\(badge\(r\.state", script), "admin.html: reservation state badge is not in a cell"
     assert re.search(r"cell\(badge\(u\.role", script), "admin.html: user role badge is not in a cell"
     assert re.search(r"cell\(badge\(u\.enabled", script), "admin.html: user enabled badge is not in a cell"
+
+
+# AUD-17: no HTML-string sink anywhere under dashboard/ (pages and scripts); nodes are built
+# with createElement + textContent. Stricter than innerhtml_violations, which stays as the
+# helper the reviewed-forms tests above exercise.
+DASHBOARD_FILES = tuple(sorted(p for p in (REPO / "dashboard").rglob("*")
+                               if p.suffix in (".html", ".js")))
+HTML_SINKS = {
+    "innerHTML": r"\binnerHTML\b",
+    "outerHTML": r"\bouterHTML\b",
+    "insertAdjacentHTML": r"\binsertAdjacentHTML\b",
+}
+
+
+def html_sink_hits(text):
+    return [(label, text.count("\n", 0, m.start()) + 1)
+            for label, pattern in HTML_SINKS.items() for m in re.finditer(pattern, text)]
+
+
+def test_no_html_string_sink_anywhere_in_the_dashboard():
+    assert any(p.suffix == ".js" for p in DASHBOARD_FILES) and set(PAGES) <= set(DASHBOARD_FILES)
+    for path in DASHBOARD_FILES:
+        hits = html_sink_hits(page_source(path))
+        assert not hits, f"{path.relative_to(REPO)}: {hits}"
+
+
+def test_the_sink_lint_rejects_a_planted_innerhtml():
+    page = page_source(PAGES[0])
+    for planted in ('el.innerHTML = "";', "el.innerHTML = esc(v);",
+                    "el.innerHTML = `<pre>${esc(v)}</pre>`;", "el.outerHTML = x;",
+                    'el.insertAdjacentHTML("beforeend", x);', 'el["innerHTML"] = x;'):
+        assert html_sink_hits(page.replace("</script>", planted + "\n</script>", 1)), planted

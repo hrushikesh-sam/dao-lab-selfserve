@@ -603,3 +603,105 @@ def test_b101_an_expired_token_is_refused(env):
     env.models.update(env.conn, "users", uid, {"token_expires_at": "2000-01-01T00:00:00Z"})
     err = assert_error(env.client.get("/whoami", headers=H(tok)), 401, "unauthorized")
     assert err["detail"] == {"reason": "token_expired", "expired_at": "2000-01-01T00:00:00Z"}
+
+
+# ---- AUD-16: the SSE stream polls on short-lived connections, pings, stops on disconnect -------
+
+class _CountingConn:
+    def __init__(self, real, counts):
+        self._real, self._counts = real, counts
+
+    def __getattr__(self, name):
+        return getattr(self._real, name)
+
+    def close(self):
+        self._counts["closed"] += 1
+        self._real.close()
+
+
+def _count_connects(monkeypatch):
+    from service import models
+    counts = {"opened": 0, "closed": 0}
+    real_connect = models.connect
+
+    def connect(*args, **kwargs):
+        counts["opened"] += 1
+        return _CountingConn(real_connect(*args, **kwargs), counts)
+
+    monkeypatch.setattr(models, "connect", connect)
+    return counts
+
+
+class _Client:
+    """Stands in for the request: reports a disconnect after `polls` checks."""
+    def __init__(self, polls=None):
+        self.polls, self.checks = polls, 0
+
+    async def is_disconnected(self):
+        self.checks += 1
+        return self.polls is not None and self.checks > self.polls
+
+
+def _stream(res_id, client, on_frame=lambda frame: None, limit=50):
+    import asyncio
+    from service import api
+
+    async def run():
+        frames = []
+        gen = api._reservation_events(res_id, client)
+        async for frame in gen:
+            on_frame(frame)
+            frames.append(frame)
+            if len(frames) >= limit:
+                break
+        await gen.aclose()
+        return frames
+
+    return asyncio.run(run())
+
+
+@pytest.fixture
+def live_res(env, monkeypatch):
+    from service import api
+    monkeypatch.setattr(api, "_EVENTS_POLL_SEC", 0.0)
+    monkeypatch.setattr(api, "_EVENTS_HEARTBEAT_SEC", 3600.0)
+    rid = reserve(env, env.add_user("alice")).json()["id"]
+    assert env.models.reservation_by_id(env.conn, rid)["state"] not in ("released", "failed")
+    return rid
+
+
+def test_sse_opens_a_short_lived_connection_per_poll(env, live_res, monkeypatch):
+    counts = _count_connects(monkeypatch)
+    open_at_frame = []
+    frames = _stream(live_res, _Client(polls=3),
+                     on_frame=lambda f: open_at_frame.append(counts["opened"] - counts["closed"]))
+    assert counts == {"opened": 3, "closed": 3}           # one connection per poll, each closed
+    assert open_at_frame and set(open_at_frame) == {0}     # none held while a frame goes out
+    assert frames[0].startswith("event: state\ndata: ")    # the frame format is unchanged
+    assert sum(f.startswith("event: state") for f in frames) == 1
+
+
+def test_sse_sends_a_heartbeat_comment_when_nothing_changed(env, live_res, monkeypatch):
+    from service import api
+    monkeypatch.setattr(api, "_EVENTS_HEARTBEAT_SEC", 0.0)
+    frames = _stream(live_res, _Client(polls=3))
+    assert frames[0].startswith("event: state")
+    assert frames[1:] == [": ping\n\n", ": ping\n\n"]
+
+
+def test_sse_ends_when_the_client_disconnects(env, live_res, monkeypatch):
+    counts = _count_connects(monkeypatch)
+    assert _stream(live_res, _Client(polls=0)) == []       # gone before the first poll
+    assert counts == {"opened": 0, "closed": 0}
+    frames = _stream(live_res, _Client(polls=1))            # gone after the first poll
+    assert len(frames) == 1 and counts["opened"] == counts["closed"] == 1
+
+
+def test_sse_over_http_leaves_no_connection_open(env, monkeypatch):
+    alice = env.add_user("alice")
+    rid = reserve(env, alice).json()["id"]
+    env.models.update(env.conn, "reservations", rid, {"state": "released"})
+    counts = _count_connects(monkeypatch)
+    resp = env.client.get(f"/reservations/{rid}/events", headers=H(alice))
+    assert resp.status_code == 200 and '"state": "released"' in resp.text
+    assert counts["opened"] >= 2 and counts["opened"] == counts["closed"]

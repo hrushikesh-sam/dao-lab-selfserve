@@ -406,5 +406,41 @@ def test_put_leaves_no_temp_file_behind(api_env, monkeypatch, tmp_path):
     p = mk_snapshot(api_env.conn, root, alice, setup, old, "a" * 32)
     assert put_key_age(api_env, "a" * 32, AGE_HDR + b"rewrapped", new).status_code == 200
     names = sorted(os.listdir(os.path.dirname(p["key"])))
-    assert names == sorted(os.path.basename(p[k]) for k in ("age", "hdr", "key"))
+    assert names == sorted([".incoming"] + [os.path.basename(p[k]) for k in ("age", "hdr", "key")])
     assert os.stat(p["key"]).st_mode & 0o777 == 0o600
+
+
+def test_rewrap_into_a_missing_user_directory_creates_it_0700(api_env, monkeypatch, tmp_path):
+    """AUD-17: the rewrap makes the snapshot dirs through snapshots.ensure_dirs (0700)."""
+    root = with_root(monkeypatch, tmp_path)
+    c, alice, setup, old, new, _fp = setup_rotation(api_env, monkeypatch)
+    assert c.post(f"/admin/keys/{new}/activate", headers=h(api_env.admin_token)).status_code == 200
+    models.insert(api_env.conn, "snapshots", {
+        "public_id": "c" * 32, "user_id": alice, "setup_id": setup, "key_id": old,
+        "state": "saved", "created_at": CREATED, "updated_at": CREATED})
+    assert not os.path.exists(root)
+    assert put_key_age(api_env, "c" * 32, AGE_HDR + b"rewrapped", new).status_code == 200
+    udir = snapshots.user_dir(root, alice)
+    for d in (root, udir):
+        assert os.lstat(d).st_mode & 0o777 == 0o700, d
+    key = snapshots.paths(root, alice, "c" * 32)["key"]
+    assert os.lstat(key).st_mode & 0o777 == 0o600
+    assert open(key, "rb").read() == AGE_HDR + b"rewrapped"
+
+
+def test_rewrap_refuses_a_symlinked_user_directory(api_env, monkeypatch, tmp_path):
+    root = with_root(monkeypatch, tmp_path)
+    c, alice, setup, old, new, _fp = setup_rotation(api_env, monkeypatch)
+    assert c.post(f"/admin/keys/{new}/activate", headers=h(api_env.admin_token)).status_code == 200
+    models.insert(api_env.conn, "snapshots", {
+        "public_id": "d" * 32, "user_id": alice, "setup_id": setup, "key_id": old,
+        "state": "saved", "created_at": CREATED, "updated_at": CREATED})
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir(mode=0o700)
+    os.makedirs(root, mode=0o700)
+    os.symlink(elsewhere, snapshots.user_dir(root, alice))
+    r = put_key_age(api_env, "d" * 32, AGE_HDR + b"rewrapped", new)
+    assert r.status_code == 500 and r.json()["error"]["code"] == "storage_unsafe"
+    assert os.listdir(elsewhere) == []
+    row = api_env.conn.execute("SELECT key_id FROM snapshots WHERE public_id=?", ("d" * 32,)).fetchone()
+    assert row["key_id"] == old

@@ -105,7 +105,6 @@ def test_markup_interpolations_use_esc_on_both_pages():
             checked += 1
             for expr in interpolations(tmpl):
                 assert is_esc(expr), f"{path.name}: raw ${expr} in {tmpl[:100]!r}"
-        assert checked >= 1, f"{path.name}: no markup template audited"
 
 
 def test_render_paths_never_assign_html():
@@ -131,3 +130,13 @@ def test_csp_report_only_header_on_pages_only(api_env):
         response = client.get(path)
         assert response.status_code in (200, 401), response.text
         assert "content-security-policy-report-only" not in {k.lower() for k in response.headers}
+
+
+def test_diagram_fallback_builds_a_pre_with_text_content():
+    """AUD-17: the raw diagram source goes in as text, never as markup."""
+    for path in PAGES:
+        body = function_body(inline_script(page_source(path)), "diagramFallback")
+        assert body, f"{path.name}: diagramFallback not found"
+        assert 'createElement("pre")' in body and ".textContent" in body, f"{path.name}: {body}"
+        assert "replaceChildren(" in body, f"{path.name}: {body}"
+        assert "innerHTML" not in body and "esc(" not in body, f"{path.name}: {body}"

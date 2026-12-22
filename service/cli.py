@@ -5,8 +5,10 @@ import base64
 import hashlib
 import json
 import os
+import re
 import secrets
 import sqlite3
+import stat
 import sys
 import tempfile
 import time
@@ -505,14 +507,49 @@ def cmd_snapshots(args) -> int:
     return 0
 
 
+SNAPSHOT_ID_RE = re.compile(r"^[0-9a-f]{32}$")
+_DOWNLOAD_FILES = (("key.age", "key.age"), ("hdr.json", "hdr.json"), ("payload", "age"))
+
+
+def _private_download_dir(out: str) -> None:
+    """`out` exists as a real directory (made 0700 if new) that no other user can write to."""
+    try:
+        if not os.path.lexists(out):
+            os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+            os.mkdir(out, 0o700)
+            os.chmod(out, 0o700)
+        st = os.lstat(out)
+    except OSError as e:
+        _die(f"{out}: {e.strerror}")
+    if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
+        _die(f"{out}: not a directory (a symlink is refused)")
+    if st.st_mode & 0o022:
+        _die(f"{out}: group- or world-writable; use a private directory (chmod 700)")
+
+
 def cmd_snapshot_download(args) -> int:
-    out = args.dir
-    os.makedirs(out, exist_ok=True)
-    for suffix, name in (("key.age", "key.age"), ("hdr.json", "hdr.json"), ("payload", "age")):
-        data = _api("GET", f"/snapshots/{args.public_id}/{suffix}", raw=True)
-        with open(os.path.join(out, f"{args.public_id}.{name}"), "wb") as fh:
+    """AUD-12: the id is checked before any request; the files land 0600 in a private directory
+    and are never overwritten (O_EXCL) or written through a symlink (O_NOFOLLOW)."""
+    public_id, out = args.public_id, args.dir
+    if not SNAPSHOT_ID_RE.fullmatch(public_id):
+        _die("public_id: must be 32 lowercase hex characters")
+    _private_download_dir(out)
+    targets = [(suffix, os.path.join(out, f"{public_id}.{name}")) for suffix, name in _DOWNLOAD_FILES]
+    for _suffix, path in targets:
+        if os.path.lexists(path):
+            _die(f"{path} exists; not overwriting it")
+    blobs = [(path, _api("GET", f"/snapshots/{public_id}/{suffix}", raw=True))
+             for suffix, path in targets]
+    for path, data in blobs:
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        except FileExistsError:
+            _die(f"{path} exists; not overwriting it")
+        except OSError as e:
+            _die(f"{path}: {e.strerror}")
+        with os.fdopen(fd, "wb") as fh:
             fh.write(data)
-    print(f"downloaded: {args.public_id}")
+    print(f"downloaded: {public_id}")
     return 0
 
 
