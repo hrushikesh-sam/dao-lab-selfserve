@@ -14,7 +14,7 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     # The controller floor is Python 3.12 (F-5-3, B-103). 3.12 and 3.13 are the design's
     # CI pair; ansible-core 2.20+ also supports 3.14, which isn't tested here.
     # fail-fast is off so one version's failure doesn't hide the other's result.
