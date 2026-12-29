@@ -56,10 +56,11 @@ runs the whole suite on every push. On the real lab, from the dashboard:
   nginx terminating TLS in software in a VM on tg-01-xcp, the baseline for the DPU's CPT offload;
   the TLS Deploy dialog's "Run on: DPU / Host only" picks the mode. Both modes deployed, verified
   and cleaned up on the board.
-- **ML inference, host mode** (`ml-tvm-host`, ML-HOST-01; on the fake lab only, not yet on the
-  board): ResNet50 with ONNX Runtime on the x86 CPU in a VM on tg-01-xcp, the software baseline
-  for the MLIP, on the same model and input as ml-tvm's check; the ML Deploy dialog's
-  "Run on: DPU / Host only" picks the mode.
+- **ML inference, host mode** (`ml-tvm-host`, ML-HOST-01, 2026-12-29): ResNet50 with ONNX
+  Runtime on the x86 CPU in a VM on tg-01-xcp, the software baseline for the MLIP, on the same
+  model and input as ml-tvm's check; the ML Deploy dialog's "Run on: DPU / Host only" picks the
+  mode. Both modes deployed, verified and cleaned up on the board: ResNet50 took 5.72 ms
+  (174 inf/s, FP16) on the MLIP and 24.33 ms (41 inf/s, FP32) on the VM's 2 vCPUs.
 - **ML on the MLIP** (2026-11-20): `ml-tvm` booked from the user dashboard; deploy binds the ML
   device and adds two 512 MB hugepages beside nginx-tls's, the smoke inference verifies from the
   DPU, the user ran ResNet50 INT8 as `lab` (2.45 ms, 408 inf/s, `Result: Success`), and End now
