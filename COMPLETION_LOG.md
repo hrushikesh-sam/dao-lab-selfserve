@@ -7,12 +7,26 @@ What has been finished, newest first, with the evidence for each. The task list 
 
 | | |
 |---|---|
-| Backend tasksheet | 86 of 92 tasks `done` (code + tests on `rama`); B-85 `blocked` on SDP VFs; AUD-10 `decided` (no code change); AUD-02, AUD-03, AUD-07, AUD-08 open (Rama) |
+| Backend tasksheet | 87 of 93 tasks `done` (code + tests on `rama`); B-85 `blocked` on SDP VFs; AUD-10 `decided` (no code change); AUD-02, AUD-03, AUD-07, AUD-08 open (Rama) |
 | Phase 8 (snapshots) | tracked in [snapshot-design.md §8](plan/design/p8-gate-review/snapshot-design.md), not in plan/10 |
 | Pending | B-85: SDP VFs on `dpu-01-xcp` ([docs/sdp-blocker.md](docs/sdp-blocker.md)); the four open audit follow-ups |
 | Tests | CI runs the whole suite on every push (B-101) |
-| Real hardware | VPP with its VMs end to end (DPU + tgen/sink through XO), healthy, released, traced in Jaeger; the TLS proxy with its backend and client VMs end to end (B-102), and in host mode with software TLS in a VM (2026-12-21); SmartNIC on the DPU; ML on the MLIP (2026-11-20); password-mode access |
+| Real hardware | VPP with its VMs end to end (DPU + tgen/sink through XO), healthy, released, traced in Jaeger; the TLS proxy with its backend and client VMs end to end (B-102), and in host mode with software TLS in a VM (2026-12-21); SmartNIC on the DPU; ML on the MLIP (2026-11-20), and in host mode with ONNX Runtime in a VM (2026-12-29); password-mode access |
 | Not yet on hardware | SmartNIC's host VM (SDP VFs) |
+
+## 2026-12-29 — ML inference host mode (ML-HOST-01)
+
+- **ML-HOST-01** (PR #51): the `ml-tvm-host` use case, ResNet50 on
+  the x86 CPU with ONNX Runtime 1.20.0 in a VM on tg-01-xcp, as the software baseline for the
+  MLIP (`ml-tvm`). The same model (the ONNX Model Zoo's resnet50-v1-12.onnx, which Marvell's
+  resnet50_fp16_t08_b01 is compiled from), the same input bytes and the same reference output as
+  ml-tvm's smoke. The pins (wheels and the three files' sha256) were checked by hand on 24 Dec.
+  `playbooks/roles/vm_ml_cpu` sets the VM up; `daolab-ml-cpu-smoke` checks the top-5 and a 0.05
+  tolerance and prints the success line ml-tvm's verify parses. The ML Deploy dialog gets its own
+  "Run on: DPU / Host only" texts, and its DPU login line now follows the selected option. On the
+  board (2026-12-29, xeon3-oct-112): ml-tvm 5.72 ms / 174 inf/s (FP16, MLIP), ml-tvm-host
+  24.33 ms / 41 inf/s (FP32, 2 vCPUs), both `Result: Success`; the board and XO were back at
+  rest after End.
 
 ## 2026-12-22 — PR #39 audit follow-ups, the TLS proxy's host mode, VM password hash
 

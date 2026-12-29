@@ -1,0 +1,30 @@
+# usecases/ml-tvm-host.yml
+# Host mode of ml-tvm: ResNet50 inference on the x86 CPU, with ONNX Runtime in a VM on the
+# traffic generator's XCP-ng host (tg-01-xcp), instead of on the OCTEON's ML engine (MLIP). It is
+# the software baseline for the MLIP: the same source model and the same input bytes as
+# ml-tvm's smoke. Marvell's notebook (MarvellMLTools ml-models, notebooks/Resnet50.ipynb)
+# compiles its resnet50_fp16_t08_b01 from the ONNX Model Zoo's resnet50-v1-12.onnx, and the
+# board's -input.bin / -output.bin are byte-identical to the ones Marvell publishes. Checked by
+# hand on 2026-12-24 with ONNX Runtime 1.20.0 (CPU): the reference's top-5
+# [283, 281, 285, 760, 287] and a max abs difference of 0.0117 to its -output.bin.
+# The DPU is not used: no DPU app runs and nothing on the board changes (the board is still part
+# of the booked setup, tb-01).
+#   infer   ONNX Runtime 1.20.0 + ResNet50 in a VM (playbooks/roles/vm_ml_cpu; the template's
+#           2 vCPUs and 2 GiB), management network only; daolab-ml-cpu-smoke runs one inference
+name: ml-tvm-host                     # must equal the file stem
+variant: host-onnxruntime
+requires: [e810]                      # capability match only: the one member with e810 is
+                                      # tg-01, so the VM lands on tg-01-xcp (setup tb-01)
+# no hw_class, as ml-tvm: nothing on the DPU changes, so the booking never waits for a reflash
+roles:
+  infer: {on: tg_host, vm: tpl-ubuntu2204-dao, install: [ml-cpu], connect: mgmt}
+# the same success line as ml-tvm's verify, from the model's own VM, as the service login
+verify:
+  from: infer
+  cmd: "/usr/local/bin/daolab-ml-cpu-smoke"
+  match: 'daolab-ml-smoke: success=(?P<success>\d)'
+  expect: {success: "== 1"}
+# the VM rules only: ml_device and ml_smoke_ok read the DPU's exporter, which is not used here
+health:
+  - {name: vms_up,        promql: 'min(up{daolab_reservation="$RID"})',                              expect: "== 1"}
+  - {name: ssh_reachable, promql: 'min(tcpcheck_status_ratio{daolab_reservation="$RID",port="22"})', expect: "== 1"}

@@ -137,3 +137,19 @@ def test_host_mode_tls_roles_all_resolve_to_the_tg_host(real):
     assert not any(spec.get("on") == "dpu" for spec in ctx["roles"].values())
     assert dpu_app(ctx["roles"]) == "none"
     assert ctx["hw_class"] == "sdp-pf1-vf8"              # same personality: no reflash
+
+
+def test_host_mode_ml_plans_one_vm_on_the_tg_host_and_nothing_on_the_dpu(real):
+    """ml-tvm-host: one VM (infer) on tg-01-xcp; no `on: dpu` role, so no DPU row and no DPU
+    app, and no hw_class (as ml-tvm: nothing on the board changes, no reflash)."""
+    from service.runner import dpu_app
+    db = real[0]
+    rid = book(real, usecase="ml-tvm-host")
+    assert models.create_vms(db, rid) == 1
+    assert rows(db, rid) == [
+        ("infer", "tg-01-xcp", "tpl-ubuntu2204-dao", f"daolab-r{rid}-infer", None)]
+    ctx = models.reservation_context(db, rid)
+    assert not any(spec.get("on") == "dpu" for spec in ctx["roles"].values())
+    assert dpu_app(ctx["roles"]) == "none"
+    assert ctx["roles"]["infer"]["install"] == ["ml-cpu"]
+    assert ctx["hw_class"] is None

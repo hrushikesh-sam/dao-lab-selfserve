@@ -751,3 +751,224 @@ def test_probe_without_vms_verifies_ml_tvm_from_the_dpu(lab, ml):
     assert rc == 0, lab.stdout[-3000:]
     assert "localhost -> dpu-01" in lab.stdout and "verify ok: success = 1" in lab.stdout
     assert args.read_text().split() == ["--app", "ml", "--ml-pci", PCI, "--once"]
+
+
+# ---- ml-tvm-host: daolab-ml-cpu-smoke, ResNet50 on the x86 CPU with ONNX Runtime -------------
+# Neither numpy nor onnxruntime is in the test environment (or CI): the script keeps its
+# comparison and formatting in standard-library functions over plain lists and imports both
+# lazily inside main(), so these tests drive it with a fake session and plain Python lists.
+
+import ast                                                         # noqa: E402
+import importlib.machinery                                        # noqa: E402
+import importlib.util                                             # noqa: E402
+import io                                                         # noqa: E402
+import struct                                                     # noqa: E402
+import types                                                      # noqa: E402
+
+CPU_SMOKE = os.path.join(PLAYBOOKS, "files", "daolab-ml-cpu-smoke")
+REF_TOP5 = [283, 281, 285, 760, 287]                               # Marvell's -output.bin, 24 Dec
+
+
+def _load_cpu_smoke():
+    """The script as a module, without writing its bytecode next to it."""
+    old = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        loader = importlib.machinery.SourceFileLoader("daolab_ml_cpu_smoke", CPU_SMOKE)
+        spec = importlib.util.spec_from_loader("daolab_ml_cpu_smoke", loader)
+        mod = importlib.util.module_from_spec(spec)
+        loader.exec_module(mod)
+    finally:
+        sys.dont_write_bytecode = old
+    return mod
+
+
+@pytest.fixture
+def cpu_smoke():
+    return _load_cpu_smoke()
+
+
+def _logits(top=REF_TOP5, n=1000):
+    """1000 raw logits whose five largest are `top`, in that order (like the reference)."""
+    values = [((i * 37) % 101) / 100.0 - 0.5 for i in range(n)]    # -0.5 .. 0.5
+    for rank, idx in enumerate(top):
+        values[idx] = 13.6 - rank
+    return values
+
+
+class FakeSession:
+    """onnxruntime.InferenceSession's two calls the smoke uses, returning a plain list."""
+    def __init__(self, output=None, fail=None):
+        self.output, self.fail, self.calls = output, fail, []
+
+    def get_inputs(self):
+        return [types.SimpleNamespace(name="data")]
+
+    def run(self, names, feed):
+        self.calls.append((names, sorted(feed)))
+        if self.fail:
+            raise self.fail
+        return [self.output]
+
+
+def _clock(step_ns=2_500_000):
+    t = iter(range(0, 10 ** 15, step_ns))
+    return lambda: next(t)
+
+
+def _loader(session, reference):
+    def load(args):
+        return types.SimpleNamespace(session=session, feed="the input tensor",
+                                     reference=reference, version="1.20.0", to_list=list)
+    return load
+
+
+def _run(mod, argv, load, clock=None):
+    out = io.StringIO()
+    rc = mod.main(argv, out=out, load=load, clock=clock or _clock())
+    return rc, out.getvalue().splitlines()
+
+
+def test_the_cpu_smoke_reports_success_in_its_fixed_order(cpu_smoke):
+    ref = _logits()
+    out = [v + 0.0117 if i % 2 else v - 0.0117 for i, v in enumerate(ref)]
+    session = FakeSession(out)
+    rc, lines = _run(cpu_smoke, ["--repetitions", "3"], _loader(session, ref))
+    assert rc == 0
+    assert lines == [
+        "Model: resnet50-v1-12.onnx (ONNX Runtime 1.20.0, CPU, 2 threads)",
+        f"Top-5: {REF_TOP5} (reference {REF_TOP5})",
+        "Max abs difference to reference: 0.011700 (tolerance 0.05)",
+        "Repetitions: 3",
+        "Average End-to-End Latency (ns) = 2500000",
+        "Average Throughput (inferences / second) = 400",
+        "Result: Success",
+        "daolab-ml-smoke: success=1",
+    ]
+    assert len(session.calls) == 4                                 # one warm-up + three timed
+    assert all(c == (None, ["data"]) for c in session.calls)       # the model's own input name
+
+
+def test_the_cpu_smoke_fails_on_a_top5_mismatch(cpu_smoke):
+    ref = _logits()
+    out = _logits(top=[281, 283, 285, 760, 287])
+    rc, lines = _run(cpu_smoke, [], _loader(FakeSession(out), ref))
+    assert rc == 1
+    assert lines[1] == f"Top-5: [281, 283, 285, 760, 287] (reference {REF_TOP5})"
+    assert lines[-2].startswith("Result: Failed (") and "top-5" in lines[-2]
+    assert lines[-1] == "daolab-ml-smoke: success=0"
+
+
+def test_the_cpu_smoke_fails_over_the_tolerance_with_the_same_top5(cpu_smoke):
+    ref = _logits()
+    out = list(ref)
+    out[0] += 0.2                                                  # not a top-5 logit
+    rc, lines = _run(cpu_smoke, [], _loader(FakeSession(out), ref))
+    assert rc == 1
+    assert lines[1] == f"Top-5: {REF_TOP5} (reference {REF_TOP5})"
+    assert lines[2] == "Max abs difference to reference: 0.200000 (tolerance 0.05)"
+    assert lines[-2] == "Result: Failed (max abs difference 0.200000 is over the tolerance 0.05)"
+    assert lines[-1] == "daolab-ml-smoke: success=0"
+    # a wider tolerance passes the same output
+    rc, lines = _run(cpu_smoke, ["--tolerance", "0.25"], _loader(FakeSession(out), ref))
+    assert rc == 0 and lines[-1] == "daolab-ml-smoke: success=1"
+
+
+def test_the_cpu_smoke_fails_on_an_output_that_is_not_finite(cpu_smoke):
+    ref = _logits()
+    out = list(ref)
+    out[5] = float("nan")
+    rc, lines = _run(cpu_smoke, [], _loader(FakeSession(out), ref))
+    assert rc == 1 and lines[-1] == "daolab-ml-smoke: success=0"
+    assert lines[-2].startswith("Result: Failed (")
+
+
+@pytest.mark.parametrize("fail", ["run", "load", "size", "argv"])
+def test_any_exception_is_a_one_line_failure(cpu_smoke, fail):
+    ref = _logits()
+    session = FakeSession(ref, fail=RuntimeError("boom\nsecond line") if fail == "run" else None)
+    if fail == "size":
+        session.output = ref[:999]
+    load = _loader(session, ref)
+    if fail == "load":
+        def load(args):
+            raise OSError("no such file: /opt/daolab-ml/models/resnet50-v1-12.onnx")
+    argv = ["--repetitions", "0"] if fail == "argv" else []
+    rc, lines = _run(cpu_smoke, argv, load)
+    assert rc == 1
+    assert lines[-1] == "daolab-ml-smoke: success=0"
+    assert re.fullmatch(r"Result: Failed \(.+\)", lines[-2]), lines
+    if fail == "run":
+        assert lines[-2] == "Result: Failed (RuntimeError: boom second line)"
+
+
+def test_the_cpu_smoke_without_onnxruntime_fails_cleanly(cpu_smoke, tmp_path, monkeypatch):
+    """The real loader (numpy and onnxruntime imported inside main): missing either, or the
+    model file, is a Result: Failed line, never a traceback."""
+    monkeypatch.setattr(sys, "dont_write_bytecode", sys.dont_write_bytecode)
+    out = io.StringIO()
+    rc = cpu_smoke.main(["--model", str(tmp_path / "missing.onnx")], out=out)
+    lines = out.getvalue().splitlines()
+    assert rc == 1 and lines[-1] == "daolab-ml-smoke: success=0"
+    assert lines[-2].startswith("Result: Failed (")
+
+
+def test_the_average_lines_are_integers(cpu_smoke):
+    ref = _logits()
+    rc, lines = _run(cpu_smoke, ["--repetitions", "7"], _loader(FakeSession(ref), ref),
+                     clock=_clock(1_234_567))
+    assert rc == 0
+    lat = [l for l in lines if l.startswith("Average End-to-End Latency (ns) = ")]
+    thr = [l for l in lines if l.startswith("Average Throughput (inferences / second) = ")]
+    assert re.fullmatch(r"Average End-to-End Latency \(ns\) = \d+", lat[0])
+    assert re.fullmatch(r"Average Throughput \(inferences / second\) = \d+", thr[0])
+    assert lat == ["Average End-to-End Latency (ns) = 1234567"]
+    assert thr == ["Average Throughput (inferences / second) = 810"]                     # 1e9 / 1234567 ns
+
+
+def test_the_cpu_smoke_writes_nothing(cpu_smoke, tmp_path, monkeypatch):
+    work, tmp = tmp_path / "cwd", tmp_path / "tmp"
+    work.mkdir()
+    tmp.mkdir()
+    monkeypatch.chdir(work)
+    for var in ("TMPDIR", "TEMP", "TMP"):
+        monkeypatch.setenv(var, str(tmp))
+    opened = []
+    real_open = open
+
+    def spy(file, mode="r", *a, **kw):
+        opened.append((str(file), mode))
+        return real_open(file, mode, *a, **kw)
+    monkeypatch.setattr("builtins.open", spy)
+    ref = _logits()
+    for out in (ref, _logits(top=[1, 2, 3, 4, 5])):
+        _run(cpu_smoke, ["--repetitions", "2"], _loader(FakeSession(out), ref))
+    assert not [o for o in opened if set(o[1]) & set("wax+")]
+    assert list(work.iterdir()) == [] and list(tmp.iterdir()) == []
+
+
+def test_the_reference_reader_and_top5_use_only_the_standard_library(cpu_smoke, tmp_path):
+    ref = _logits()
+    path = tmp_path / "ref.bin"
+    path.write_bytes(struct.pack("<1000f", *ref))
+    floats = cpu_smoke.read_floats(str(path))
+    assert len(floats) == 1000 and cpu_smoke.top5(floats) == REF_TOP5
+    assert cpu_smoke.top5([1.0, 3.0, 3.0, 2.0, 0.0, 5.0]) == [5, 1, 2, 3, 0]   # ties: lower index
+    assert cpu_smoke.max_abs_diff([1.0, 2.0], [1.5, 1.0]) == 1.0
+
+
+def test_the_cpu_smoke_defaults_and_its_vm_python():
+    with open(CPU_SMOKE, encoding="utf-8") as fh:
+        src = fh.read()
+    assert src.splitlines()[0] == "#!/opt/daolab-ml/venv/bin/python3"
+    assert os.stat(CPU_SMOKE).st_mode & 0o111 == 0o111
+    tree = ast.parse(src, feature_version=(3, 10))                 # the VM's Python is 3.10
+    top = {a.name.split(".")[0] for n in tree.body if isinstance(n, (ast.Import, ast.ImportFrom))
+           for a in (n.names if isinstance(n, ast.Import) else [types.SimpleNamespace(name=n.module)])}
+    assert not top & {"numpy", "onnxruntime"}, top                 # imported lazily, in main()
+    assert top <= set(sys.stdlib_module_names), top
+    args = _load_cpu_smoke().parse_args([])
+    assert (args.repetitions, args.threads, args.tolerance) == (1, 2, 0.05)
+    assert args.model == "/opt/daolab-ml/models/resnet50-v1-12.onnx"
+    assert args.input == "/opt/daolab-ml/models/resnet50_fp16_t08_b01-input.bin"
+    assert args.reference == "/opt/daolab-ml/models/resnet50_fp16_t08_b01-output.bin"

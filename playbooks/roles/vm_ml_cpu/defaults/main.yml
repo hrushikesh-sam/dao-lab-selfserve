@@ -1,0 +1,44 @@
+# playbooks/roles/vm_ml_cpu — ml-tvm-host: ResNet50 on the x86 CPU with ONNX Runtime in the
+# infer VM on the traffic generator's XCP-ng host (tg-01-xcp), the software baseline for the
+# MLIP (ml-tvm). deploy.yml runs it on every VM role whose install list has `ml-cpu`
+# (host_vm_install_map: python3-venv, installed by cloud-init at first boot), over SSH as the
+# service login, with the play's `become` (the host itself carries none: verify reaches the
+# same VM and must stay the unprivileged login).
+#
+# The same model, input and reference as ml-tvm's smoke (facts checked by hand on 2026-12-24):
+# Marvell's notebook (MarvellMLTools ml-models, notebooks/Resnet50.ipynb) compiles its
+# resnet50_fp16_t08_b01 from the ONNX Model Zoo's resnet50-v1-12.onnx, and the board's
+# -input.bin / -output.bin are byte-identical to the ones Marvell publishes (pinned below).
+# The DAO ML guide pins onnxruntime==1.20.0. Every value can be overridden (the tests point
+# them at tmp_path, file:// URLs and fakes).
+vm_ml_cpu_wait_cmd: "cloud-init status --wait"
+vm_ml_cpu_python: python3                   # the system Python 3.10 that makes the venv
+vm_ml_cpu_dir: /opt/daolab-ml
+vm_ml_cpu_venv: "{{ vm_ml_cpu_dir }}/venv"
+vm_ml_cpu_venv_python: "{{ vm_ml_cpu_venv }}/bin/python"
+vm_ml_cpu_pip: "{{ vm_ml_cpu_venv }}/bin/pip"
+vm_ml_cpu_models_dir: "{{ vm_ml_cpu_dir }}/models"
+vm_ml_cpu_owner: root
+vm_ml_cpu_group: root
+vm_ml_cpu_onnxruntime_version: "1.20.0"     # the DAO ML guide's pin
+vm_ml_cpu_numpy_version: "1.26.4"
+vm_ml_cpu_retries: 3                        # pip and downloads: network errors, 3 x 10 s
+vm_ml_cpu_retry_delay: 10
+
+# the pinned downloads (all three checked on 2026-12-24)
+vm_ml_cpu_model_url: https://media.githubusercontent.com/media/onnx/models/main/validated/vision/classification/resnet/model/resnet50-v1-12.onnx
+vm_ml_cpu_model_sha256: 3f03fdef724b22947eed826f1eef1dc5c34151bb4c37d634f1db89dfa2dd1526   # 102,576,593 B; the Zoo manifest's model_sha
+vm_ml_cpu_ref_base: https://raw.githubusercontent.com/MarvellEmbeddedProcessors/MarvellMLTools/d54d2e40566e49cedfe488be64c300b2cfd773f4/models/resnet50_fp16_t08_b01/
+vm_ml_cpu_input_sha256: 96e94cfa2aeebcecbc0db087748253ee2132ad1ef0138a52b2918d504fc5f062    # float32 [1,3,224,224], 602,112 B
+vm_ml_cpu_output_sha256: af4711a7ef0f3010d81125bdce44955e98c75a62aeba24e1ee928808ee0ca6bb   # 1000 float32 logits, 4,000 B
+vm_ml_cpu_downloads:
+  - {name: resnet50-v1-12.onnx, url: "{{ vm_ml_cpu_model_url }}", sha256: "{{ vm_ml_cpu_model_sha256 }}"}
+  - {name: resnet50_fp16_t08_b01-input.bin, url: "{{ vm_ml_cpu_ref_base }}resnet50_fp16_t08_b01-input.bin",
+     sha256: "{{ vm_ml_cpu_input_sha256 }}"}
+  - {name: resnet50_fp16_t08_b01-output.bin, url: "{{ vm_ml_cpu_ref_base }}resnet50_fp16_t08_b01-output.bin",
+     sha256: "{{ vm_ml_cpu_output_sha256 }}"}
+
+# the smoke (playbooks/files/daolab-ml-cpu-smoke): verify runs it as the service login
+vm_ml_cpu_smoke_src: "{{ role_path }}/../../files/daolab-ml-cpu-smoke"
+vm_ml_cpu_smoke_dest: /usr/local/bin/daolab-ml-cpu-smoke
+vm_ml_cpu_smoke_run: "{{ vm_ml_cpu_smoke_dest }}"

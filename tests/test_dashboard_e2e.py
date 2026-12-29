@@ -374,8 +374,7 @@ def test_hostile_names_in_a_host_pair_stay_inert_text(stack, browser):
     deploy = row.locator("button:has-text('Deploy')")
     assert deploy.get_attribute("data-name") == name
     deploy.click()
-    assert _options(page) == [[name, DPU_TEXT, True, "missing: " + HOSTILE["username"]],
-                              [host, HOST_TEXT, False, ""]]
+    assert _options(page) == [[name, "DPU", True, "missing: " + HOSTILE["username"]], [host, "Host only — in a VM on the x86 host, no DPU", False, ""]]
     assert page.inner_text("#rm-title") == f"Deploy {host}"
     assert page.locator("#catalog img, #catalog svg, #reserve-modal img, #reserve-modal svg") \
         .count() == 0
@@ -383,3 +382,67 @@ def test_hostile_names_in_a_host_pair_stay_inert_text(stack, browser):
     page.wait_for_selector("#banner.ok")
     assert seen.posted[-1]["usecase"] == host
     assert seen.errors == [] and seen.dialogs == []
+
+
+# ml-tvm + ml-tvm-host: the same fold, with the ML dialog's own label, option texts and hint.
+# The DPU login line (#rm-login) follows the selected option, not the row's base use case.
+ML, ML_HOST = "ml-tvm", "ml-tvm-host"
+ML_DPU_TEXT = "DPU — ResNet50 on the OCTEON's ML engine (MLIP)"
+ML_HOST_TEXT = "Host only — ResNet50 on the x86 CPU in a VM (ONNX Runtime), no DPU"
+ML_HINT = "The model runs in its own VM; its ssh line appears on the reservation card once it is up."
+
+
+def test_the_ml_pair_folds_with_its_own_dialog_texts(stack, browser):
+    page, seen = _picker_page(stack, browser, [
+        _uc("vpp"), _uc(ML, variant="shipped-models"), _uc(ML_HOST, variant="host-onnxruntime"),
+        _uc(TLS), _uc(TLS_HOST)])
+    assert _names(page) == ["vpp", ML, TLS]
+    row = _row(page, ML)
+    assert row.locator(".modes").inner_text() == "DPU or host"
+
+    row.locator("button:has-text('Deploy')").click()
+    assert page.inner_text("label[for=rm-target]") == "Run inference on"
+    assert _options(page) == [[ML, ML_DPU_TEXT, False, ""], [ML_HOST, ML_HOST_TEXT, False, ""]]
+    assert page.input_value("#rm-target") == ML
+    assert page.inner_text("#rm-title") == f"Deploy {ML}"
+    assert page.is_hidden("#rm-target-hint")
+    assert "as username lab" in page.inner_text("#rm-login")
+    page.select_option("#rm-target", ML_HOST)
+    assert page.inner_text("#rm-title") == f"Deploy {ML_HOST}"
+    assert page.inner_text("#rm-target-hint") == ML_HINT
+    # GET /usecases gives a -host row the DPU login too (a host-mode booking still opens the
+    # board's `lab` login), so the line stays, now built from the selected row
+    assert "as username lab" in page.inner_text("#rm-login")
+    page.click("#rm-submit")
+    page.wait_for_selector("#banner.ok")
+    assert seen.posted[-1]["usecase"] == ML_HOST
+
+    # the TLS dialog opened after it has the TLS texts again, word for word
+    _row(page, TLS).locator("button:has-text('Deploy')").click()
+    assert page.inner_text("label[for=rm-target]") == "Run TLS on"
+    assert _options(page) == [[TLS, DPU_TEXT, False, ""], [TLS_HOST, HOST_TEXT, False, ""]]
+    page.select_option("#rm-target", TLS_HOST)
+    assert page.inner_text("#rm-target-hint") == HOST_HINT
+    page.click("[data-action=close-reserve]")
+    assert seen.errors == [] and seen.dialogs == []
+
+
+def test_the_dpu_login_line_follows_the_selected_option(stack, browser):
+    host = {**_uc(ML_HOST), "dpu_login": None}
+    page, seen = _picker_page(stack, browser, [_uc(ML), host])
+    _row(page, ML).locator("button:has-text('Deploy')").click()
+    assert page.is_visible("#rm-login") and "as username lab" in page.inner_text("#rm-login")
+    page.select_option("#rm-target", ML_HOST)
+    assert page.inner_text("#rm-title") == f"Deploy {ML_HOST}"
+    assert page.inner_text("#rm-target-hint") == ML_HINT
+    assert page.is_hidden("#rm-login")
+    page.select_option("#rm-target", ML)
+    assert page.is_visible("#rm-login") and "as username lab" in page.inner_text("#rm-login")
+    page.click("[data-action=close-reserve]")
+
+    # only the host mode free: the dialog opens on it, with no DPU login line
+    _reload_catalog(page, seen, [_uc(ML, available=False, reason="no_free_slot"), host])
+    _row(page, ML).locator("button:has-text('Deploy')").click()
+    assert page.input_value("#rm-target") == ML_HOST
+    assert page.is_hidden("#rm-login")
+    assert seen.errors == []

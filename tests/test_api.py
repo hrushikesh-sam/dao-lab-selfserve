@@ -85,8 +85,9 @@ def test_2_role_gates(env):
 
 def test_3_catalog(env):
     rows = env.client.get("/usecases", headers=H(env.user_token)).json()
-    assert len(rows) == 18                     # 16 README rows + diy + smartnic
+    assert len(rows) == 19                     # 17 README rows + diy + smartnic
     assert "tls-proxy-nginx-host" in {r["name"] for r in rows}
+    assert "ml-tvm-host" in {r["name"] for r in rows}
     by_name = {r["name"]: r for r in rows}
     assert by_name["tls-proxy-nginx"]["available"] is True
     assert by_name["tls-proxy-nginx"]["status"] == "active"

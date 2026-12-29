@@ -368,6 +368,23 @@ function reasonText(r) {
 // A use case X whose sibling X + "-host" is also in the catalog is one row: its Deploy dialog
 // picks which of the two to run. X-host is folded into X's row only when X's row is shown itself.
 const hostTwin = (rows, name) => rows.find(c => c.name === name + "-host");
+// The Deploy dialog's "Run on" texts for a pair, by the base use case's name; any other X/X-host
+// pair gets the generic texts.
+const TARGET_TEXTS = new Map([
+  ["tls-proxy-nginx", {label: "Run TLS on",
+                       dpu: "DPU — TLS offloaded to the OCTEON's crypto engine (CPT)",
+                       host: "Host only — software TLS in a VM on the x86 host, no DPU",
+                       hint: "The proxy runs in its own VM; its ssh line appears on the reservation card once it is up."}],
+  ["ml-tvm", {label: "Run inference on",
+              dpu: "DPU — ResNet50 on the OCTEON's ML engine (MLIP)",
+              host: "Host only — ResNet50 on the x86 CPU in a VM (ONNX Runtime), no DPU",
+              hint: "The model runs in its own VM; its ssh line appears on the reservation card once it is up."}],
+]);
+const TARGET_TEXTS_DEFAULT = {
+  label: "Run on",
+  dpu: "DPU",
+  host: "Host only — in a VM on the x86 host, no DPU",
+  hint: "It runs in its own VM; its ssh line appears on the reservation card once it is up."};
 function folded(rows, name) {
   if (!name.endsWith("-host")) return false;
   const base = name.slice(0, -"-host".length);
@@ -766,13 +783,32 @@ function authPick() {
   document.getElementById("rm-pwbox").hidden = !pw;
 }
 
-// the "Run on" choice: RM_USECASE, the title and the host hint follow the selected option
+// "You will log in to the DPU as ...", for the use case that will be booked; hidden without a DPU login
+function loginLine(uc) {
+  const line = document.getElementById("rm-login");
+  line.replaceChildren();
+  line.hidden = !(uc && uc.dpu_login);
+  if (line.hidden) return;
+  const dpu = (uc.setups || []).flatMap(st => st.members).find(m => m.kind === "dpu" && m.address);
+  line.append(document.createTextNode("You will log in to the DPU as username "));
+  const who = document.createElement("b");
+  who.append(text("code", uc.dpu_login));
+  line.append(who);
+  if (dpu) {
+    line.append(document.createTextNode(" at "), text("code", dpu.address),
+                document.createTextNode(": "), text("code", "ssh " + uc.dpu_login + "@" + dpu.address));
+  }
+}
+
+// the "Run on" choice: RM_USECASE, the title, the host hint and the DPU login line follow the
+// selected option
 function pickTarget() {
   const box = document.getElementById("rm-target-box");
   const target = document.getElementById("rm-target");
   if (!box.hidden) RM_USECASE = target.value;
   document.getElementById("rm-title").textContent = `Deploy ${RM_USECASE}`;
   document.getElementById("rm-target-hint").hidden = box.hidden || target.selectedIndex !== 1;
+  loginLine(CATALOG.find(c => c.name === RM_USECASE));
 }
 
 function targetOption(uc, label) {
@@ -791,25 +827,13 @@ async function openReserve(name) {
   target.replaceChildren();
   document.getElementById("rm-target-box").hidden = !twin;
   if (twin) {
-    target.append(targetOption(uc, "DPU — TLS offloaded to the OCTEON's crypto engine (CPT)"),
-                  targetOption(twin, "Host only — software TLS in a VM on the x86 host, no DPU"));
+    const texts = TARGET_TEXTS.get(name) || TARGET_TEXTS_DEFAULT;
+    document.querySelector("label[for=rm-target]").textContent = texts.label;
+    document.getElementById("rm-target-hint").textContent = texts.hint;
+    target.append(targetOption(uc, texts.dpu), targetOption(twin, texts.host));
     target.value = uc.available ? uc.name : twin.name;
   }
   pickTarget();
-  const dpu = uc && (uc.setups || []).flatMap(st => st.members).find(m => m.kind === "dpu" && m.address);
-  const line = document.getElementById("rm-login");
-  line.hidden = !(uc && uc.dpu_login);
-  line.replaceChildren();
-  if (uc && uc.dpu_login) {
-    line.append(document.createTextNode("You will log in to the DPU as username "));
-    const who = document.createElement("b");
-    who.append(text("code", uc.dpu_login));
-    line.append(who);
-    if (dpu) {
-      line.append(document.createTextNode(" at "), text("code", dpu.address),
-                  document.createTextNode(": "), text("code", "ssh " + uc.dpu_login + "@" + dpu.address));
-    }
-  }
   document.getElementById("rm-start").value = "";
   document.getElementById("rm-hours").value = "1";
   document.getElementById("rm-key").value = (ME && ME.ssh_pubkey) || "";

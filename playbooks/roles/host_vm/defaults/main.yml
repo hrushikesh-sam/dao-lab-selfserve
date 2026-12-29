@@ -28,6 +28,7 @@ host_vm_install_map:
   sink: [iperf3]
   offload-client: [ethtool]
   tls-proxy: [nginx]       # tls-proxy-nginx-host: roles/vm_tls_proxy configures it (deploy.yml)
+  ml-cpu: [python3-venv]   # ml-tvm-host: cloud-init installs it; roles/vm_ml_cpu does the rest over SSH
 
 # guest driver of each passthrough family, matched by netplan to configure the data NIC
 host_vm_data_drivers:

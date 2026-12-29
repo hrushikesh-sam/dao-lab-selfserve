@@ -505,7 +505,7 @@ def test_run_on_grouping_is_generic_and_wired_without_handlers():
     """PR B: X + X-host fold into one row by name alone (no hard-coded use case), and the
     "Run on" select is wired with addEventListener like the other dialog fields."""
     js = scripts(USER)
-    assert "tls-proxy" not in USER, "the grouping must not name a use case"
+    assert "tls-proxy" not in re.sub(r"const TARGET_TEXTS = new Map\(\[.*?\]\);", "", USER, flags=re.S), "only the texts table may name a use case"
     assert re.search(r"""\+\s*["']-host["']""", js), "no X + \"-host\" sibling lookup"
     assert re.search(r"""getElementById\(["']rm-target["']\)\.addEventListener\(["']change["']""", js)
     assert '<select id="rm-target"' in USER and '<label for="rm-target">Run TLS on</label>' in USER

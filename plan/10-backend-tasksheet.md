@@ -20,7 +20,7 @@ _Status reconciled after merging `origin/rama` into `rama` (2026-10-23): a task 
 when its code **and** tests are on the branch; `blocked` means it needs something not done
 yet; `todo` is unblocked and open._
 
-**Status (2026-12-22):** 86 of 92 tasks are `done` (B-85 blocked, AUD-10 decided, AUD-02/03/07/08 open). B-86 ran on the real lab: alice deployed
+**Status (2026-12-29):** 87 of 93 tasks are `done` (B-85 blocked, AUD-10 decided, AUD-02/03/07/08 open). B-86 ran on the real lab: alice deployed
 VPP with its VMs in one click on tb-01 and it went ready, healthy, released, with the trace in
 Jaeger; B-102 did the same for the TLS proxy, whose backend now goes over the management network.
 The one task left is B-85 (testbed bring-up, Rama): its DPU half and its XCP-ng half for
@@ -190,6 +190,7 @@ AΓÇôP). Owner `ΓÇö` = not assigned yet.
 | B-101 | Operations: CI running the tests on every push; a DB backup timer; token expiry | `.github/workflows/`, `deploy/`, `service/models.py` | ΓÇö | `mistakes.md` K6, J15, J13 closed | Akshay | done (`f0cbc1a` on `b93-xo`; CI on every push; the 3 tests that failed on run #4 were the open B-94 / B-95 findings, fixed by `4190966` and `953ffda`) |
 | B-102 | The TLS proxy (`tls-proxy-nginx`) end to end on the real board, without SDP: client VM -> HTTPS to nginx-tls on the DPU (CPT offload) -> backend VM over mgmt (DAO_Setups Setup 2) | `usecases/tls-proxy-nginx.yml`, `playbooks/apps/nginx-tls/` | B-81 | deploy, `verify`, End on tb-01, board back at rest | Akshay | done (`e4b859b`, `544a2bc` on `b93-xo`; 2026-11-17, reservation 4 on xeon3-oct-112: ready in ~3.5 min, `verify ok` for 100B-4MB, `200 1048576` from the client VM, released with XO `[]` and nginx-tls back on `proxy_pass http://10.68.0.194`; `mistakes.md` Q10, Q11) |
 | TLS-HOST-01 | The TLS proxy's host mode `tls-proxy-nginx-host` (software TLS in a VM on tg-01-xcp, the baseline for tls-proxy-nginx) and the dashboard's "Run on: DPU / Host only" choice | `usecases/`, `playbooks/roles/vm_tls_proxy`, `playbooks/deploy.yml`, `dashboard/user.html`, tests | B-102 | both modes deploy, verify and clean up on the real board (2026-12-21) | Akshay | done (`9a9b911`, PR #45; `cabc5c5`, PR #46) |
+| ML-HOST-01 | ML inference's host mode `ml-tvm-host` (ResNet50 with ONNX Runtime on the x86 CPU in a VM on tg-01-xcp, the baseline for ml-tvm, same model and input) and the ML Deploy dialog's "Run on: DPU / Host only" texts | `usecases/`, `playbooks/roles/vm_ml_cpu`, `playbooks/files/daolab-ml-cpu-smoke`, `playbooks/deploy.yml`, `dashboard/user.html`, tests | TLS-HOST-01 | both modes deploy, verify and clean up on the real board (2026-12-29) | Akshay | done (PR #51) |
 
 ## P9 — Follow-ups from the PR #39 audit (2026-12-15)
 

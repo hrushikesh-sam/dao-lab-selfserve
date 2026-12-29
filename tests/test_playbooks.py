@@ -1913,3 +1913,260 @@ def test_the_tls_proxy_that_does_not_answer_shows_nginx_errors(lab):
     assert "does not answer 200 on https://127.0.0.1:443/" in lab.stdout
     assert "bind() to 0.0.0.0:443 failed" in lab.stdout                # the error log's tail
     assert lab.stdout.count("FAILED - RETRYING") == 2
+
+
+# ---- ml-tvm-host: ResNet50 on the x86 CPU in a VM with ONNX Runtime (roles/vm_ml_cpu) --------
+
+ML_PINS = ["onnxruntime==1.20.0", "numpy==1.26.4"]
+ML_FILES = ("resnet50-v1-12.onnx", "resnet50_fp16_t08_b01-input.bin",
+            "resnet50_fp16_t08_b01-output.bin")
+ML_SMOKE_SRC = os.path.join(REPO, "playbooks", "files", "daolab-ml-cpu-smoke")
+
+# The ML VM's tools, as one fake dispatched by its name, logged to $FAKELAB_LOG like fakelab's.
+# `sys-python3 -m venv DIR` makes DIR/bin/{python,python3,pip} (copies of this fake); pip
+# "installs" by writing the pinned versions to a state file, and the venv's python prints them
+# back. `ml-smoke` stands in for daolab-ml-cpu-smoke (the real one needs ONNX Runtime). Never a
+# bare `python3` on PATH: fakelab itself runs through `/usr/bin/env python3`.
+ML_VM_TOOLS = r'''#!{python}
+import json, os, shutil, sys
+name, args = os.path.basename(sys.argv[0]), sys.argv[1:]
+with open(os.environ["FAKELAB_LOG"], "a") as fh:
+    fh.write(json.dumps([name] + args) + "\n")
+with open({cfg!r}) as fh:
+    cfg = json.load(fh)
+state_path = {state!r}
+state = json.load(open(state_path)) if os.path.exists(state_path) else {{}}
+if name == "cloud-init":
+    sys.exit(cfg.get("cloud_init_rc", 0))
+if name == "sys-python3" and args[:2] == ["-m", "venv"]:
+    if cfg.get("venv_rc", 0):
+        sys.stdout.write("The virtual environment was not created successfully because ensurepip "
+                         "is not available.\n")
+        sys.exit(cfg["venv_rc"])
+    bindir = os.path.join(args[2], "bin")
+    os.makedirs(bindir, exist_ok=True)
+    for tool in ("python", "python3", "pip"):
+        shutil.copy(os.path.realpath(sys.argv[0]), os.path.join(bindir, tool))
+        os.chmod(os.path.join(bindir, tool), 0o755)
+    sys.exit(0)
+if name in ("python", "python3") and args[:1] == ["-c"]:
+    if "installed" not in state:
+        sys.stderr.write("ModuleNotFoundError: No module named 'onnxruntime'\n")
+        sys.exit(1)
+    print(state["installed"])
+    sys.exit(0)
+if name == "pip" and args[:1] == ["install"]:
+    if cfg.get("pip_rc", 0):
+        sys.stderr.write("ERROR: Could not find a version that satisfies the requirement\n")
+        sys.exit(cfg["pip_rc"])
+    pins = dict(a.split("==") for a in args if "==" in a)
+    state["installed"] = cfg.get("installs", pins["onnxruntime"] + " " + pins["numpy"])
+    json.dump(state, open(state_path, "w"))
+    sys.exit(0)
+if name == "ml-smoke":
+    print("Model: resnet50-v1-12.onnx (ONNX Runtime 1.20.0, CPU, 2 threads)")
+    if cfg.get("smoke_ok", True):
+        print("Top-5: [283, 281, 285, 760, 287] (reference [283, 281, 285, 760, 287])")
+        print("Result: Success")
+        print("daolab-ml-smoke: success=1")
+        sys.exit(0)
+    print("Top-5: [281, 283, 285, 760, 287] (reference [283, 281, 285, 760, 287])")
+    print("Result: Failed (top-5 differs from the reference)")
+    print("daolab-ml-smoke: success=0")
+    sys.exit(1)
+sys.exit(2)
+'''
+
+
+def _ml_vm(lab, **cfg):
+    """The ML VM's side of the fake lab: its tools, and the three pinned downloads as local
+    files (file:// URLs, so nothing touches the network). Returns {file name: sha256}."""
+    import hashlib
+    (lab.dir / "ml-tools.json").write_text(json.dumps(cfg))
+    tool = ML_VM_TOOLS.format(python=sys.executable, cfg=str(lab.dir / "ml-tools.json"),
+                              state=str(lab.dir / "ml-vm-state.json"))
+    for name in ("cloud-init", "sys-python3", "ml-smoke"):
+        path = lab.bindir / name
+        path.write_text(tool)
+        path.chmod(0o755)
+    (lab.dir / "usr-local-bin").mkdir(exist_ok=True)              # the VM's /usr/local/bin
+    src = lab.dir / "ml-src"
+    src.mkdir(exist_ok=True)
+    sums = {}
+    for name in ML_FILES:
+        body = f"fake {name}\n".encode()
+        (src / name).write_bytes(body)
+        sums[name] = hashlib.sha256(body).hexdigest()
+    return sums
+
+
+def _ml_vars(lab, sums, **over):
+    """Every path, tool, URL and pin of roles/vm_ml_cpu, pointed into tmp_path and at the fakes."""
+    import grp
+    import pwd
+    root, src = lab.dir / "opt-daolab-ml", lab.dir / "ml-src"
+    v = {"vm_ml_cpu_wait_cmd": f"{lab.bindir / 'cloud-init'} status --wait",
+         "vm_ml_cpu_python": str(lab.bindir / "sys-python3"),
+         "vm_ml_cpu_dir": str(root),
+         "vm_ml_cpu_owner": pwd.getpwuid(os.getuid()).pw_name,
+         "vm_ml_cpu_group": grp.getgrgid(os.getgid()).gr_name,
+         "vm_ml_cpu_model_url": f"file://{src}/resnet50-v1-12.onnx",
+         "vm_ml_cpu_model_sha256": sums["resnet50-v1-12.onnx"],
+         "vm_ml_cpu_ref_base": f"file://{src}/",
+         "vm_ml_cpu_input_sha256": sums["resnet50_fp16_t08_b01-input.bin"],
+         "vm_ml_cpu_output_sha256": sums["resnet50_fp16_t08_b01-output.bin"],
+         "vm_ml_cpu_smoke_dest": str(lab.dir / "usr-local-bin" / "daolab-ml-cpu-smoke"),
+         "vm_ml_cpu_smoke_run": str(lab.bindir / "ml-smoke"),
+         "vm_ml_cpu_retry_delay": 0}
+    v.update(over)
+    return v
+
+
+def ml_host_deploy(lab, api, books, sums, **over):
+    """deploy.yml for ml-tvm-host: the shipped YAML's roles and verify (its command pointed at
+    the fake smoke), VMs on, no DPU app and no hw_class, as the runner passes them."""
+    uc = _shipped("ml-tvm-host")
+    return deploy(lab, api, books, usecase="ml-tvm-host", daolab_app="none", hw_class="",
+                  daolab_roles=uc["roles"],
+                  daolab_verify={**uc["verify"], "cmd": str(lab.bindir / "ml-smoke")},
+                  **{**_ml_vars(lab, sums), **over})
+
+
+def _ml_root(lab):
+    return lab.dir / "opt-daolab-ml"
+
+
+def test_host_mode_ml_deploy_sets_up_onnxruntime_and_resnet50_in_its_vm(lab, api, books):
+    sums = _ml_vm(lab)
+    assert ml_host_deploy(lab, api, books, sums, **_with_collector(lab)) == 0, lab.stdout[-3000:]
+    assert "step: ml_cpu_vm" in lab.stdout
+    st = lab.state()
+    assert sorted(st["vms"]) == ["daolab-r12-infer"]
+    infer = st["vms"]["daolab-r12-infer"]
+    assert yaml.safe_load(seed(infer, "user-data"))["packages"] == ["python3-venv"]
+    # the venv from the system python, the two pins into it, nothing else from pip
+    root = _ml_root(lab)
+    assert ["sys-python3", "-m", "venv", str(root / "venv")] in lab.calls("sys-python3")
+    [pip] = lab.calls("pip")
+    assert pip[1] == "install" and pip[-2:] == ML_PINS
+    # the three pinned files, world-readable, in a world-readable directory
+    models = root / "models"
+    assert sorted(p.name for p in models.iterdir()) == sorted(ML_FILES)
+    for name in ML_FILES:
+        assert (models / name).read_text() == f"fake {name}\n"
+        assert stat.S_IMODE((models / name).stat().st_mode) == 0o644
+    assert stat.S_IMODE(models.stat().st_mode) == 0o755
+    assert stat.S_IMODE(root.stat().st_mode) == 0o755
+    # the smoke, byte for byte, executable
+    smoke = lab.dir / "usr-local-bin" / "daolab-ml-cpu-smoke"
+    assert smoke.read_bytes() == Path(ML_SMOKE_SRC).read_bytes()
+    assert stat.S_IMODE(smoke.stat().st_mode) == 0o755
+    # readiness ran the smoke once in the role, then verify ran it once from the infer VM
+    assert len(lab.calls("ml-smoke")) == 2
+    assert "verify ok: success = 1" in lab.stdout
+    # no DPU app, no TLS proxy play, the VM's address posted as its own lease
+    assert "step: tls_proxy_vm" not in lab.stdout
+    assert not [c for c in lab.calls("systemctl") if "nginx-tls.service" in c]
+    posted = {b["role"]: b["ip"] for p, _, b in api["calls"] if p == "/internal/vm-ip"}
+    assert posted == {"infer": api["leases"][(12, "infer")]}
+
+
+def test_the_ml_play_runs_with_become_but_leaves_verify_unprivileged():
+    """The ML VM is also verify's `from` host. A delegated task takes ansible_become from the
+    delegated host's vars, so a host-level `ansible_become: true` would run verify's smoke
+    through sudo; the play keyword `become: true` covers only the role."""
+    with open(os.path.join(REPO, "playbooks", "deploy.yml"), encoding="utf-8") as fh:
+        plays = yaml.safe_load(fh)
+    [reach] = [p for p in plays if p.get("name") == "reach the ML CPU VMs through the service login"]
+    [add] = reach["tasks"]
+    assert add["ansible.builtin.add_host"]["groups"] == "r_ml_cpu_vms"
+    assert "ansible_become" not in add["ansible.builtin.add_host"]
+    assert "'ml-cpu'" in add["loop"]
+    [ml] = [p for p in plays if p.get("name") == "ONNX Runtime and ResNet50 in its VM"]
+    assert ml["hosts"] == "r_ml_cpu_vms" and ml["become"] is True and ml["any_errors_fatal"] is True
+    names = [p.get("name") for p in plays]
+    assert names.index("the TLS proxy in its VM (software TLS)") < names.index(ml["name"]) < \
+        names.index("verify")
+
+
+def test_host_mode_ml_deploy_twice_changes_nothing(lab, api, books):
+    sums = _ml_vm(lab)
+    assert ml_host_deploy(lab, api, books, sums) == 0, lab.stdout[-3000:]
+    models = _ml_root(lab) / "models"
+    before = {p.name: p.stat().st_mtime_ns for p in models.iterdir()}
+    assert ml_host_deploy(lab, api, books, sums) == 0, lab.stdout[-3000:]
+    assert "step: ml_cpu_vm" in lab.stdout
+    assert len(lab.calls("pip")) == 1                             # the pins were already there
+    assert len(lab.calls("sys-python3")) == 1                     # the venv was already there
+    assert {p.name: p.stat().st_mtime_ns for p in models.iterdir()} == before
+    [recap] = [l for l in lab.stdout.splitlines() if l.startswith("daolab-r12-infer ") and " : ok=" in l]
+    assert "changed=0" in recap and "failed=0" in recap, recap
+
+
+def test_pip_runs_again_when_the_venv_has_other_versions(lab, api, books):
+    sums = _ml_vm(lab)
+    (lab.dir / "ml-vm-state.json").write_text(json.dumps({"installed": "1.19.2 1.26.4"}))
+    root = _ml_root(lab)
+    (root / "venv" / "bin").mkdir(parents=True)
+    for tool in ("python", "python3", "pip"):
+        shutil.copy(lab.bindir / "sys-python3", root / "venv" / "bin" / tool)
+    assert ml_host_deploy(lab, api, books, sums) == 0, lab.stdout[-3000:]
+    [pip] = lab.calls("pip")
+    assert pip[-2:] == ML_PINS
+    assert json.loads((lab.dir / "ml-vm-state.json").read_text())["installed"] == "1.20.0 1.26.4"
+
+
+def test_a_wrong_sha256_fails_the_deploy_and_names_the_file_and_the_pin(lab, api, books):
+    sums = _ml_vm(lab)
+    bad = "0" * 64
+    assert ml_host_deploy(lab, api, books, sums, vm_ml_cpu_input_sha256=bad) != 0
+    assert "resnet50_fp16_t08_b01-input.bin" in lab.stdout and f"sha256:{bad}" in lab.stdout
+    assert "does not match its pinned sha256" in lab.stdout
+    assert not (_ml_root(lab) / "models" / "resnet50_fp16_t08_b01-input.bin").exists()
+    assert not lab.calls("ml-smoke")
+    assert "TASK [verify : step: verify]" not in lab.stdout           # the deploy stopped there
+
+
+def test_pip_that_cannot_install_the_pins_fails_after_its_retries(lab, api, books):
+    sums = _ml_vm(lab, pip_rc=1)
+    assert ml_host_deploy(lab, api, books, sums) != 0
+    assert len(lab.calls("pip")) == 4                             # 1 + 3 retries
+    assert "onnxruntime==1.20.0 numpy==1.26.4" in lab.stdout
+    assert "Could not find a version" in lab.stdout
+    assert not lab.calls("ml-smoke")
+
+
+def test_pip_that_installs_other_versions_fails_the_deploy(lab, api, books):
+    sums = _ml_vm(lab, installs="1.21.0 2.1.0")
+    assert ml_host_deploy(lab, api, books, sums) != 0
+    assert "1.21.0 2.1.0" in lab.stdout and "1.20.0 1.26.4" in lab.stdout
+    assert not lab.calls("ml-smoke")
+
+
+def test_a_failing_ml_smoke_fails_the_deploy_with_its_step_and_output(lab, api, books):
+    sums = _ml_vm(lab, smoke_ok=False)
+    assert ml_host_deploy(lab, api, books, sums) != 0
+    assert "step: ml_cpu_vm" in lab.stdout
+    assert "Result: Failed (top-5 differs from the reference)" in lab.stdout
+    assert len(lab.calls("ml-smoke")) == 1
+    assert "TASK [verify : step: verify]" not in lab.stdout
+
+
+def test_without_python3_venv_the_deploy_names_the_install_id(lab, api, books):
+    sums = _ml_vm(lab, venv_rc=1)
+    assert ml_host_deploy(lab, api, books, sums) != 0
+    assert "install id 'ml-cpu'" in lab.stdout
+    assert "/var/log/cloud-init-output.log" in lab.stdout
+    assert not lab.calls("pip")
+
+
+def test_the_ml_vm_accepts_cloud_init_done_with_recoverable_errors(lab, api, books):
+    sums = _ml_vm(lab, cloud_init_rc=2)
+    assert ml_host_deploy(lab, api, books, sums) == 0, lab.stdout[-3000:]
+
+
+def test_tls_host_mode_never_reaches_the_ml_play(lab, api, books):
+    _proxy_vm(lab)
+    assert host_deploy(lab, api, books) == 0, lab.stdout[-3000:]
+    assert "step: ml_cpu_vm" not in lab.stdout
+    assert not [l for l in lab.stdout.splitlines() if l.startswith("daolab-r12-infer ")]

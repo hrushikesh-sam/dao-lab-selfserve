@@ -12,8 +12,10 @@
 #                       when DAOLAB_DEPLOY_VMS is on (the XCP-ng host must be in the inventory)
 #   play 4   the VMs    vm_tls_proxy: nginx with software TLS on each VM role whose install list
 #                       has `tls-proxy` (tls-proxy-nginx-host; DPU-mode roles have none)
-#   play 5   the VMs    the otel agent on each VM (B-86), when there is a collector
-#   play 6   localhost  verify: the use case's YAML verify block, from its `from` VM
+#   play 5   the VMs    vm_ml_cpu: ONNX Runtime, ResNet50 and its smoke on each VM role whose
+#                       install list has `ml-cpu` (ml-tvm-host; DPU-mode roles have none)
+#   play 6   the VMs    the otel agent on each VM (B-86), when there is a collector
+#   play 7   localhost  verify: the use case's YAML verify block, from its `from` VM
 #
 # Idempotent: the app wrappers read the board and only run the steps that move it forward, the
 # VM roles never clone twice, so the engine's retry is "run it again".
@@ -125,6 +127,36 @@
     - name: nginx with a self-signed certificate, /test/ to the upstream role
       ansible.builtin.include_role:
         name: vm_tls_proxy
+
+- name: reach the ML CPU VMs through the service login
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    # no ansible_become on the host: the ML VM is also verify's `from` host, and a delegated
+    # task takes ansible_become from that host's vars, so verify's smoke would run through sudo
+    # instead of as the service login. The next play's `become: true` covers the role only.
+    - name: one host per VM role that installs ml-cpu (host mode)
+      ansible.builtin.add_host:
+        name: "daolab-r{{ reservation_id | int }}-{{ item.role }}"
+        groups: r_ml_cpu_vms
+        ansible_host: "{{ daolab_ips[item.role] }}"
+        ansible_user: "{{ host_vm_service_login | default('daolab') }}"
+        ansible_connection: "{{ daolab_vm_connection | default('ssh') }}"
+      loop: "{{ daolab_vm_plan | default([]) | selectattr('install', 'contains', 'ml-cpu') | list }}"
+      loop_control:
+        label: "{{ item.role }}"
+      changed_when: false
+      when: daolab_deploy_vms | default(true) | bool
+
+- name: ONNX Runtime and ResNet50 in its VM
+  hosts: r_ml_cpu_vms
+  gather_facts: false
+  become: true
+  any_errors_fatal: true          # a model that does not run stops the deploy before verify
+  tasks:
+    - name: the venv with the pinned onnxruntime and numpy, the pinned model files, the smoke
+      ansible.builtin.include_role:
+        name: vm_ml_cpu
 
 - name: reach the VMs through the service login
   hosts: localhost
