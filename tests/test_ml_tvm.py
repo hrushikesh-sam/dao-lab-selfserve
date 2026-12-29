@@ -841,7 +841,7 @@ def test_the_cpu_smoke_reports_success_in_its_fixed_order(cpu_smoke):
         "Max abs difference to reference: 0.011700 (tolerance 0.05)",
         "Repetitions: 3",
         "Average End-to-End Latency (ns) = 2500000",
-        "Average Throughput = 400",
+        "Average Throughput (inferences / second) = 400",
         "Result: Success",
         "daolab-ml-smoke: success=1",
     ]
@@ -919,11 +919,11 @@ def test_the_average_lines_are_integers(cpu_smoke):
                      clock=_clock(1_234_567))
     assert rc == 0
     lat = [l for l in lines if l.startswith("Average End-to-End Latency (ns) = ")]
-    thr = [l for l in lines if l.startswith("Average Throughput = ")]
+    thr = [l for l in lines if l.startswith("Average Throughput (inferences / second) = ")]
     assert re.fullmatch(r"Average End-to-End Latency \(ns\) = \d+", lat[0])
-    assert re.fullmatch(r"Average Throughput = \d+", thr[0])
+    assert re.fullmatch(r"Average Throughput \(inferences / second\) = \d+", thr[0])
     assert lat == ["Average End-to-End Latency (ns) = 1234567"]
-    assert thr == ["Average Throughput = 810"]                     # 1e9 / 1234567 ns
+    assert thr == ["Average Throughput (inferences / second) = 810"]                     # 1e9 / 1234567 ns
 
 
 def test_the_cpu_smoke_writes_nothing(cpu_smoke, tmp_path, monkeypatch):

@@ -18,7 +18,7 @@ is within --tolerance (default 0.05, about 4x the 0.0117 measured). It prints, i
   Max abs difference to reference: <float> (tolerance <tol>)
   Repetitions: <N>
   Average End-to-End Latency (ns) = <int>
-  Average Throughput = <int>
+  Average Throughput (inferences / second) = <int>
   Result: Success            (or: Result: Failed (<one-line reason>))
   daolab-ml-smoke: success=1 (or 0; the line the use case's verify parses)
 
@@ -139,7 +139,7 @@ def report(model, version, threads, tolerance, repetitions, got, want, diff, tot
              f"Max abs difference to reference: {diff:.6f} (tolerance {tolerance:g})",
              f"Repetitions: {repetitions}",
              f"Average End-to-End Latency (ns) = {total_ns // repetitions}",
-             f"Average Throughput = {round(repetitions * 1e9 / total_ns) if total_ns > 0 else 0}"]
+             f"Average Throughput (inferences / second) = {round(repetitions * 1e9 / total_ns) if total_ns > 0 else 0}"]
     lines.append(f"Result: Failed ({reason})" if reason else "Result: Success")
     return lines
 
