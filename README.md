@@ -30,14 +30,14 @@ daolab add-user <name> ~/.ssh/<their key>.pub     # one per user; prints their d
 For a demo on the real board, `scripts/run/showcase.sh` does all of the above in one go: the
 ansible runner, DPU only unless the caller sets `DAOLAB_DEPLOY_VMS=true` (the script keeps an
 explicit `false` demo override of the canonical `.env` default), VPP, SmartNIC, the TLS proxy and ML as the
-deployable use cases (`DAOLAB_DEPLOYABLE=vpp,smartnic,tls-proxy-nginx,tls-proxy-nginx-host,ml-tvm`), one-minute slots so a click deploys
+deployable use cases (`DAOLAB_DEPLOYABLE=vpp,smartnic,tls-proxy-nginx,tls-proxy-nginx-host,ml-tvm,ml-tvm-host`), one-minute slots so a click deploys
 within seconds, its own DB in `var/showcase.db`. It needs SSH as `dao-test` to the board and, for its sudo, a file holding only
 that password (`~/.daolab-become-dao-test`, chmod 600). `scripts/run/xo.sh` runs Xen Orchestra in
 a container on `https://127.0.0.1:8443/` for the XCP-ng pools (add them in its UI).
 
 ## Status and pending work
 
-Done: 86 of 92 tasks of the backend tasksheet ([plan/10](plan/10-backend-tasksheet.md)); B-85 is
+Done: 87 of 93 tasks of the backend tasksheet ([plan/10](plan/10-backend-tasksheet.md)); B-85 is
 blocked, AUD-10 is decided (no code change) and AUD-02/03/07/08 are open. The Phase 8 snapshot
 tasks are tracked in [snapshot-design.md §8](plan/design/p8-gate-review/snapshot-design.md). CI
 runs the whole suite on every push. On the real lab, from the dashboard:
@@ -56,6 +56,10 @@ runs the whole suite on every push. On the real lab, from the dashboard:
   nginx terminating TLS in software in a VM on tg-01-xcp, the baseline for the DPU's CPT offload;
   the TLS Deploy dialog's "Run on: DPU / Host only" picks the mode. Both modes deployed, verified
   and cleaned up on the board.
+- **ML inference, host mode** (`ml-tvm-host`, ML-HOST-01; on the fake lab only, not yet on the
+  board): ResNet50 with ONNX Runtime on the x86 CPU in a VM on tg-01-xcp, the software baseline
+  for the MLIP, on the same model and input as ml-tvm's check; the ML Deploy dialog's
+  "Run on: DPU / Host only" picks the mode.
 - **ML on the MLIP** (2026-11-20): `ml-tvm` booked from the user dashboard; deploy binds the ML
   device and adds two 512 MB hugepages beside nginx-tls's, the smoke inference verifies from the
   DPU, the user ran ResNet50 INT8 as `lab` (2.45 ms, 408 inf/s, `Result: Success`), and End now
@@ -170,6 +174,7 @@ work on the DB directly; the rest call the API with `DAOLAB_TOKEN`.
 | secgw-graph | security gateway: IPv4 routing + IPsec | planned |
 | smartnic-turnkey | universal SmartNIC turnkey app | planned |
 | **ml-tvm** | ML model inference on the MLIP (Marvell's shipped ResNet50 models) | **deployable on tb-01** (DPU only, no VMs) |
+| **ml-tvm-host** | ResNet50 inference on the x86 CPU in a host VM (ONNX Runtime, no DPU), the baseline for ml-tvm | **deployable on tb-01** (VMs only, needs `DAOLAB_DEPLOY_VMS=true`) |
 | snort-vectorscan | Snort IDS with VectorScan pattern matching | planned |
 | k8s-cni-offload | Kubernetes CNI networking offload | planned |
 | envoy | Envoy with accelerated TLS handshakes/crypto | planned |
@@ -178,6 +183,18 @@ work on the DB directly; the rest call the API with `DAOLAB_TOKEN`.
 
 `diy` appears alongside these as a pseudo-use-case (bare setup, no DAO app). user.html renders
 this table live — adding a YAML flips a row to available, no frontend change.
+
+**ML inference, host mode** (`ml-tvm-host`, "Host only" in the ML Deploy dialog, next to "DPU"):
+the check runs the same model on the same input as ml-tvm's, but in software. ml-tvm's smoke runs
+Marvell's resnet50_fp16_t08_b01 on the MLIP; Marvell compiles it from the ONNX Model Zoo's
+resnet50-v1-12.onnx. Host mode runs that ONNX model with ONNX Runtime 1.20.0 on the CPU, in one
+VM on tg-01-xcp (the template's 2 vCPUs and 2 GiB). It uses Marvell's own -input.bin and checks
+the result against its -output.bin: the same top-5, and every logit within 0.05.
+`playbooks/roles/vm_ml_cpu` installs the pinned wheels and the three sha256-pinned files, and
+`daolab-ml-cpu-smoke` prints the same `daolab-ml-smoke: success=1` line, plus dpdk-test-mldev's
+two "Average" lines. No DPU app runs, and the VM's only role is management-network only. It
+needs `DAOLAB_DEPLOY_VMS=true`, and the VM needs HTTPS access to PyPI and GitHub for its
+downloads.
 
 ## Current use case — tls-proxy-nginx (separate backend)
 

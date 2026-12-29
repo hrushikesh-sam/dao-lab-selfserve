@@ -1,0 +1,147 @@
+# ONNX Runtime and ResNet50 in the ML VM (see defaults/main.yml). Every task is idempotent: the
+# engine's retry is "run it again".
+
+# 1. cloud-init's apt run installs python3-venv (host_vm_install_map `ml-cpu`); wait for it
+- name: wait for cloud-init to finish (2 = done with recoverable errors)
+  ansible.builtin.command: "{{ vm_ml_cpu_wait_cmd }}"
+  register: _ml_cloud_init
+  changed_when: false
+  failed_when: _ml_cloud_init.rc not in [0, 2]
+
+- name: the ML directory
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ vm_ml_cpu_owner }}"
+    group: "{{ vm_ml_cpu_group }}"
+    mode: "0755"
+  loop: ["{{ vm_ml_cpu_dir }}", "{{ vm_ml_cpu_models_dir }}"]
+
+# On Ubuntu `python3 -m venv --help` works without python3-venv (only ensurepip is missing), so
+# the check is making the venv itself. `creates` names pip: a venv that died half-made has a
+# python but no pip, and is made again.
+- name: the venv (python3 -m venv)
+  ansible.builtin.command:
+    argv: ["{{ vm_ml_cpu_python }}", -m, venv, "{{ vm_ml_cpu_venv }}"]
+    creates: "{{ vm_ml_cpu_pip }}"
+  register: _ml_venv
+  failed_when: false
+
+- name: python3 -m venv must work
+  ansible.builtin.assert:
+    that: _ml_venv.rc | default(0) == 0
+    fail_msg: >-
+      python3 -m venv does not work on {{ inventory_hostname }}: the install id 'ml-cpu'
+      (host_vm_install_map: python3-venv) did not install it; see /var/log/cloud-init-output.log
+      there ({{ ((_ml_venv.stdout | default('')) ~ (_ml_venv.stderr | default('')))[-400:] }})
+    quiet: true
+
+# 2. the two pins, installed only when the venv does not already report exactly them
+- name: the venv's onnxruntime and numpy versions
+  ansible.builtin.command:
+    argv: ["{{ vm_ml_cpu_venv_python }}", -c,
+           "import onnxruntime, numpy; print(onnxruntime.__version__, numpy.__version__)"]
+  register: _ml_versions
+  changed_when: false
+  failed_when: false
+
+# `until` that runs out of retries fails the task whatever failed_when says: the rescue names it
+- name: the pins, installed when the venv does not already report exactly them
+  when: (_ml_versions.stdout | default('') | trim) != _ml_want
+  vars:
+    _ml_want: "{{ vm_ml_cpu_onnxruntime_version }} {{ vm_ml_cpu_numpy_version }}"
+  block:
+    - name: "pip install onnxruntime=={{ vm_ml_cpu_onnxruntime_version }} numpy=={{ vm_ml_cpu_numpy_version }}"
+      ansible.builtin.command:
+        argv: ["{{ vm_ml_cpu_pip }}", install, --no-input, --no-cache-dir, --disable-pip-version-check,
+               "onnxruntime=={{ vm_ml_cpu_onnxruntime_version }}", "numpy=={{ vm_ml_cpu_numpy_version }}"]
+      register: _ml_pip
+      until: _ml_pip.rc == 0
+      retries: "{{ vm_ml_cpu_retries | int }}"
+      delay: "{{ vm_ml_cpu_retry_delay | int }}"
+  rescue:
+    - name: pip could not install the pins
+      ansible.builtin.fail:
+        msg: >-
+          pip could not install onnxruntime=={{ vm_ml_cpu_onnxruntime_version }}
+          numpy=={{ vm_ml_cpu_numpy_version }} into {{ vm_ml_cpu_venv }} on {{ inventory_hostname }}
+          after {{ vm_ml_cpu_retries | int + 1 }} attempts:
+          {{ ((ansible_failed_result.stdout | default('')) ~ (ansible_failed_result.stderr | default('')))[-400:] }}
+
+- name: the venv's versions after pip
+  ansible.builtin.command:
+    argv: ["{{ vm_ml_cpu_venv_python }}", -c,
+           "import onnxruntime, numpy; print(onnxruntime.__version__, numpy.__version__)"]
+  register: _ml_versions_after
+  changed_when: false
+  failed_when: false
+  when: _ml_pip is not skipped
+
+- name: the venv has exactly the pinned versions
+  vars:
+    _ml_want: "{{ vm_ml_cpu_onnxruntime_version }} {{ vm_ml_cpu_numpy_version }}"
+    _ml_have: >-
+      {{ ((_ml_versions_after.stdout | default('')) if _ml_pip is not skipped
+          else (_ml_versions.stdout | default(''))) | trim }}
+  ansible.builtin.assert:
+    that: _ml_have == _ml_want
+    fail_msg: >-
+      the venv {{ vm_ml_cpu_venv }} on {{ inventory_hostname }} reports onnxruntime and numpy
+      '{{ _ml_have }}', not the pinned '{{ _ml_want }}'
+      {{ ((_ml_versions_after.stderr | default('')))[-200:] }}
+    quiet: true
+
+# 3. the model, Marvell's input and its reference output, each checked against its pin.
+# get_url keeps a file whose sha256 already matches and never moves a mismatched one into place.
+- name: the pinned model and reference files
+  block:
+    - name: download, each checked against its sha256 pin
+      ansible.builtin.get_url:
+        url: "{{ item.url }}"
+        dest: "{{ vm_ml_cpu_models_dir }}/{{ item.name }}"
+        checksum: "sha256:{{ item.sha256 }}"
+        owner: "{{ vm_ml_cpu_owner }}"
+        group: "{{ vm_ml_cpu_group }}"
+        mode: "0644"
+      loop: "{{ vm_ml_cpu_downloads }}"
+      loop_control:
+        label: "{{ item.name }}"
+      register: _ml_get
+      until: _ml_get is not failed
+      retries: "{{ vm_ml_cpu_retries | int }}"
+      delay: "{{ vm_ml_cpu_retry_delay | int }}"
+  rescue:
+    - name: name the file that failed and its pin
+      ansible.builtin.fail:
+        msg: >-
+          {% for r in ansible_failed_result.results | default([]) if r.failed | default(false) -%}
+          {{ r.item.name }} ({{ r.item.url }}) does not match its pinned sha256:{{ r.item.sha256 }}
+          or could not be downloaded: {{ r.msg | default('') }}{{ '; ' if not loop.last }}
+          {%- endfor %}
+
+# 4. the smoke itself
+- name: daolab-ml-cpu-smoke
+  ansible.builtin.copy:
+    src: "{{ vm_ml_cpu_smoke_src }}"
+    dest: "{{ vm_ml_cpu_smoke_dest }}"
+    owner: "{{ vm_ml_cpu_owner }}"
+    group: "{{ vm_ml_cpu_group }}"
+    mode: "0755"
+
+# 5. readiness: one inference, as the service login (become: false), exactly as verify runs it
+- name: "step: ml_cpu_vm"
+  ansible.builtin.command: "{{ vm_ml_cpu_smoke_run }}"
+  become: false
+  register: _ml_ready
+  changed_when: false
+  failed_when: false
+
+- name: the smoke must pass
+  ansible.builtin.fail:
+    msg: >-
+      step: ml_cpu_vm: the ResNet50 smoke failed on {{ inventory_hostname }}
+      (rc {{ _ml_ready.rc | default('?') }}):
+      {{ ((_ml_ready.stdout | default('')) ~ (_ml_ready.stderr | default('')))[-400:] }}
+  when: >-
+    _ml_ready.rc | default(1) != 0
+    or 'daolab-ml-smoke: success=1' not in (_ml_ready.stdout | default(''))

@@ -101,6 +101,14 @@ SEED_USECASES = [
      "doc_url": DOC_BASE + "machine-learning.html",
      "doc_summary": "The dpdk-test-mldev tool is a DPDK application designed to test various "
                     "machine learning (mldev) use cases."},
+    {"name": "ml-tvm-host",
+     "description": "ResNet50 inference on the x86 CPU in a host VM (ONNX Runtime, no DPU), "
+                    "the baseline for ml-tvm",
+     "doc_url": DOC_BASE + "machine-learning.html",
+     "doc_summary": "The same ResNet50 model and the same input as ml-tvm's check, but the "
+                    "inference runs in software with ONNX Runtime on two x86 vCPUs in a VM on the "
+                    "traffic generator's host, with no DPU: the baseline to compare the MLIP "
+                    "against."},
     {"name": "snort-vectorscan",
      "description": "Snort IDS with VectorScan pattern matching",
      "doc_url": DOC_BASE + "snort.html",

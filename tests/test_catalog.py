@@ -323,3 +323,43 @@ def test_sync_checks_apps_against_the_configured_playbooks_dir(conn, tmp_path, m
 def test_every_shipped_use_case_names_an_existing_app_directory():
     _, errors = catalog.load_usecases(UC_DIR, playbooks_dir=os.path.join(REPO, "playbooks"))
     assert errors == []
+
+
+# ---- ml-tvm-host: ResNet50 on the x86 CPU in a VM (ONNX Runtime), the baseline for ml-tvm -----
+
+def test_the_shipped_use_cases_load_with_the_host_mode_ml():
+    """Host mode: one VM role on the traffic generator's host, nothing on the DPU, verify from
+    that VM, and only the VM health rules (the ml_* rules read the DPU's exporter)."""
+    ucs, errors = catalog.load_usecases(UC_DIR)
+    assert errors == []
+    by_name = {u["name"]: u for u in ucs}
+    host, dpu = by_name["ml-tvm-host"], by_name["ml-tvm"]
+    assert host["roles"] == {"infer": {"on": "tg_host", "vm": "tpl-ubuntu2204-dao",
+                                       "install": ["ml-cpu"], "connect": "mgmt"}}
+    assert not any(spec["on"] == "dpu" for spec in host["roles"].values())
+    assert (host["variant"], host["requires"], host["hw_class"]) == \
+        ("host-onnxruntime", ["e810"], dpu["hw_class"])
+    assert host["verify"]["from"] == "infer"
+    assert host["verify"]["cmd"] == "/usr/local/bin/daolab-ml-cpu-smoke"
+    assert host["verify"]["match"] == dpu["verify"]["match"]       # the same success line
+    assert host["verify"]["expect"] == {"success": "== 1"}
+    rules = {r["name"]: r for r in host["health"]}
+    assert list(rules) == ["vms_up", "ssh_reachable"]
+    tls_rules = {r["name"]: r for r in by_name["tls-proxy-nginx-host"]["health"]}
+    assert all(rules[n] == tls_rules[n] for n in rules)
+
+
+def test_sync_seeds_the_host_mode_ml_with_its_doc_page(conn):
+    catalog.sync(conn, UC_DIR, ST_DIR, INV)
+    uc = models.usecase_by_name(conn, "ml-tvm-host")
+    assert uc["yaml_path"] and uc["variant"] == "host-onnxruntime"
+    assert uc["description"] == ("ResNet50 inference on the x86 CPU in a host VM (ONNX Runtime, "
+                                 "no DPU), the baseline for ml-tvm")
+    assert uc["doc_url"] == models.usecase_by_name(conn, "ml-tvm")["doc_url"]
+    assert uc["doc_summary"]
+    tb01 = models.setup_by_name(conn, "tb-01")
+    assert set(models.from_json(uc["requires"])) <= set(models.from_json(tb01["capabilities"]))
+    # the seed list mirrors the root README's use-case table
+    with open(os.path.join(REPO, "README.md"), encoding="utf-8") as fh:
+        readme = fh.read()
+    assert "| **ml-tvm-host** |" in readme
